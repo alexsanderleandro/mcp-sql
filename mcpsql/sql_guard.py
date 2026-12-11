@@ -1,0 +1,202 @@
+"""
+sql_guard.py
+============
+Cópia de CSAgente/common/sql_guard.py: qualquer correção de segurança deve ser feita nos dois projetos.
+
+Validação e reescrita de consultas SQL geradas pela IA.
+
+Garantias aplicadas a toda consulta antes de chegar ao SQL Server:
+  1. Somente leitura: um único comando SELECT / WITH, sem palavras proibidas.
+  2. Sem acesso a outros bancos/servidores (nomes com 3 ou 4 partes são recusados).
+  3. Tabelas bloqueadas (ex.: Usuarios, que guarda senhas) e o schema `sys` são recusados.
+  4. Filtro obrigatório por empresa: toda tabela/view que possui a coluna de empresa
+     é substituída por uma subconsulta já filtrada pela empresa do login:
+
+        FROM dbo.Vendas v      →   FROM (SELECT * FROM dbo.Vendas WHERE CodEmpresa = 1) AS v
+
+     Assim a IA não consegue ler dados de outra empresa, mesmo que tente.
+
+Colunas sensíveis (dados pessoais: CPF, e-mail, telefone...): quando configuradas,
+qualquer referência a elas é recusada, `SELECT *` não é aceito (as colunas precisam ser
+nomeadas) e listas de colunas em aliases/CTEs são proibidas — assim um dado protegido
+não consegue chegar ao resultado com outro nome. O servidor MCP ainda mascara, no
+resultado, qualquer coluna cujo nome seja sensível (segunda barreira).
+
+Modo "estrito": além disso, tabelas SEM a coluna de empresa só podem ser lidas se
+estiverem na lista de tabelas globais (cadastros compartilhados). Use quando houver
+tabelas-filhas (ex.: itens de pedido) que não têm a coluna de empresa.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from dataclasses import dataclass, field
+from typing import Dict, FrozenSet, Iterable, Optional, Tuple
+
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
+PALAVRAS_PROIBIDAS = frozenset({
+    "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE", "TRUNCATE", "EXEC", "EXECUTE",
+    "MERGE", "GRANT", "REVOKE", "DENY", "BACKUP", "RESTORE", "INTO", "XP_CMDSHELL",
+    "SP_EXECUTESQL", "OPENROWSET", "OPENQUERY", "OPENDATASOURCE", "OPENXML", "WAITFOR",
+    "SHUTDOWN", "DBCC", "KILL", "RECONFIGURE", "BULK",
+})
+
+SCHEMAS_BLOQUEADOS = frozenset({"sys"})
+
+# Padrão de colunas de dados pessoais (sobrescrito por SQL_COLUNAS_SENSIVEIS; vazio desativa).
+COLUNAS_SENSIVEIS_PADRAO = "*cpf*,rg,*_rg,*email*,*e_mail*,*senha*,*fone*,*celular*,*whatsapp*,*password*,*token*,*secret*,*chave_api*,numerocartao,*numcartao*,cvv"
+
+# (schema, tabela) em minúsculas → (coluna de empresa, coluna é numérica)
+MapaEmpresa = Dict[Tuple[str, str], Tuple[str, bool]]
+
+
+class ConsultaRecusada(Exception):
+    """Consulta recusada pelas regras de segurança (mensagem segura para devolver à IA)."""
+
+
+@dataclass(frozen=True)
+class RegrasConsulta:
+    """Regras aplicadas a uma consulta: empresa da sessão, tabelas com coluna de empresa, bloqueadas, modo
+    estrito, tabelas globais e colunas sensíveis.
+    """
+    codempresa: str
+    mapa_empresa: MapaEmpresa = field(default_factory=dict)
+    tabelas_bloqueadas: FrozenSet[str] = frozenset({"usuarios"})
+    modo_estrito: bool = False
+    tabelas_globais: FrozenSet[str] = frozenset()
+    schema_padrao: str = "dbo"
+    colunas_sensiveis: FrozenSet[str] = frozenset()  # padrões em minúsculas, aceitam * e ?
+
+
+def coluna_sensivel(nome: str, padroes: Iterable[str]) -> bool:
+    """True se o nome da coluna casa com algum padrão (ex.: 'cpf', '*email*', '*fone*')."""
+    n = (nome or "").strip("[] ").lower()
+    return any(fnmatch.fnmatchcase(n, p) for p in padroes)
+
+
+def _verificar_colunas_sensiveis(arvore: exp.Expression, padroes: FrozenSet[str]) -> None:
+    """Recusa SELECT * (exceto COUNT(*)), listas de colunas em aliases/CTEs e qualquer coluna com nome
+    sensível.
+    """
+    for estrela in arvore.find_all(exp.Star):
+        if not isinstance(estrela.parent, exp.Count):
+            raise ConsultaRecusada(
+                "SELECT * não é permitido: informe as colunas pelo nome (use descrever_tabela para vê-las)."
+            )
+    for alias in arvore.find_all(exp.TableAlias):
+        if alias.args.get("columns"):
+            raise ConsultaRecusada("Listas de colunas em aliases ou CTEs não são permitidas; use 'expressão AS nome'.")
+    for coluna in arvore.find_all(exp.Column):
+        if coluna_sensivel(coluna.name, padroes):
+            raise ConsultaRecusada(
+                f"A coluna '{coluna.name}' contém dados pessoais protegidos e não pode ser consultada."
+            )
+
+
+def _remover_comentarios(sql: str) -> str:
+    """Remove comentários -- e /* */ do SQL."""
+    sql = re.sub(r"--.*?$", "", sql, flags=re.MULTILINE)
+    sql = re.sub(r"/\*.*?\*/", "", sql, flags=re.DOTALL)
+    return sql.strip()
+
+
+def validar_somente_leitura(sql: str) -> str:
+    """Primeira barreira (textual). Devolve o SQL limpo ou levanta ConsultaRecusada."""
+    limpa = _remover_comentarios(sql or "")
+    if not limpa:
+        raise ConsultaRecusada("Consulta vazia.")
+    limpa = limpa.rstrip().rstrip(";").strip()
+    if ";" in limpa:
+        raise ConsultaRecusada("Múltiplos comandos (;) não são permitidos.")
+    if not re.match(r"^(SELECT|WITH)\b", limpa, flags=re.IGNORECASE):
+        raise ConsultaRecusada("Apenas consultas SELECT ou WITH são permitidas.")
+    sem_strings = re.sub(r"'([^']|'')*'", "''", limpa)
+    tokens = set(re.findall(r"\b[A-Z_]+\b", sem_strings.upper()))
+    bloqueadas = tokens & PALAVRAS_PROIBIDAS
+    if bloqueadas:
+        raise ConsultaRecusada(f"Comando proibido detectado ({', '.join(sorted(bloqueadas))}).")
+    return limpa
+
+
+def _literal_empresa(codempresa: str, numerica: bool) -> exp.Expression:
+    """Literal SQL do código da empresa: número validado para coluna numérica, texto nos demais casos."""
+    if numerica:
+        if not re.fullmatch(r"-?\d+", codempresa.strip()):
+            raise ConsultaRecusada("Código de empresa inválido para coluna numérica.")
+        return exp.Literal.number(codempresa.strip())
+    return exp.Literal.string(codempresa)
+
+
+def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
+    """
+    Valida e reescreve a consulta aplicando todas as garantias.
+    Devolve o SQL final (T-SQL) a ser executado ou levanta ConsultaRecusada.
+    """
+    limpa = validar_somente_leitura(sql)
+
+    try:
+        comandos = [c for c in sqlglot.parse(limpa, read="tsql") if c is not None]
+    except SqlglotError as e:
+        raise ConsultaRecusada(f"Não foi possível interpretar o SQL: {str(e).splitlines()[0]}") from e
+
+    if len(comandos) != 1 or not isinstance(comandos[0], exp.Query):
+        raise ConsultaRecusada("Apenas um único comando SELECT é permitido.")
+    arvore = comandos[0]
+
+    if any(isinstance(n, exp.Into) for n in arvore.walk()):
+        raise ConsultaRecusada("SELECT ... INTO não é permitido.")
+
+    if regras.colunas_sensiveis:
+        _verificar_colunas_sensiveis(arvore, regras.colunas_sensiveis)
+
+    nomes_cte = {cte.alias_or_name.lower() for cte in arvore.find_all(exp.CTE)}
+
+    for tabela in list(arvore.find_all(exp.Table)):
+        if not isinstance(tabela.this, exp.Identifier):
+            raise ConsultaRecusada("Funções de tabela não são permitidas no FROM.")
+
+        nome = tabela.name.lower()
+        schema = (tabela.db or "").lower()
+        if tabela.catalog or tabela.args.get("catalog"):
+            raise ConsultaRecusada("Referências a outros bancos de dados não são permitidas.")
+        if nome.startswith("#") or nome.startswith("@"):
+            raise ConsultaRecusada("Tabelas temporárias e variáveis de tabela não são permitidas.")
+        if not schema and nome in nomes_cte:
+            continue  # referência a uma CTE da própria consulta
+        if schema in SCHEMAS_BLOQUEADOS:
+            raise ConsultaRecusada(f"O schema '{schema}' não pode ser consultado.")
+        if nome in regras.tabelas_bloqueadas or f"{schema}.{nome}" in regras.tabelas_bloqueadas:
+            raise ConsultaRecusada(f"A tabela '{tabela.name}' não pode ser consultada.")
+        if schema == "information_schema":
+            continue
+
+        chave = (schema or regras.schema_padrao.lower(), nome)
+        info = regras.mapa_empresa.get(chave)
+        if info is None:
+            if regras.modo_estrito and nome not in regras.tabelas_globais:
+                raise ConsultaRecusada(
+                    f"A tabela '{tabela.name}' não possui coluna de empresa e não está liberada para consulta."
+                )
+            continue
+
+        coluna, numerica = info
+        interna = tabela.copy()
+        interna.set("alias", None)
+        filtrada = (
+            exp.select("*")
+            .from_(interna)
+            .where(exp.EQ(this=exp.column(coluna), expression=_literal_empresa(regras.codempresa, numerica)))
+        )
+        alias = tabela.alias_or_name
+        tabela.replace(exp.Subquery(this=filtrada, alias=exp.TableAlias(this=exp.to_identifier(alias))))
+
+    return arvore.sql(dialect="tsql")
+
+
+def parse_lista(valor: Optional[str]) -> FrozenSet[str]:
+    """'Usuarios, dbo.Senhas' → frozenset({'usuarios', 'dbo.senhas'})"""
+    return frozenset(p.strip().lower() for p in (valor or "").split(",") if p.strip())

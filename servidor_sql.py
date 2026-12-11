@@ -1,0 +1,78 @@
+"""
+Servidor MCP de consulta SOMENTE LEITURA ao SQL Server do ERP
+=============================================================
+Roda na máquina do usuário e é iniciado pelo Claude Code (ou Claude Desktop) via stdio.
+Banco, empresa, conta de leitura e regras vêm da configuração selada gravada pelo
+configurar.py (login do ERP); nada disso é recebido da IA nem de variáveis de ambiente.
+
+    python servidor_sql.py [--config CAMINHO]
+
+Sem configuração válida o servidor sobe mesmo assim, e as ferramentas respondem com a
+orientação para rodar o configurar.py (assim o usuário vê o motivo dentro do Claude).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+from mcpsql import configuracao
+from mcpsql.servidor import Ferramentas, criar_log_auditoria, instrucoes
+
+
+def _argumentos() -> argparse.Namespace:
+    """Só --config; argumentos desconhecidos são ignorados."""
+    p = argparse.ArgumentParser(add_help=False)
+    p.add_argument("--config", type=Path, default=None)
+    return p.parse_known_args()[0]
+
+
+ARGS = _argumentos()
+CAMINHO_CONFIG = ARGS.config or configuracao.caminho_padrao()
+LOG = criar_log_auditoria(CAMINHO_CONFIG.parent / "logs")
+
+try:
+    CFG = configuracao.carregar(CAMINHO_CONFIG)
+    ERRO_CONFIG = None
+    LOG.info("inicio banco=%s empresa=%s usuario_erp=%s", CFG.conexao.banco, CFG.sessao.empresa,
+             CFG.sessao.usuario_erp)
+except configuracao.ConfiguracaoInvalida as e:
+    CFG, ERRO_CONFIG = None, str(e)
+    LOG.error("configuracao_invalida %s", ERRO_CONFIG)
+    print(f"mcp-sql: {ERRO_CONFIG}", file=sys.stderr)
+
+FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG)
+SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
+                                  open_world_hint=False)
+
+mcp = MCPServer("SQLServer-CEO", instructions=instrucoes(CFG, ERRO_CONFIG))
+
+
+@mcp.tool(annotations=SOMENTE_LEITURA)
+def listar_tabelas(filtro: str = "") -> str:
+    """Lista tabelas e views que podem ser consultadas. Use `filtro` (parte do nome, ex.: 'venda')
+    para reduzir a lista — o banco do ERP tem muitas tabelas."""
+    return FERRAMENTAS.listar_tabelas(filtro)
+
+
+@mcp.tool(annotations=SOMENTE_LEITURA)
+def descrever_tabela(nome_tabela: str) -> str:
+    """Retorna as colunas e tipos de uma tabela ou view. Aceita 'Tabela' ou 'schema.Tabela'.
+    Colunas de dados pessoais são omitidas."""
+    return FERRAMENTAS.descrever_tabela(nome_tabela)
+
+
+@mcp.tool(annotations=SOMENTE_LEITURA)
+def consultar_sql(query: str) -> str:
+    """Executa UMA consulta SELECT/WITH (T-SQL, somente leitura) e retorna JSON com colunas, linhas,
+    truncado e sql_executado. O filtro por empresa é aplicado automaticamente. Nomeie as colunas
+    (SELECT * é recusado) e prefira consultas agregadas (GROUP BY, TOP) a listagens grandes."""
+    return FERRAMENTAS.consultar_sql(query)
+
+
+if __name__ == "__main__":
+    mcp.run()

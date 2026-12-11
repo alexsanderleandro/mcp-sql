@@ -1,0 +1,326 @@
+"""
+Configuração do mcp-sql nesta máquina (login do ERP + escolha da empresa)
+=========================================================================
+Executado pelo instalar.ps1, e de novo sempre que for preciso trocar de empresa ou de base.
+Deve ser executado COM O USUÁRIO DO WINDOWS que vai usar o Claude Code: a senha da conta de
+leitura é cifrada com DPAPI e só abre para essa conta, nesta máquina.
+
+Passos:
+  1. Base: --servidor/--banco, o instalacao.json gravado pelo formulário do instalar.ps1 ou o
+     CSLogin.xml do ERP, nessa ordem.
+  2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
+     dbo.csspValidaSenha; o usuário precisa estar ativo (e ser gerente, salvo --nao-exigir-gerente).
+  3. Empresa: uma das empresas de EmpresasAutorizado do usuário. Vira o filtro obrigatório.
+  4. Conta de leitura (csagente_leitura): a senha é testada e as permissões conferidas no banco;
+     se a conta puder gravar ou ler a tabela Usuarios, a configuração é recusada.
+  5. Grava %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\config.json com a senha cifrada e o selo.
+
+Outros usos:
+  python configurar.py --mostrar   mostra a configuração atual (sem senha) e se o selo confere
+  python configurar.py --testar    conecta com a configuração atual e confere a conta de leitura
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import getpass
+import json
+import os
+import sys
+from contextlib import closing
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+import pyodbc
+
+from mcpsql import cofre, configuracao, erp
+from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
+from mcpsql.configuracao import (
+    BANCO_VALIDO, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
+)
+from mcpsql.sql_guard import parse_lista
+
+TENTATIVAS_SENHA = 3
+MAX_OPCOES_BASE = 20  # acima disso, a escolha da base começa por um filtro
+# Servidor e banco gravados pelo formulário do instalar.ps1 (sem senha)
+ARQUIVO_INSTALACAO = Path(__file__).resolve().parent / "instalacao.json"
+
+
+def _sair(msg: str, codigo: int = 1) -> None:
+    """Mostra a mensagem de erro e encerra."""
+    print(f"\nERRO: {msg}", file=sys.stderr)
+    sys.exit(codigo)
+
+
+def _perguntar(texto: str, padrao: str = "") -> str:
+    """input() com valor padrão."""
+    resposta = input(f"{texto}{f' [{padrao}]' if padrao else ''}: ").strip()
+    return resposta or padrao
+
+
+def _escolher(titulo: str, opcoes: List[str]) -> int:
+    """Lista numerada; devolve o índice escolhido."""
+    print(f"\n{titulo}")
+    for i, o in enumerate(opcoes, 1):
+        print(f"  {i}. {o}")
+    while True:
+        r = input("Número: ").strip()
+        if r.isdigit() and 1 <= int(r) <= len(opcoes):
+            return int(r) - 1
+        print("Opção inválida.")
+
+
+def _lista_arg(valor: Optional[str]) -> Optional[List[str]]:
+    """'a, b' → ['a', 'b']; None mantém o padrão."""
+    if valor is None:
+        return None
+    return [p.strip() for p in valor.split(",") if p.strip()]
+
+
+def _argumentos() -> argparse.Namespace:
+    """Argumentos de linha de comando."""
+    p = argparse.ArgumentParser(description="Configura o mcp-sql nesta máquina (login do ERP).")
+    p.add_argument("--config", type=Path, default=None, help="arquivo de configuração (padrão: %%LOCALAPPDATA%%)")
+    p.add_argument("--mostrar", action="store_true", help="mostra a configuração atual e sai")
+    p.add_argument("--testar", action="store_true", help="testa a configuração atual e sai")
+    g = p.add_argument_group("base")
+    g.add_argument("--servidor")
+    g.add_argument("--banco")
+    g.add_argument("--cslogin", type=Path, default=Path(r"C:\CEOSoftware\CSLogin.xml"))
+    g.add_argument("--driver", default="ODBC Driver 17 for SQL Server")
+    g.add_argument("--encrypt", default="no")
+    g.add_argument("--trust-server-certificate", default="yes")
+    g = p.add_argument_group("contas SQL")
+    g.add_argument("--auth-login", choices=("sql", "windows"), default="sql",
+                   help="conta que valida o login do ERP: sql (csagente_login) ou windows (conta atual)")
+    g.add_argument("--usuario-login", default="csagente_login")
+    g.add_argument("--usuario-leitura", default="csagente_leitura")
+    g = p.add_argument_group("regras do login")
+    g.add_argument("--nao-exigir-gerente", action="store_true", help="aceita usuários que não são gerentes")
+    g.add_argument("--empresas-somente-ativas", action="store_true")
+    g = p.add_argument_group("regras das consultas (padrão = CSAgente)")
+    g.add_argument("--colunas-empresa", help="padrão: CodEmpresa")
+    g.add_argument("--tabelas-bloqueadas", help="padrão: Usuarios (Usuarios é sempre incluída)")
+    g.add_argument("--modo-empresa", choices=("filtrar", "estrito"))
+    g.add_argument("--tabelas-globais")
+    g.add_argument("--colunas-sensiveis", help="padrões com * (vazio desativa: não recomendado)")
+    g.add_argument("--nao-mascarar-conteudo", action="store_true", help="não recomendado")
+    g.add_argument("--max-linhas", type=int)
+    g.add_argument("--timeout", type=int, help="timeout de cada consulta, em segundos")
+    return p.parse_args()
+
+
+def _regras(a: argparse.Namespace) -> Regras:
+    """Regras padrão do CSAgente com os ajustes dos argumentos."""
+    padrao = Regras()
+    bloqueadas = _lista_arg(a.tabelas_bloqueadas) or list(padrao.tabelas_bloqueadas)
+    if not any(t.lower().split(".")[-1] == "usuarios" for t in bloqueadas):
+        bloqueadas.append("Usuarios")  # a tabela de senhas nunca é liberada
+    sensiveis = (padrao.colunas_sensiveis if a.colunas_sensiveis is None
+                 else sorted(parse_lista(a.colunas_sensiveis)))
+    return Regras(
+        colunas_empresa=_lista_arg(a.colunas_empresa) or list(padrao.colunas_empresa),
+        tabelas_bloqueadas=bloqueadas,
+        modo_empresa=a.modo_empresa or padrao.modo_empresa,
+        tabelas_globais=_lista_arg(a.tabelas_globais) or [],
+        colunas_sensiveis=sensiveis,
+        mascarar_conteudo=not a.nao_mascarar_conteudo,
+        max_linhas=a.max_linhas or padrao.max_linhas,
+        timeout_segundos=a.timeout or padrao.timeout_segundos,
+    )
+
+
+def _base_da_instalacao() -> Optional[Tuple[str, str]]:
+    """Servidor e banco informados pelo analista no formulário do instalar.ps1, se válidos."""
+    try:
+        dados = json.loads(ARQUIVO_INSTALACAO.read_text(encoding="utf-8-sig"))
+        servidor, banco = str(dados.get("servidor", "")).strip(), str(dados.get("banco", "")).strip()
+    except (OSError, ValueError, AttributeError):
+        return None
+    if SERVIDOR_VALIDO.match(servidor) and BANCO_VALIDO.match(banco):
+        return servidor, banco
+    return None
+
+
+def _escolher_base(a: argparse.Namespace) -> Tuple[str, str]:
+    """Servidor e banco: argumentos, CSLogin.xml ou digitados."""
+    if a.servidor and a.banco:
+        return a.servidor.strip(), a.banco.strip()
+    salva = _base_da_instalacao()
+    if salva:
+        print(f"Base definida na instalação (instalacao.json): {salva[0]} — {salva[1]}")
+        return salva
+    bases = ler_cslogin(a.cslogin)
+    if len(bases) == 1:
+        print(f"Base do CSLogin.xml: {bases[0][0]} — {bases[0][1]}")
+        return bases[0]
+    while len(bases) > MAX_OPCOES_BASE:
+        print(f"\nO CSLogin.xml tem {len(bases)} bases.")
+        filtro = _perguntar("Digite parte do nome do servidor ou da base (vazio = digitar servidor e base)")
+        if not filtro:
+            bases = []
+            break
+        achadas = [b for b in bases if filtro.casefold() in f"{b[0]} {b[1]}".casefold()]
+        if not achadas:
+            print("Nenhuma base encontrada com esse trecho.")
+        elif len(achadas) > MAX_OPCOES_BASE:
+            print(f"{len(achadas)} bases encontradas; digite um trecho maior.")
+        else:
+            bases = achadas
+    if bases:
+        opcoes = [f"{s} — {b}" for s, b in bases] + ["Outra (digitar)"]
+        i = _escolher("Bases do ERP encontradas no CSLogin.xml:", opcoes)
+        if i < len(bases):
+            return bases[i]
+    return _perguntar("Servidor SQL (ex.: SERVIDOR\\INSTANCIA)"), _perguntar("Nome da base")
+
+
+def _mostrar(caminho: Path) -> None:
+    """Resumo da configuração atual, sem a senha."""
+    try:
+        cfg = configuracao.carregar(caminho)
+    except ConfiguracaoInvalida as e:
+        _sair(str(e))
+    c, s, r = cfg.conexao, cfg.sessao, cfg.regras
+    print(f"Arquivo:          {caminho}")
+    print(f"Base:             {c.servidor} — {c.banco}")
+    print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
+    print(f"Empresa:          {s.empresa} - {s.empresa_nome}")
+    print(f"Usuário do ERP:   {s.usuario_erp} (código {s.codusuario})")
+    print(f"Configurado em:   {s.configurado_em} por {s.usuario_windows}")
+    print(f"Modo empresa:     {r.modo_empresa} | colunas: {', '.join(r.colunas_empresa)}")
+    print(f"Bloqueadas:       {', '.join(r.tabelas_bloqueadas)}")
+    print(f"Sensíveis:        {len(r.colunas_sensiveis)} padrão(ões) | mascarar conteúdo: {r.mascarar_conteudo}")
+    print(f"Limites:          {r.max_linhas} linhas, {r.timeout_segundos}s, {r.max_caracteres_resposta} caracteres")
+    print("Selo:             confere")
+
+
+def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List[str], timeout: int) -> None:
+    """Conecta com a conta de leitura e encerra com erro se ela não for somente leitura."""
+    try:
+        with closing(conectar(conexao, usuario, senha, timeout)) as conn:
+            diag = problemas_conta_leitura(conn, bloqueadas)
+    except pyodbc.Error as e:
+        _sair(f"Não foi possível conectar com a conta de leitura '{usuario}': {e}")
+    for aviso in diag.avisos:
+        print(f"AVISO: {aviso}")
+    if diag.graves:
+        _sair("A conta de leitura NÃO é somente leitura, configuração recusada:\n  - "
+              + "\n  - ".join(diag.graves)
+              + "\nRode o script criar_logins_csagente.sql (como sysadmin) e use a conta csagente_leitura.")
+
+
+def _testar(caminho: Path) -> None:
+    """Carrega a configuração, conecta e confere a conta."""
+    try:
+        cfg = configuracao.carregar(caminho)
+        senha = cfg.senha_leitura()
+    except ConfiguracaoInvalida as e:
+        _sair(str(e))
+    _conferir_conta(cfg.conexao, cfg.conexao.usuario, senha, cfg.regras.tabelas_bloqueadas,
+                    cfg.regras.timeout_segundos)
+    print("OK: conexão feita e conta de leitura conferida (somente leitura, sem acesso às tabelas bloqueadas).")
+
+
+def main() -> None:
+    """Fluxo interativo de configuração."""
+    if sys.platform != "win32":
+        _sair("O mcp-sql só roda em Windows (a senha é protegida com DPAPI).")
+    a = _argumentos()
+    caminho = a.config or configuracao.caminho_padrao()
+    if a.mostrar:
+        return _mostrar(caminho)
+    if a.testar:
+        return _testar(caminho)
+
+    print("=== Configuração do MCP SQL Server (somente leitura) ===")
+    print(f"Usuário do Windows: {os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}")
+    print("A configuração vale só para este usuário do Windows nesta máquina.\n")
+
+    regras = _regras(a)
+    servidor, banco = _escolher_base(a)
+    try:
+        base = configuracao.validar_conexao({
+            "servidor": servidor, "banco": banco, "usuario": a.usuario_leitura, "senha_cifrada": "x",
+            "driver": a.driver, "encrypt": a.encrypt, "trust_server_certificate": a.trust_server_certificate,
+        })
+    except ConfiguracaoInvalida as e:
+        _sair(str(e))
+
+    # ---- login do ERP
+    if a.auth_login == "sql":
+        senha_login = getpass.getpass(f"Senha da conta SQL '{a.usuario_login}' (não será gravada): ")
+        usuario_login: Optional[str] = a.usuario_login
+    else:
+        senha_login, usuario_login = None, None
+    try:
+        conn_login = conectar(base, usuario_login, senha_login, 30, somente_leitura=False)
+    except pyodbc.Error as e:
+        _sair(f"Não foi possível conectar para validar o login: {e}")
+
+    with closing(conn_login):
+        usuario_erp = _perguntar("\nUsuário do ERP")
+        usuario = None
+        for tentativa in range(1, TENTATIVAS_SENHA + 1):
+            senha_erp = getpass.getpass("Senha do ERP: ")
+            try:
+                usuario = erp.validar_usuario(conn_login, usuario_erp, senha_erp,
+                                              exigir_gerente=not a.nao_exigir_gerente)
+                break
+            except erp.LoginInvalido:
+                print("Usuário ou senha inválidos." + (" Tente novamente." if tentativa < TENTATIVAS_SENHA else ""))
+            except erp.LoginNegado as e:
+                _sair(f"Acesso negado: {e}")
+            except pyodbc.Error as e:
+                _sair(f"Falha ao validar a senha (permissão da conta de login ou procedure ausente): {e}")
+            finally:
+                senha_erp = ""
+        if usuario is None:
+            _sair("Login do ERP não validado. Se esqueceu a senha, procure o supervisor do sistema.")
+        try:
+            empresas = erp.empresas_do_usuario(conn_login, usuario, a.empresas_somente_ativas)
+        except erp.LoginNegado as e:
+            _sair(str(e))
+        except pyodbc.Error as e:
+            _sair(f"Falha ao listar empresas: {e}")
+    senha_login = ""
+
+    if len(empresas) == 1:
+        codempresa, nome_empresa = empresas[0]
+        print(f"\nEmpresa: {codempresa} - {nome_empresa}")
+    else:
+        codempresa, nome_empresa = empresas[_escolher("Empresas autorizadas:", [f"{c} - {n}" for c, n in empresas])]
+
+    # ---- conta de leitura (usada pela IA)
+    senha_leitura = getpass.getpass(f"\nSenha da conta SQL de leitura '{a.usuario_leitura}': ")
+    _conferir_conta(base, a.usuario_leitura, senha_leitura, regras.tabelas_bloqueadas, regras.timeout_segundos)
+
+    cfg = Configuracao(
+        conexao=Conexao(
+            servidor=base.servidor, banco=base.banco, usuario=base.usuario,
+            senha_cifrada=cofre.cifrar(senha_leitura), driver=base.driver, encrypt=base.encrypt,
+            trust_server_certificate=base.trust_server_certificate,
+        ),
+        sessao=Sessao(
+            usuario_erp=usuario.nome, codusuario=usuario.codigo, empresa=codempresa, empresa_nome=nome_empresa,
+            usuario_windows=f"{os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}",
+            configurado_em=dt.datetime.now().isoformat(timespec="seconds"),
+        ),
+        regras=regras,
+    )
+    senha_leitura = ""
+    try:
+        destino = configuracao.gravar(cfg, caminho)
+        configuracao.carregar(destino)  # confere que o servidor vai aceitar o que foi gravado
+    except (OSError, ConfiguracaoInvalida) as e:
+        _sair(f"Não foi possível gravar a configuração: {e}")
+    print(f"\nConfiguração gravada em {destino}")
+    print(f"Empresa {codempresa} - {nome_empresa} | usuário do ERP {usuario.nome}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        _sair("Configuração cancelada.", 130)

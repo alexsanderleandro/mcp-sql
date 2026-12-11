@@ -1,0 +1,5 @@
+# Servidor MCP (somente leitura) — mesmas versões do CSAgente
+mcp>=2.3,<3
+pyodbc>=5.1
+# Parser do SQL usado pela validação de segurança: major fixo, atualizar junto com o CSAgente
+sqlglot>=30.0,<31
