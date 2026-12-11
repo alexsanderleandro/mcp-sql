@@ -113,7 +113,15 @@ if ($TodosUsuarios) {
 }
 $pastasConfig = @($pastasConfig | Where-Object { $_ -match '\\CEOSoftware\\mcp-sql$' })
 
-Write-Host "=== Desinstalacao do MCP SQL Server ===" -ForegroundColor Cyan
+# Versao do mcp-sql (version.py), exibida no inicio
+$versao = "?"
+$arquivoVersao = Join-Path $PSScriptRoot "version.py"
+if (Test-Path -LiteralPath $arquivoVersao) {
+    $m = Select-String -LiteralPath $arquivoVersao -Pattern 'VERSION = "([^"]+)"' | Select-Object -First 1
+    if ($m) { $versao = $m.Matches[0].Groups[1].Value }
+}
+
+Write-Host "=== Desinstalacao do MCP SQL Server - versao $versao ===" -ForegroundColor Cyan
 Write-Host "Usuario:            $usuarioWindows"
 Write-Host "Pasta de instalacao: $pastaInstalacao"
 Write-Host "Servidor MCP:       $NomeServidorMcp"

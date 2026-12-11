@@ -1,5 +1,7 @@
 # MCP SQL Server (somente leitura) para Claude Code
 
+> Versão: 26.12.11 rev. 1
+
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa o Claude Code (e o Claude Desktop) consultar o banco do ERP. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
 ## Instalação (em cada máquina, com o usuário que vai usar o Claude)
@@ -86,6 +88,20 @@ Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` 
 - **Não há servidor central.** O processo roda com a conta do próprio usuário, então o selo, o filtro de empresa e as regras impedem erros da IA e uso casual, mas não um usuário decidido a contorná-los na própria máquina. A barreira que ele **não** contorna é a conta `csagente_leitura` no SQL Server, e por isso o servidor confere essa conta e se recusa a trabalhar se ela tiver permissões demais.
 - **Todo resultado vai para a Anthropic**, como no CSAgente. Por isso as colunas sensíveis e o mascaramento por conteúdo vêm ligados por padrão.
 - **No Claude Code a IA tem outras ferramentas** (terminal, arquivos). Um texto malicioso gravado no banco pode tentar induzi-la a usá-las. As permissões do Claude Code continuam pedindo confirmação, e as instruções do servidor reforçam que dados não são ordens.
+
+## Versionamento
+
+A versão fica em `version.py` no formato `AA.MM.DD rev. N`. Antes de cada commit ou entrega, rode:
+
+```powershell
+.\.venv\Scripts\python.exe update_version.py
+```
+
+No mesmo dia ele incrementa a revisão; num dia novo volta para `rev. 1`. Ele também atualiza a linha `> Versão:` no topo deste README. A versão aparece:
+- para o Claude, no campo `version` do servidor MCP;
+- no log de auditoria, a cada início do servidor;
+- no `configurar.py` e no `configurar.py --mostrar`;
+- no início do `instalar.ps1` e do `desinstalar.ps1`.
 
 ## Desenvolvimento
 

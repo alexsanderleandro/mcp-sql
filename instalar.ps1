@@ -271,7 +271,15 @@ function Show-FormularioBase([string]$servidorInicial, [string]$bancoInicial) {
     }
 }
 
-Write-Host "=== Instalacao do MCP SQL Server (somente leitura) ===" -ForegroundColor Cyan
+# Versao do mcp-sql (version.py), exibida no inicio
+$versao = "?"
+$arquivoVersao = Join-Path $PSScriptRoot "version.py"
+if (Test-Path -LiteralPath $arquivoVersao) {
+    $m = Select-String -LiteralPath $arquivoVersao -Pattern 'VERSION = "([^"]+)"' | Select-Object -First 1
+    if ($m) { $versao = $m.Matches[0].Groups[1].Value }
+}
+
+Write-Host "=== Instalacao do MCP SQL Server (somente leitura) - versao $versao ===" -ForegroundColor Cyan
 Write-Host "Pasta:   $PSScriptRoot"
 Write-Host "Usuario: $usuarioWindows (a configuracao vale so para este usuario do Windows)"
 

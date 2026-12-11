@@ -40,6 +40,7 @@ from mcpsql.configuracao import (
     BANCO_VALIDO, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
 from mcpsql.sql_guard import parse_lista
+from version import VERSION
 
 TENTATIVAS_SENHA = 3
 MAX_OPCOES_BASE = 20  # acima disso, a escolha da base começa por um filtro
@@ -183,6 +184,7 @@ def _mostrar(caminho: Path) -> None:
     except ConfiguracaoInvalida as e:
         _sair(str(e))
     c, s, r = cfg.conexao, cfg.sessao, cfg.regras
+    print(f"Versão do mcp-sql: {VERSION}")
     print(f"Arquivo:          {caminho}")
     print(f"Base:             {c.servidor} — {c.banco}")
     print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
@@ -234,7 +236,7 @@ def main() -> None:
     if a.testar:
         return _testar(caminho)
 
-    print("=== Configuração do MCP SQL Server (somente leitura) ===")
+    print(f"=== Configuração do MCP SQL Server (somente leitura) - versão {VERSION} ===")
     print(f"Usuário do Windows: {os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}")
     print("A configuração vale só para este usuário do Windows nesta máquina.\n")
 

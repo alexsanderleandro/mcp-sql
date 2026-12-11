@@ -22,6 +22,7 @@ from mcp.types import ToolAnnotations
 
 from mcpsql import configuracao
 from mcpsql.servidor import Ferramentas, criar_log_auditoria, instrucoes
+from version import VERSION
 
 
 def _argumentos() -> argparse.Namespace:
@@ -38,18 +39,18 @@ LOG = criar_log_auditoria(CAMINHO_CONFIG.parent / "logs")
 try:
     CFG = configuracao.carregar(CAMINHO_CONFIG)
     ERRO_CONFIG = None
-    LOG.info("inicio banco=%s empresa=%s usuario_erp=%s", CFG.conexao.banco, CFG.sessao.empresa,
-             CFG.sessao.usuario_erp)
+    LOG.info("inicio versao=%s banco=%s empresa=%s usuario_erp=%s", VERSION, CFG.conexao.banco,
+             CFG.sessao.empresa, CFG.sessao.usuario_erp)
 except configuracao.ConfiguracaoInvalida as e:
     CFG, ERRO_CONFIG = None, str(e)
-    LOG.error("configuracao_invalida %s", ERRO_CONFIG)
+    LOG.error("configuracao_invalida versao=%s %s", VERSION, ERRO_CONFIG)
     print(f"mcp-sql: {ERRO_CONFIG}", file=sys.stderr)
 
 FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG)
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
 
-mcp = MCPServer("SQLServer-CEO", instructions=instrucoes(CFG, ERRO_CONFIG))
+mcp = MCPServer("SQLServer-CEO", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
