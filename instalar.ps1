@@ -4,8 +4,23 @@
   Rode NA MAQUINA e COM O USUARIO DO WINDOWS que vai usar o Claude:
   a senha da conta de leitura e cifrada com DPAPI e so abre para esse usuario.
 
-  Recomendado: copiar esta pasta para um local onde so administradores gravam
-  (ex.: C:\CEOSoftware\mcp-sql), para que o codigo das validacoes nao possa ser alterado.
+  Parte de uma maquina SEM NENHUM requisito e NAO precisa de administrador. O que ja existir e
+  aproveitado; o que faltar e resolvido so para o usuario:
+    Python 3.10+    o existente; senao o instalador oficial (pasta instaladores\ ou download do
+                    python.org, com a assinatura digital conferida), instalado so para o usuario
+                    (3.13; em Windows Server 2012 R2 / 8.1, o 3.11)
+    dependencias    .venv dentro desta pasta (PyPI, ou a pasta pacotes\ sem internet)
+    driver ODBC     o melhor ja instalado; no minimo o "SQL Server", que vem com o Windows
+  Fora do escopo: o proprio Claude Desktop/Claude Code, que precisa estar instalado e ter sido
+  aberto uma vez com o usuario (o instalador avisa se nao encontrar).
+
+  Em servidor de terminais (TS) sem administrador: cada usuario com a SUA copia desta pasta,
+  dentro do proprio perfil (ex.: %USERPROFILE%\CEOSoftware\mcp-sql), porque o Python e o .venv
+  ficam no perfil de quem instalou.
+
+  Pastas opcionais, para maquinas sem internet ou sem Python:
+    instaladores\python-3.13.*-amd64.exe   instalador oficial do Python, se nao houver acesso ao python.org
+    pacotes\*.whl                          dependencias para instalar sem acesso ao PyPI
 
   O servidor SQL e o banco sao informados num formulario (gravados em instalacao.json,
   que pre-preenche o formulario na proxima vez). O login do ERP e as senhas das contas
@@ -17,6 +32,7 @@
     .\instalar.ps1 -SomenteConfigurar          # trocar empresa/base sem reinstalar
     .\instalar.ps1 -SemFormulario              # tudo no console (ex.: sessao remota sem tela)
     .\instalar.ps1 -NaoFecharClaude            # nao encerra o Claude Desktop no final
+    .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
 #>
 param(
     [string]$Servidor,
@@ -27,11 +43,18 @@ param(
     [switch]$SemClaudeCode,
     [switch]$SemClaudeDesktop,
     [switch]$NaoFecharClaude,
-    [string]$NomeServidorMcp = "mcp-sql-ceosoftware"
+    [string]$NomeServidorMcp = "mcp-sql-ceosoftware",
+    [string]$VersaoPython = "3.13.14"
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
+if ($VersaoPython -notmatch '^3\.\d+\.\d+$') { Write-Host "ERRO: -VersaoPython invalida (ex.: 3.13.14)." -ForegroundColor Red; exit 1 }
+# Python 3.12+ exige Windows 10 / Server 2016. Em Windows 8.1 / Server 2012 R2 (TS antigos) usa o 3.11,
+# ultima versao que roda neles e ainda atende as dependencias (mcp exige 3.10+)
+if (-not $PSBoundParameters.ContainsKey("VersaoPython") -and [Environment]::OSVersion.Version.Major -lt 10) {
+    $VersaoPython = "3.11.9"
+}
 
 $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $scriptServidor = Join-Path $PSScriptRoot "servidor_sql.py"
@@ -347,6 +370,229 @@ function Stop-ClaudeDesktop {
     return $encerrados
 }
 
+function Test-PythonUsavel([string]$exe) {
+    <#
+    .SYNOPSIS
+    Indica se o executavel e um Python 3.10 ou mais novo que funciona.
+    .DESCRIPTION
+    Recusa o atalho da Microsoft Store (...\WindowsApps\python.exe), que abre a loja em vez de executar.
+    .PARAMETER exe
+    Caminho do python.exe a testar.
+    .OUTPUTS
+    $true quando o Python roda e tem a versao minima.
+    #>
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe) -or $exe -match '\\WindowsApps\\') { return $false }
+    $ErrorActionPreference = "Continue"
+    $saida = & $exe -c "import sys; print(1 if sys.version_info >= (3, 10) else 0)" 2>$null
+    $ErrorActionPreference = "Stop"
+    return ($LASTEXITCODE -eq 0 -and "$saida".Trim() -eq "1")
+}
+
+function Find-Python {
+    <#
+    .SYNOPSIS
+    Procura um Python 3.10+ utilizavel: lancador py (preferindo 3.13, 3.12, 3.11 e 3.10), PATH e
+    instalacoes do proprio usuario.
+    .OUTPUTS
+    Caminho do python.exe, ou $null se nenhum servir.
+    #>
+    $candidatos = @()
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        # Preferencia pelas versoes testadas com as dependencias; depois qualquer 3.x que o lancador tiver
+        $ErrorActionPreference = "Continue"
+        foreach ($v in @("-3.13", "-3.12", "-3.11", "-3.10", "-3")) {
+            $candidatos += "$(& py $v -c "import sys; print(sys.executable)" 2>$null)".Trim()
+        }
+        $ErrorActionPreference = "Stop"
+    }
+    $candidatos += @(Get-Command python -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    $candidatos += @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+    # Registro das instalacoes oficiais (PEP 514): acha o Python instalado fora da pasta padrao
+    foreach ($raiz in @("HKCU:\Software\Python\PythonCore", "HKLM:\Software\Python\PythonCore")) {
+        $candidatos += @(Get-ChildItem $raiz -ErrorAction SilentlyContinue | Sort-Object PSChildName -Descending |
+            ForEach-Object {
+                $ip = Get-ItemProperty (Join-Path $_.PSPath "InstallPath") -ErrorAction SilentlyContinue
+                if ($ip -and $ip.ExecutablePath) { $ip.ExecutablePath }
+                elseif ($ip -and $ip.'(default)') { Join-Path $ip.'(default)' "python.exe" }
+            })
+    }
+    foreach ($c in $candidatos) {
+        if (Test-PythonUsavel $c) { return $c }
+    }
+    return $null
+}
+
+function Test-AssinaturaPython([string]$arquivo) {
+    <#
+    .SYNOPSIS
+    Confere se o instalador tem assinatura digital valida da Python Software Foundation.
+    .PARAMETER arquivo
+    Caminho do instalador .exe.
+    .OUTPUTS
+    $true quando a assinatura e valida e o assinante e a Python Software Foundation.
+    #>
+    $assinatura = Get-AuthenticodeSignature -LiteralPath $arquivo
+    return ($assinatura.Status -eq "Valid" -and $assinatura.SignerCertificate.Subject -match "Python Software Foundation")
+}
+
+function Invoke-InstaladorPython([string]$arquivo) {
+    <#
+    .SYNOPSIS
+    Executa o instalador oficial do Python em modo silencioso, so para o usuario atual (sem administrador).
+    .DESCRIPTION
+    Grava o log da instalacao em %TEMP%\mcp-sql-instalacao-python.log e, ao final, recarrega o PATH
+    desta sessao a partir do registro, para os proximos passos enxergarem o Python novo.
+    .PARAMETER arquivo
+    Caminho do instalador, ja com a assinatura conferida.
+    #>
+    $log = Join-Path $env:TEMP "mcp-sql-instalacao-python.log"
+    $proc = Start-Process -FilePath $arquivo -Wait -PassThru -ArgumentList @(
+        "/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_test=0", "Include_launcher=0",
+        "Shortcuts=0", "AssociateFiles=0", "/log", "`"$log`"")
+    if ($proc.ExitCode -ne 0) {
+        $motivo = switch ($proc.ExitCode) {
+            1602 { "instalacao cancelada" }
+            1618 { "outra instalacao em andamento; aguarde e rode de novo" }
+            1625 { "bloqueada por politica do Windows (GPO/AppLocker): peca ao administrador do TS para liberar" }
+            default { "codigo $($proc.ExitCode)" }
+        }
+        throw "o instalador do Python falhou ($motivo). Log: $log"
+    }
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+}
+
+function Save-Download([string]$url, [string]$destino) {
+    <#
+    .SYNOPSIS
+    Baixa um arquivo por HTTPS, passando pelo proxy da empresa com a credencial do usuario do Windows.
+    .DESCRIPTION
+    Tenta Invoke-WebRequest e, se falhar, o BITS (Start-BitsTransfer), que costuma atravessar proxies
+    autenticados onde o primeiro nao passa.
+    .PARAMETER url
+    Endereco do arquivo.
+    .PARAMETER destino
+    Caminho onde gravar o arquivo.
+    #>
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $proxy = [Net.WebRequest]::DefaultWebProxy
+    if ($proxy) { $proxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials }
+    $progresso = $ProgressPreference; $ProgressPreference = "SilentlyContinue"  # a barra deixa o download lento no PS 5.1
+    try {
+        Invoke-WebRequest -Uri $url -OutFile $destino -UseBasicParsing
+    } catch {
+        Write-Host "  download direto falhou ($($_.Exception.Message)); tentando via BITS..." -ForegroundColor Yellow
+        Start-BitsTransfer -Source $url -Destination $destino -ErrorAction Stop
+    } finally {
+        $ProgressPreference = $progresso
+    }
+}
+
+function Install-PythonUsuario {
+    <#
+    .SYNOPSIS
+    Instala o Python so para o usuario atual, partindo de uma maquina sem nada (sem administrador).
+    .DESCRIPTION
+    Tenta, nesta ordem:
+    1) instalador oficial colocado em instaladores\python-3*-amd64.exe (maquina sem internet);
+    2) download do instalador oficial do python.org (versao de -VersaoPython);
+    3) winget com --scope user, se existir (em geral nao existe no Windows Server).
+    O instalador so e executado se a assinatura digital for valida e da Python Software Foundation.
+    #>
+    $local = Get-ChildItem (Join-Path $PSScriptRoot "instaladores\python-3*-amd64.exe") -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($local) {
+        if (-not (Test-AssinaturaPython $local.FullName)) {
+            throw "O instalador $($local.Name) nao tem assinatura valida da Python Software Foundation. Baixe-o de novo em python.org."
+        }
+        Write-Host "Instalando $($local.Name) so para este usuario (assinatura conferida)..." -ForegroundColor Yellow
+        Invoke-InstaladorPython $local.FullName
+        return
+    }
+
+    $url = "https://www.python.org/ftp/python/$VersaoPython/python-$VersaoPython-amd64.exe"
+    $baixado = Join-Path $env:TEMP "mcp-sql-python-$VersaoPython-amd64.exe"
+    try {
+        Write-Host "Baixando o Python $VersaoPython de python.org (cerca de 27 MB)..." -ForegroundColor Yellow
+        Save-Download $url $baixado
+        if (-not (Test-AssinaturaPython $baixado)) {
+            throw "o arquivo baixado nao tem assinatura valida da Python Software Foundation"
+        }
+        Write-Host "Instalando o Python $VersaoPython so para este usuario (assinatura conferida)..." -ForegroundColor Yellow
+        Invoke-InstaladorPython $baixado
+        return
+    } catch {
+        Write-Host "AVISO: nao foi possivel baixar/instalar do python.org: $($_.Exception.Message)" -ForegroundColor Yellow
+    } finally {
+        Remove-Item -LiteralPath $baixado -Force -ErrorAction SilentlyContinue
+    }
+
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "Instalando Python 3.13 so para este usuario via winget..." -ForegroundColor Yellow
+        Invoke-Nativo "instalar Python" { winget install -e --id Python.Python.3.13 --scope user --silent --accept-package-agreements --accept-source-agreements }
+        return
+    }
+    Write-Host "ERRO: nao foi possivel instalar o Python automaticamente (sem acesso ao python.org e sem winget)." -ForegroundColor Red
+    Write-Host "Baixe em outra maquina o instalador: $url" -ForegroundColor Yellow
+    Write-Host "e coloque o arquivo em: $(Join-Path $PSScriptRoot 'instaladores')  - depois rode o instalador de novo." -ForegroundColor Yellow
+    exit 1
+}
+
+function Test-Dependencias {
+    <#
+    .SYNOPSIS
+    Indica se o .venv existe e ja consegue importar as dependencias do servidor.
+    .OUTPUTS
+    $true quando pyodbc, mcp e sqlglot importam sem erro.
+    #>
+    if (-not (Test-Path -LiteralPath $venvPython)) { return $false }
+    $ErrorActionPreference = "Continue"
+    & $venvPython -c "import pyodbc, mcp, sqlglot" *> $null
+    $ok = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = "Stop"
+    return $ok
+}
+
+function Get-VenvDeOutroUsuario {
+    <#
+    .SYNOPSIS
+    Detecta um .venv criado com o Python do perfil de outro usuario (pasta compartilhada no TS).
+    .OUTPUTS
+    Pasta do Python base do .venv quando ela fica no perfil de outro usuario; senao $null.
+    #>
+    $cfg = Join-Path $PSScriptRoot ".venv\pyvenv.cfg"
+    if (-not (Test-Path -LiteralPath $cfg)) { return $null }
+    $linha = Get-Content -LiteralPath $cfg | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1
+    if (-not $linha) { return $null }
+    $base = ($linha -split '=', 2)[1].Trim()
+    $perfis = Split-Path $env:USERPROFILE -Parent
+    if ($base.StartsWith("$perfis\", [StringComparison]::OrdinalIgnoreCase) -and
+        -not $base.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
+        return $base
+    }
+    return $null
+}
+
+function Select-DriverOdbc {
+    <#
+    .SYNOPSIS
+    Escolhe o melhor driver ODBC do SQL Server ja instalado (nao instala nada).
+    .DESCRIPTION
+    Ordem: ODBC Driver 18, ODBC Driver 17, SQL Server Native Client 11.0 e, por ultimo, "SQL Server",
+    que vem com o Windows e dispensa instalacao (mais antigo e um pouco mais lento, mas atende consultas).
+    .OUTPUTS
+    Nome do driver, ou $null se nenhum driver do SQL Server existir.
+    #>
+    $ErrorActionPreference = "Continue"
+    $instalados = @(& $venvPython -c "import pyodbc; print('\n'.join(pyodbc.drivers()))" 2>$null)
+    $ErrorActionPreference = "Stop"
+    foreach ($d in @("ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server",
+                     "SQL Server Native Client 11.0", "SQL Server")) {
+        if ($instalados -contains $d) { return $d }
+    }
+    return $null
+}
+
 function Invoke-Nativo([string]$descricao, [scriptblock]$comando) {
     <#
     .SYNOPSIS
@@ -360,49 +606,79 @@ function Invoke-Nativo([string]$descricao, [scriptblock]$comando) {
     if ($LASTEXITCODE -ne 0) { throw "Falha em: $descricao (codigo $LASTEXITCODE)" }
 }
 
-if (-not $SomenteConfigurar) {
-    # 1. Python
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-        Write-Host "1. Python nao encontrado. Instalando Python 3.13 via winget..." -ForegroundColor Yellow
-        Invoke-Nativo "instalar Python" { winget install -e --id Python.Python.3.13 --scope machine --silent --accept-package-agreements --accept-source-agreements }
-        $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+# A pasta do programa nao pode ser a pasta de configuracao: a desinstalacao apagaria o programa junto
+$pastaConfig = Join-Path $env:LOCALAPPDATA "CEOSoftware\mcp-sql"
+$aqui = $PSScriptRoot.TrimEnd('\')
+if ($aqui -ieq $pastaConfig -or $aqui.StartsWith("$pastaConfig\", [StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host "ERRO: a pasta do programa nao pode ficar em $pastaConfig (e a pasta da configuracao)." -ForegroundColor Red
+    Write-Host "Copie-a para outro lugar, ex.: $env:USERPROFILE\CEOSoftware\mcp-sql" -ForegroundColor Yellow
+    exit 1
+}
+
+# .venv criado com o Python do perfil de outro usuario (pasta compartilhada): nao funciona para este
+$baseOutro = Get-VenvDeOutroUsuario
+if ($baseOutro) {
+    Write-Host "ERRO: o .venv desta pasta foi criado por outro usuario (Python em $baseOutro)." -ForegroundColor Red
+    Write-Host "Sem administrador, cada usuario precisa da propria copia da pasta, dentro do seu perfil:" -ForegroundColor Yellow
+    Write-Host "  copie a pasta (sem o .venv) para $env:USERPROFILE\CEOSoftware\mcp-sql e rode o instalador de la." -ForegroundColor Yellow
+    exit 1
+}
+
+if (-not $SomenteConfigurar -or -not (Test-Dependencias)) {
+    # 1. Python (o existente ou instalado so para este usuario)
+    $python = Find-Python
+    if ($python) {
+        Write-Host "1. Python encontrado: $python" -ForegroundColor Green
     } else {
-        Write-Host "1. Python ja esta instalado." -ForegroundColor Green
-    }
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-        Write-Host "ERRO: Python nao localizado apos a instalacao. Feche o PowerShell, abra de novo e rode este script outra vez." -ForegroundColor Red
-        exit 1
+        Write-Host "1. Python 3.10+ nao encontrado." -ForegroundColor Yellow
+        Install-PythonUsuario
+        $python = Find-Python
+        if (-not $python) {
+            Write-Host "ERRO: Python nao localizado apos a instalacao. Feche o PowerShell, abra de novo e rode este script outra vez." -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "Python instalado: $python" -ForegroundColor Green
     }
 
     # 2. Ambiente isolado (.venv) com as dependencias: nada e instalado no Python global
-    Write-Host "2. Criando ambiente isolado e instalando dependencias..." -ForegroundColor Cyan
-    if (-not (Test-Path $venvPython)) { Invoke-Nativo "criar .venv" { python -m venv .venv } }
-    Invoke-Nativo "atualizar pip" { & $venvPython -m pip install --disable-pip-version-check -q --upgrade pip }
-    Invoke-Nativo "instalar dependencias" { & $venvPython -m pip install --disable-pip-version-check -q -r requirements.txt }
-
-    # 3. Driver ODBC
-    Write-Host "3. Verificando driver ODBC do SQL Server..." -ForegroundColor Cyan
-    $drivers = & $venvPython -c "import pyodbc; print('|'.join(pyodbc.drivers()))"
-    if ($drivers -notmatch "ODBC Driver 1[78] for SQL Server") {
-        Write-Host "Driver ODBC nao encontrado. Instalando Microsoft ODBC Driver 17 via winget..." -ForegroundColor Yellow
-        Invoke-Nativo "instalar driver ODBC" { winget install -e --id Microsoft.msodbcsql.17 --silent --accept-package-agreements --accept-source-agreements }
+    Write-Host "2. Ambiente isolado e dependencias..." -ForegroundColor Cyan
+    if (Test-Dependencias) {
+        Write-Host "Dependencias ja instaladas." -ForegroundColor Green
     } else {
-        Write-Host "Driver ODBC confirmado." -ForegroundColor Green
+        if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".venv")) {
+            Write-Host "Recriando o .venv, que nao funciona com o Python atual..." -ForegroundColor Yellow
+            Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".venv") -Recurse -Force -Confirm:$false
+        }
+        Invoke-Nativo "criar .venv" { & $python -m venv .venv }
+        $pacotes = Join-Path $PSScriptRoot "pacotes"
+        if (Get-ChildItem (Join-Path $pacotes "*.whl") -ErrorAction SilentlyContinue) {
+            Write-Host "Instalando dependencias da pasta 'pacotes' (sem internet)..." -ForegroundColor Cyan
+            Invoke-Nativo "instalar dependencias" { & $venvPython -m pip install --disable-pip-version-check -q --no-index --find-links $pacotes -r requirements.txt }
+        } else {
+            Invoke-Nativo "instalar dependencias" { & $venvPython -m pip install --disable-pip-version-check -q -r requirements.txt }
+        }
+        if (-not (Test-Dependencias)) {
+            Write-Host "ERRO: as dependencias nao funcionam no .venv. Veja as mensagens acima." -ForegroundColor Red
+            exit 1
+        }
     }
 }
 
-if (-not (Test-Path $venvPython)) {
-    Write-Host "ERRO: ambiente .venv nao encontrado. Rode o instalador sem -SomenteConfigurar." -ForegroundColor Red
+# 3. Driver ODBC: o melhor ja instalado (no minimo o "SQL Server" do Windows; nada e instalado)
+Write-Host "3. Driver ODBC do SQL Server..." -ForegroundColor Cyan
+$driver = Select-DriverOdbc
+if (-not $driver) {
+    Write-Host "ERRO: nenhum driver ODBC do SQL Server encontrado. Peca a TI para instalar o 'ODBC Driver 17 for SQL Server'." -ForegroundColor Red
     exit 1
+}
+Write-Host "Usando: $driver" -ForegroundColor Green
+if ($driver -eq "SQL Server") {
+    Write-Host "(driver antigo que vem com o Windows: atende as consultas, mas abre a conexao mais devagar)" -ForegroundColor DarkGray
 }
 
 # 4. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
 Write-Host "4. Configuracao (login do ERP e empresa)..." -ForegroundColor Cyan
-$argsConfig = @("configurar.py")
-$drivers = & $venvPython -c "import pyodbc; print('|'.join(pyodbc.drivers()))"
-if ($drivers -notmatch "ODBC Driver 17 for SQL Server" -and $drivers -match "ODBC Driver 18 for SQL Server") {
-    $argsConfig += @("--driver", "ODBC Driver 18 for SQL Server")
-}
+$argsConfig = @("configurar.py", "--driver", $driver)
 if ($Servidor) { $argsConfig += @("--servidor", $Servidor) }
 if ($Banco) { $argsConfig += @("--banco", $Banco) }
 if ($NaoExigirGerente) { $argsConfig += "--nao-exigir-gerente" }

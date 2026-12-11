@@ -6,3 +6,5 @@ logs/
 config.json
 *.tmp
 instalacao.json
+instaladores/
+pacotes/

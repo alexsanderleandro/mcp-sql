@@ -9,6 +9,8 @@
     - o ambiente .venv e o instalacao.json (ou a pasta inteira, com -RemoverPasta)
 
   NAO remove: o Python, o driver ODBC (podem ser usados por outros programas, como o ERP)
+  Se o Python foi instalado pelo instalar.ps1, ele fica so no perfil do usuario e pode ser
+  removido em Configuracoes > Aplicativos, sem administrador.
   nem os logins csagente_* do SQL Server (sao compartilhados com o CSAgente e as outras maquinas).
 
   Exemplos:
