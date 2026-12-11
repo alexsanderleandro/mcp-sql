@@ -50,7 +50,7 @@ FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG)
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
 
-mcp = MCPServer("SQLServer-CEO", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
+mcp = MCPServer("mcp-sql-ceosoftware", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

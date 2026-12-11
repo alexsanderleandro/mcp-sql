@@ -24,7 +24,7 @@ param(
     [switch]$TodosUsuarios,
     [switch]$Forcar,
     [switch]$NaoFecharClaude,
-    [string]$NomeServidorMcp = "sqlserver-ceosoftware"
+    [string]$NomeServidorMcp = "mcp-sql-ceosoftware"
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,6 +32,10 @@ $pastaInstalacao = $PSScriptRoot
 $venv = Join-Path $pastaInstalacao ".venv"
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
 $problemas = 0
+
+# Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
+$nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp })
+$nomesRemover = @($NomeServidorMcp) + $nomesAntigos
 
 function Test-Administrador {
     <#
@@ -162,11 +166,14 @@ if (-not $claude -and (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
 }
 if ($claude) {
     $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
-    & $claude.Source mcp remove $NomeServidorMcp --scope user *> $null
-    $codigo = $LASTEXITCODE
+    $removidoCode = @()
+    foreach ($nome in $nomesRemover) {
+        & $claude.Source mcp remove $nome --scope user *> $null
+        if ($LASTEXITCODE -eq 0) { $removidoCode += $nome }
+    }
     $ErrorActionPreference = "Stop"
-    if ($codigo -eq 0) {
-        Write-Host "Removido do Claude Code." -ForegroundColor Green
+    if ($removidoCode.Count -gt 0) {
+        Write-Host "Removido do Claude Code: $($removidoCode -join ', ')." -ForegroundColor Green
     } else {
         Write-Host "Nao estava registrado no Claude Code deste usuario." -ForegroundColor DarkGray
     }
@@ -190,11 +197,12 @@ foreach ($pasta in $caminhosDesktop) {
     if (-not (Test-Path -LiteralPath $configFile)) { continue }
     try {
         $json = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($json.mcpServers -and ($json.mcpServers.PSObject.Properties.Name -contains $NomeServidorMcp)) {
+        $presentes = @($nomesRemover | Where-Object { $json.mcpServers -and ($json.mcpServers.PSObject.Properties.Name -contains $_) })
+        if ($presentes.Count -gt 0) {
             Copy-Item -LiteralPath $configFile "$configFile.bak" -Force
-            $json.mcpServers.PSObject.Properties.Remove($NomeServidorMcp)
+            foreach ($nome in $presentes) { $json.mcpServers.PSObject.Properties.Remove($nome) }
             [System.IO.File]::WriteAllText($configFile, ($json | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
-            Write-Host "Removido de: $configFile (copia anterior em .bak)" -ForegroundColor Green
+            Write-Host "Removido ($($presentes -join ', ')) de: $configFile (copia anterior em .bak)" -ForegroundColor Green
             $removidoDesktop = $true
         }
     } catch {

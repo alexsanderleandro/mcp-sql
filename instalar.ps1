@@ -27,7 +27,7 @@ param(
     [switch]$SemClaudeCode,
     [switch]$SemClaudeDesktop,
     [switch]$NaoFecharClaude,
-    [string]$NomeServidorMcp = "sqlserver-ceosoftware"
+    [string]$NomeServidorMcp = "mcp-sql-ceosoftware"
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,6 +38,9 @@ $scriptServidor = Join-Path $PSScriptRoot "servidor_sql.py"
 $arquivoInstalacao = Join-Path $PSScriptRoot "instalacao.json"
 $cslogin = "C:\CEOSoftware\CSLogin.xml"
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
+
+# Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
+$nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp })
 
 # Mesmas regras de mcpsql/configuracao.py (SERVIDOR_VALIDO e BANCO_VALIDO)
 $regexServidor = '^[\w.\-()]+(\\[\w.\-$]+)?(,\d{1,5})?$'
@@ -418,7 +421,9 @@ if (-not $SemClaudeCode) {
     }
     if ($claude) {
         $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
-        & $claude.Source mcp remove $NomeServidorMcp --scope user *> $null  # ok se nao existia
+        foreach ($nome in @($NomeServidorMcp) + $nomesAntigos) {
+            & $claude.Source mcp remove $nome --scope user *> $null  # ok se nao existia
+        }
         & $claude.Source mcp add --scope user $NomeServidorMcp -- $venvPython $scriptServidor
         $codigo = $LASTEXITCODE
         $ErrorActionPreference = "Stop"
@@ -454,6 +459,12 @@ if (-not $SemClaudeDesktop) {
         $servidorMcp = [PSCustomObject]@{ command = $venvPython; args = @($scriptServidor) }
         if (-not ($json.PSObject.Properties.Name -contains "mcpServers")) {
             $json | Add-Member -MemberType NoteProperty -Name "mcpServers" -Value ([PSCustomObject]@{}) -Force
+        }
+        foreach ($nome in $nomesAntigos) {
+            if ($json.mcpServers.PSObject.Properties.Name -contains $nome) {
+                $json.mcpServers.PSObject.Properties.Remove($nome)
+                Write-Host "Registro antigo '$nome' removido do Claude Desktop." -ForegroundColor DarkGray
+            }
         }
         $json.mcpServers | Add-Member -MemberType NoteProperty -Name $NomeServidorMcp -Value $servidorMcp -Force
         [System.IO.File]::WriteAllText($configFile, ($json | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))

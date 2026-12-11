@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude Code
 
-> Versão: 26.12.11 rev. 1
+> Versão: 26.12.11 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa o Claude Code (e o Claude Desktop) consultar o banco do ERP. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -26,7 +26,7 @@ O instalador:
    - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
    - escolha de uma das empresas de `EmpresasAutorizado`;
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
-5. registra o servidor no Claude Code (`claude mcp add --scope user sqlserver-ceosoftware`) e no Claude Desktop, se ele estiver instalado. Nenhuma senha vai para esses arquivos de configuração;
+5. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado. Nenhuma senha vai para esses arquivos de configuração. Se a máquina tiver o registro com o nome antigo (`sqlserver-ceosoftware`), ele é removido, para o servidor não aparecer duas vezes;
 6. encerra o Claude Desktop, se estiver aberto, para ele carregar o servidor ao ser aberto de novo (ver abaixo).
 
 Outros comandos:
@@ -67,7 +67,7 @@ O script **não** remove:
 - o Python e o driver ODBC, que podem ser usados por outros programas, como o ERP;
 - os logins `csagente_*` do SQL Server, que são compartilhados com o CSAgente e com as outras máquinas.
 
-Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove sqlserver-ceosoftware --scope user`.
+Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
 
 ## Segurança em camadas
 
