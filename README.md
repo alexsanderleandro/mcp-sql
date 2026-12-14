@@ -1,10 +1,54 @@
-# MCP SQL Server (somente leitura) para Claude Code
+# MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.11 rev. 3
+> Versão: 26.12.14 rev. 1
 
-Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa o Claude Code (e o Claude Desktop) consultar o banco do ERP. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
+Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
-## Instalação (em cada máquina, com o usuário que vai usar o Claude)
+## Aplicativos de IA compatíveis
+
+O servidor é o mesmo para todos: MCP local via stdio, com as mesmas barreiras de segurança. O instalador registra o servidor nos quatro aplicativos e o usuário conecta o provedor de sua preferência:
+
+| Aplicativo | Onde o instalador registra | Como conferir |
+|---|---|---|
+| Claude Code | `claude mcp add --scope user` | `claude mcp list` ou `/mcp` numa sessão nova |
+| Claude Desktop | `claude_desktop_config.json` | abrir de novo o Claude Desktop (o instalador o encerra) |
+| OpenAI Codex (CLI, extensão de IDE e app) | `%USERPROFILE%\.codex\config.toml` (ou `%CODEX_HOME%`) | `codex mcp list` ou `/mcp` numa sessão nova |
+| Google Antigravity (IDE, app e CLI `agy`) | `%USERPROFILE%\.gemini\config\mcp_config.json` | painel do agente > ... > MCP Servers > Manage MCP Servers |
+
+- **Aplicativo ainda não instalado:** no Codex e no Antigravity o registro é gravado mesmo assim e vale quando o usuário instalar o aplicativo. O Claude Code e o Claude Desktop precisam estar instalados na hora; senão, o instalador mostra o comando para registrar depois.
+- **Arquivos que o instalador altera:**
+  - os outros servidores e configurações do usuário são mantidos;
+  - antes de alterar um arquivo, o instalador grava uma cópia `.bak`;
+  - um arquivo inválido (TOML ou JSON quebrado) não é alterado: o instalador avisa.
+- **Arquivo de versões antigas do Antigravity:** se existir `.gemini\antigravity\mcp_config.json`, ele também é atualizado.
+- **Codex:** o registro já sai com `startup_timeout_sec = 30` e `tool_timeout_sec = 120`. O padrão do Codex (10 s para iniciar) pode não bastar num TS carregado.
+- **Só alguns aplicativos:** `.\instalar.ps1 -SemCodex -SemAntigravity` (ou `-SemClaudeCode`, `-SemClaudeDesktop`).
+- **Auditoria:** o log registra qual aplicativo fez cada chamada (campo `cliente`, com o nome que o próprio aplicativo informa ao conectar).
+
+Para registrar à mão (ex.: o arquivo estava inválido), use o caminho do Python do `.venv` e do `servidor_sql.py` da instalação:
+
+```toml
+# %USERPROFILE%\.codex\config.toml
+[mcp_servers.mcp-sql-ceosoftware]
+command = "C:\\Users\\USUARIO\\CEOSoftware\\mcp-sql\\.venv\\Scripts\\python.exe"
+args = ["C:\\Users\\USUARIO\\CEOSoftware\\mcp-sql\\servidor_sql.py"]
+startup_timeout_sec = 30
+tool_timeout_sec = 120
+```
+
+```json
+// %USERPROFILE%\.gemini\config\mcp_config.json
+{
+  "mcpServers": {
+    "mcp-sql-ceosoftware": {
+      "command": "C:\\Users\\USUARIO\\CEOSoftware\\mcp-sql\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\Users\\USUARIO\\CEOSoftware\\mcp-sql\\servidor_sql.py"]
+    }
+  }
+}
+```
+
+## Instalação (em cada máquina, com o usuário que vai usar a IA)
 
 A instalação parte de uma máquina **sem nenhum requisito** e **não precisa de administrador**. O que já existir é aproveitado; o que faltar é resolvido só para o usuário.
 
@@ -16,7 +60,7 @@ A instalação parte de uma máquina **sem nenhum requisito** e **não precisa d
 
 O download passa pelo proxy da empresa com a credencial do usuário do Windows; se o acesso direto falhar, tenta pelo BITS. Se a máquina não tiver acesso ao python.org, use a pasta `instaladores\` (ver "Máquinas sem internet"). Se uma política do Windows (GPO/AppLocker) bloquear instaladores no perfil, o instalador avisa e grava o log em `%TEMP%\mcp-sql-instalacao-python.log`.
 
-Fica fora do instalador o próprio **Claude Desktop ou Claude Code**: ele precisa estar instalado e ter sido aberto uma vez com o usuário antes. Sem isso, o instalador avisa que não o encontrou e não registra o servidor.
+Ficam fora do instalador os próprios **aplicativos de IA**. O Claude Code e o Claude Desktop precisam estar instalados e ter sido abertos uma vez com o usuário; sem isso, o instalador avisa que não os encontrou. No Codex e no Antigravity o registro fica pronto para quando o usuário instalar o aplicativo (ver "Aplicativos de IA compatíveis").
 
 Pré-requisito do banco, uma vez por servidor SQL e feito pelo DBA: rodar `criar_logins_csagente.sql` como sysadmin. É o mesmo script do CSAgente, e as contas são as mesmas.
 
@@ -30,7 +74,7 @@ Se a pasta veio de download ou da rede e o Windows bloquear os scripts, rode ant
 O instalador:
 1. abre um **formulário** onde o analista informa:
    - o **servidor SQL** e o **banco de dados**, com sugestões do `C:\CEOSoftware\CSLogin.xml`;
-   - a confirmação de que o Windows está com o usuário que vai usar o Claude.
+   - a confirmação de que o Windows está com o usuário que vai usar a IA.
 
    Os dados são gravados em `instalacao.json`, na pasta da instalação, sem senha. Esse arquivo pré-preenche o formulário na próxima vez e é a base padrão do `configurar.py`;
 2. encontra ou instala o Python, só para o usuário (tabela acima);
@@ -40,8 +84,11 @@ O instalador:
    - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
    - escolha de uma das empresas de `EmpresasAutorizado`;
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
-5. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado. Nenhuma senha vai para esses arquivos de configuração. Se a máquina tiver o registro com o nome antigo (`sqlserver-ceosoftware`), ele é removido, para o servidor não aparecer duas vezes;
-6. encerra o Claude Desktop, se estiver aberto, para ele carregar o servidor ao ser aberto de novo (ver abaixo).
+5. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado;
+6. registra o servidor no OpenAI Codex e no Google Antigravity (ver "Aplicativos de IA compatíveis").
+
+   Nenhuma senha vai para esses arquivos de configuração. Se a máquina tiver o registro com o nome antigo (`sqlserver-ceosoftware`), ele é removido, para o servidor não aparecer duas vezes;
+7. encerra o Claude Desktop, se estiver aberto, para ele carregar o servidor ao ser aberto de novo (ver abaixo). O Codex e o Antigravity não são encerrados: o servidor aparece nas próximas sessões, ou depois de atualizar a lista de servidores MCP no Antigravity.
 
 Outros comandos:
 
@@ -51,6 +98,7 @@ Outros comandos:
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
+| Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
 | Ver a configuração atual | `.\.venv\Scripts\python.exe configurar.py --mostrar` |
 | Testar conexão e permissões | `.\.venv\Scripts\python.exe configurar.py --testar` |
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
@@ -67,7 +115,7 @@ Cada usuário instala logado com o próprio usuário, na **própria cópia da pa
 - **Local proibido:** a pasta do programa não pode ser `%LOCALAPPDATA%\CEOSoftware\mcp-sql`, que é a pasta da configuração. O instalador recusa esse local.
 - **Encerramento do Claude Desktop:** só afeta a sessão de quem está instalando.
 
-Depois da instalação, abra o Claude Desktop e confira o servidor `mcp-sql-ceosoftware`. Quando o Claude inicia o servidor, o log do usuário recebe uma linha `inicio versao=...`.
+Depois da instalação, abra o aplicativo de IA do usuário e confira o servidor `mcp-sql-ceosoftware`. Quando o aplicativo inicia o servidor, o log do usuário recebe uma linha `inicio versao=...`.
 
 Sem administrador, quem tem acesso à própria pasta pode alterar o código das validações. A barreira que o usuário não contorna continua sendo a conta `csagente_leitura` no SQL Server (ver "Diferenças em relação ao CSAgente").
 
@@ -92,7 +140,7 @@ A configuração fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json` e o lo
 
 ## Desinstalação
 
-Rode na máquina, com o usuário que usava o Claude:
+Rode na máquina, com o usuário que usava a IA:
 
 ```powershell
 .\desinstalar.ps1                 # pede confirmação
@@ -103,15 +151,16 @@ Rode na máquina, com o usuário que usava o Claude:
 O script:
 1. encerra só os processos do servidor MCP desta instalação, que travam os arquivos do `.venv`;
 2. remove o registro do Claude Code e do Claude Desktop (guarda uma cópia `.bak` do config do Desktop);
-3. apaga a configuração (senha cifrada e selo) e os logs;
-4. apaga o `.venv` e o `instalacao.json`, ou a pasta inteira com `-RemoverPasta`;
-5. encerra o Claude Desktop, se estiver aberto.
+3. remove o registro do OpenAI Codex e do Google Antigravity, mantendo os outros servidores (cópia `.bak`). Se o `.venv` já não existir, usa outro Python do usuário; sem nenhum, mostra o que remover à mão;
+4. apaga a configuração (senha cifrada e selo) e os logs;
+5. apaga o `.venv` e o `instalacao.json`, ou a pasta inteira com `-RemoverPasta`;
+6. encerra o Claude Desktop, se estiver aberto.
 
 O script **não** remove:
 - o Python e o driver ODBC, que podem ser usados por outros programas, como o ERP. Se o Python foi instalado pelo `instalar.ps1`, ele fica só no perfil do usuário e pode ser removido em Configurações > Aplicativos, sem administrador;
 - os logins `csagente_*` do SQL Server, que são compartilhados com o CSAgente e com as outras máquinas.
 
-Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
+Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code, no Codex e no Antigravity de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
 
 ## Segurança em camadas
 
@@ -124,14 +173,14 @@ Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` 
 | 5 | Conexão | `mcpsql/conexao.py` | `ApplicationIntent=ReadOnly`, autocommit, timeout por consulta e connection string com todos os valores escapados. |
 | 6 | Sanitizador | `mcpsql/sanitizador.py` | Coluna sensível sai mascarada pelo nome. CPF, CNPJ e e-mail saem mascarados no conteúdo e nas mensagens de erro. |
 | 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 60.000 por resposta. Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. |
-| 8 | Dados não são instruções | instruções do servidor | O Claude é orientado a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
-| 9 | Auditoria | `logs/mcp-sql.log` | Registra usuário do ERP, usuário do Windows, empresa, ferramenta e SQL final, com mascaramento e sem os dados. |
+| 8 | Dados não são instruções | instruções do servidor | A IA é orientada a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
+| 9 | Auditoria | `logs/mcp-sql.log` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
 
 ### Diferenças em relação ao CSAgente
 
 - **Não há servidor central.** O processo roda com a conta do próprio usuário, então o selo, o filtro de empresa e as regras impedem erros da IA e uso casual, mas não um usuário decidido a contorná-los na própria máquina. A barreira que ele **não** contorna é a conta `csagente_leitura` no SQL Server, e por isso o servidor confere essa conta e se recusa a trabalhar se ela tiver permissões demais.
-- **Todo resultado vai para a Anthropic**, como no CSAgente. Por isso as colunas sensíveis e o mascaramento por conteúdo vêm ligados por padrão.
-- **No Claude Code a IA tem outras ferramentas** (terminal, arquivos). Um texto malicioso gravado no banco pode tentar induzi-la a usá-las. As permissões do Claude Code continuam pedindo confirmação, e as instruções do servidor reforçam que dados não são ordens.
+- **Todo resultado vai para o provedor da IA** escolhido pelo usuário (Anthropic, OpenAI ou Google), como no CSAgente vai para a Anthropic. Por isso as colunas sensíveis e o mascaramento por conteúdo vêm ligados por padrão, e valem igualmente para os três. Cabe à empresa decidir quais provedores aceita receber esses dados.
+- **Nos aplicativos, a IA tem outras ferramentas** (terminal, arquivos). Um texto malicioso gravado no banco pode tentar induzi-la a usá-las. As permissões de cada aplicativo continuam pedindo confirmação, conforme o que o usuário configurou nele, e as instruções do servidor reforçam que dados não são ordens. O aviso fica no começo das instruções, porque o Codex recomenda que os primeiros 512 caracteres se expliquem sozinhos.
 
 ## Versionamento
 
@@ -142,7 +191,7 @@ A versão fica em `version.py` no formato `AA.MM.DD rev. N`. Antes de cada commi
 ```
 
 No mesmo dia ele incrementa a revisão; num dia novo volta para `rev. 1`. Ele também atualiza a linha `> Versão:` no topo deste README. A versão aparece:
-- para o Claude, no campo `version` do servidor MCP;
+- para o aplicativo de IA, no campo `version` do servidor MCP;
 - no log de auditoria, a cada início do servidor;
 - no `configurar.py` e no `configurar.py --mostrar`;
 - no início do `instalar.ps1` e do `desinstalar.ps1`.

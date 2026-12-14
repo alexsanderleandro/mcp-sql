@@ -4,14 +4,16 @@
   Remove, para o usuario do Windows atual:
     - o registro no Claude Code (claude mcp remove --scope user)
     - o registro no Claude Desktop (copia anterior em .bak) e, no final, encerra o Claude Desktop
+    - o registro no OpenAI Codex (~/.codex/config.toml) e no Google Antigravity
+      (~/.gemini/config/mcp_config.json), com copia anterior em .bak
     - a configuracao (%LOCALAPPDATA%\CEOSoftware\mcp-sql: senha cifrada e selo) e os logs
   E, da pasta de instalacao:
     - o ambiente .venv e o instalacao.json (ou a pasta inteira, com -RemoverPasta)
 
-  NAO remove: o Python, o driver ODBC (podem ser usados por outros programas, como o ERP)
+  NAO remove: o Python, o driver ODBC (podem ser usados por outros programas, como o ERP),
+  nem os logins csagente_* do SQL Server (sao compartilhados com o CSAgente e as outras maquinas).
   Se o Python foi instalado pelo instalar.ps1, ele fica so no perfil do usuario e pode ser
   removido em Configuracoes > Aplicativos, sem administrador.
-  nem os logins csagente_* do SQL Server (sao compartilhados com o CSAgente e as outras maquinas).
 
   Exemplos:
     .\desinstalar.ps1
@@ -154,7 +156,7 @@ foreach ($p in $processos) {
         Stop-Process -Id $p.ProcessId -Force -Confirm:$false
         Write-Host "Encerrado o processo $($p.ProcessId) ($($p.ExecutablePath))"
     } catch {
-        Write-Host "AVISO: nao foi possivel encerrar o processo $($p.ProcessId). Feche o Claude Code/Claude Desktop e rode de novo." -ForegroundColor Yellow
+        Write-Host "AVISO: nao foi possivel encerrar o processo $($p.ProcessId). Feche o aplicativo de IA (Claude, Codex ou Antigravity) e rode de novo." -ForegroundColor Yellow
         $problemas++
     }
 }
@@ -214,8 +216,35 @@ foreach ($pasta in $caminhosDesktop) {
 }
 if (-not $removidoDesktop) { Write-Host "Nao estava registrado no Claude Desktop." -ForegroundColor DarkGray }
 
-# 4. Configuracao (senha cifrada + selo) e logs
-Write-Host "4. Removendo configuracao..." -ForegroundColor Cyan
+# 4. OpenAI Codex e Google Antigravity. Roda antes de apagar o .venv; sem ele, usa outro Python
+#    do usuario (o mcpsql\clientes.py so usa a biblioteca padrao).
+Write-Host "4. Removendo do OpenAI Codex e do Google Antigravity..." -ForegroundColor Cyan
+$scriptClientes = Join-Path $pastaInstalacao "mcpsql\clientes.py"
+$pythonRemover = $null
+if (Test-Path -LiteralPath (Join-Path $venv "Scripts\python.exe")) {
+    $pythonRemover = Join-Path $venv "Scripts\python.exe"
+} else {
+    $pythonRemover = Get-Command python, py -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -notmatch '\\WindowsApps\\' } | Select-Object -First 1 -ExpandProperty Source
+}
+if ($pythonRemover -and (Test-Path -LiteralPath $scriptClientes)) {
+    $ErrorActionPreference = "Continue"
+    & $pythonRemover -I $scriptClientes remover --nomes ($nomesRemover -join ",")
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($codigo -ne 0) { $problemas++ }
+} else {
+    Write-Host "AVISO: Python nao encontrado; remova '$NomeServidorMcp' manualmente de:" -ForegroundColor Yellow
+    Write-Host "  $env:USERPROFILE\.codex\config.toml  (bloco [mcp_servers.$NomeServidorMcp])"
+    Write-Host "  $env:USERPROFILE\.gemini\config\mcp_config.json  (chave mcpServers.$NomeServidorMcp)"
+    $problemas++
+}
+if ($TodosUsuarios) {
+    Write-Host "Os registros no Codex e no Antigravity dos OUTROS usuarios nao sao alterados (sem a configuracao, o servidor so informa o erro)." -ForegroundColor Yellow
+}
+
+# 5. Configuracao (senha cifrada + selo) e logs
+Write-Host "5. Removendo configuracao..." -ForegroundColor Cyan
 foreach ($pasta in $pastasConfig) {
     if ($ManterLogs) {
         foreach ($arquivo in @("config.json", "config.tmp")) {
@@ -235,8 +264,8 @@ foreach ($pasta in $pastasConfig) {
     }
 }
 
-# 5. Ambiente .venv / pasta de instalacao
-Write-Host "5. Removendo arquivos do programa..." -ForegroundColor Cyan
+# 6. Ambiente .venv / pasta de instalacao
+Write-Host "6. Removendo arquivos do programa..." -ForegroundColor Cyan
 if ($RemoverPasta) {
     # So apaga se for mesmo a pasta do mcp-sql
     $ehInstalacao = (Test-Path -LiteralPath (Join-Path $pastaInstalacao "servidor_sql.py")) -and
@@ -258,9 +287,9 @@ if ($RemoverPasta) {
     Write-Host "A pasta $pastaInstalacao foi mantida; pode ser apagada manualmente (ou use -RemoverPasta)."
 }
 
-# 6. Encerra o Claude Desktop para ele esquecer o servidor removido (o Claude Code nao e encerrado)
+# 7. Encerra o Claude Desktop para ele esquecer o servidor removido (o Claude Code nao e encerrado)
 if (-not $NaoFecharClaude) {
-    Write-Host "6. Encerrando o Claude Desktop..." -ForegroundColor Cyan
+    Write-Host "7. Encerrando o Claude Desktop..." -ForegroundColor Cyan
     $qtd = Stop-ClaudeDesktop
     if ($qtd -gt 0) {
         Write-Host "Claude Desktop encerrado ($qtd processo(s))." -ForegroundColor Yellow
@@ -274,4 +303,4 @@ if ($problemas -gt 0) {
     exit 2
 }
 Write-Host "=== Desinstalacao concluida ===" -ForegroundColor Green
-Write-Host "No Claude Code, confira com: claude mcp list (sessoes ja abertas precisam ser reiniciadas)."
+Write-Host "Confira com: claude mcp list / codex mcp list (sessoes ja abertas precisam ser reiniciadas)."

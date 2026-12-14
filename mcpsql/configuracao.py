@@ -11,8 +11,8 @@ O que fica no arquivo:
   regras    as mesmas regras do CSAgente (colunas de empresa, tabelas bloqueadas, colunas sensíveis...)
   selo      resumo de tudo acima cifrado com DPAPI: editar o arquivo à mão invalida a configuração
 
-As regras NÃO são lidas de variáveis de ambiente (diferente do CSAgente): no Claude Code qualquer
-usuário pode editar as variáveis do servidor MCP, então afrouxar uma regra exige refazer a
+As regras NÃO são lidas de variáveis de ambiente (diferente do CSAgente): no Claude, no Codex e no Antigravity
+qualquer usuário pode editar as variáveis do servidor MCP, então afrouxar uma regra exige refazer a
 configuração, o que passa pelo login do ERP.
 
 Limite honesto: o processo roda com a conta do próprio usuário, na máquina dele. O selo e as
@@ -95,7 +95,8 @@ class Regras:
     mascarar_conteudo: bool = True
     max_linhas: int = 500
     timeout_segundos: int = 60
-    # Limites da resposta: o Claude Code avisa acima de ~10 mil tokens e corta em ~25 mil.
+    # Limites da resposta: os aplicativos de IA cortam respostas grandes (o Claude Code avisa acima de
+    # ~10 mil tokens e corta em ~25 mil); 60 mil caracteres ficam abaixo disso.
     max_caracteres_resposta: int = 60000
     max_caracteres_texto: int = 2000
 

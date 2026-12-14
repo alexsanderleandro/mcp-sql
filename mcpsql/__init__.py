@@ -1,1 +1,1 @@
-"""MCP SQL Server (somente leitura) para o Claude Code / Claude Desktop, instalado na máquina do usuário."""
+"""MCP SQL Server (somente leitura) para Claude Code/Desktop, OpenAI Codex e Google Antigravity, instalado na máquina do usuário."""

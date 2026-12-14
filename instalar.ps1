@@ -1,7 +1,8 @@
 ﻿<#
-  Instalacao do MCP SQL Server (somente leitura) para Claude Code / Claude Desktop.
+  Instalacao do MCP SQL Server (somente leitura) para Claude Code, Claude Desktop, OpenAI Codex
+  e Google Antigravity: o servidor e registrado nos quatro e o usuario usa o que preferir.
 
-  Rode NA MAQUINA e COM O USUARIO DO WINDOWS que vai usar o Claude:
+  Rode NA MAQUINA e COM O USUARIO DO WINDOWS que vai usar a IA:
   a senha da conta de leitura e cifrada com DPAPI e so abre para esse usuario.
 
   Parte de uma maquina SEM NENHUM requisito e NAO precisa de administrador. O que ja existir e
@@ -11,8 +12,9 @@
                     (3.13; em Windows Server 2012 R2 / 8.1, o 3.11)
     dependencias    .venv dentro desta pasta (PyPI, ou a pasta pacotes\ sem internet)
     driver ODBC     o melhor ja instalado; no minimo o "SQL Server", que vem com o Windows
-  Fora do escopo: o proprio Claude Desktop/Claude Code, que precisa estar instalado e ter sido
-  aberto uma vez com o usuario (o instalador avisa se nao encontrar).
+  Fora do escopo: os proprios aplicativos de IA. O Claude Code e o Claude Desktop precisam estar
+  instalados (o instalador avisa se nao encontrar); no Codex e no Antigravity o registro fica
+  gravado no arquivo de configuracao de cada um e vale quando o usuario instalar o aplicativo.
 
   Em servidor de terminais (TS) sem administrador: cada usuario com a SUA copia desta pasta,
   dentro do proprio perfil (ex.: %USERPROFILE%\CEOSoftware\mcp-sql), porque o Python e o .venv
@@ -32,6 +34,7 @@
     .\instalar.ps1 -SomenteConfigurar          # trocar empresa/base sem reinstalar
     .\instalar.ps1 -SemFormulario              # tudo no console (ex.: sessao remota sem tela)
     .\instalar.ps1 -NaoFecharClaude            # nao encerra o Claude Desktop no final
+    .\instalar.ps1 -SemCodex -SemAntigravity    # registra so no Claude
     .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
 #>
 param(
@@ -43,6 +46,8 @@ param(
     [switch]$SemClaudeCode,
     [switch]$SemClaudeDesktop,
     [switch]$NaoFecharClaude,
+    [switch]$SemCodex,
+    [switch]$SemAntigravity,
     [string]$NomeServidorMcp = "mcp-sql-ceosoftware",
     [string]$VersaoPython = "3.13.14"
 )
@@ -171,7 +176,7 @@ function Show-FormularioBase([string]$servidorInicial, [string]$bancoInicial) {
     Abre o formulario em que o analista informa o servidor SQL e o banco de dados.
     .DESCRIPTION
     Os campos tem autocompletar a partir do CSLogin.xml (bancos filtrados pelo servidor digitado).
-    Exige confirmar que o Windows esta com o usuario que vai usar o Claude, porque a senha
+    Exige confirmar que o Windows esta com o usuario que vai usar a IA, porque a senha
     cifrada (DPAPI) so abre para ele. Valida com Test-Base antes de fechar; com erro, o formulario continua aberto.
     .PARAMETER servidorInicial
     Valor inicial do campo Servidor SQL (instalacao anterior ou CSLogin.xml).
@@ -196,7 +201,7 @@ function Show-FormularioBase([string]$servidorInicial, [string]$bancoInicial) {
     $form.ClientSize = New-Object System.Drawing.Size(480, 330)
 
     $titulo = New-Object System.Windows.Forms.Label
-    $titulo.Text = "Banco de dados do ERP que o Claude vai consultar (somente leitura)"
+    $titulo.Text = "Banco de dados do ERP que a IA vai consultar (somente leitura)"
     $titulo.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
     $titulo.SetBounds(16, 14, 450, 22)
     $form.Controls.Add($titulo)
@@ -255,7 +260,7 @@ function Show-FormularioBase([string]$servidorInicial, [string]$bancoInicial) {
     $form.Controls.Add($lblOrigem)
 
     $chkUsuario = New-Object System.Windows.Forms.CheckBox
-    $chkUsuario.Text = "Confirmo que o Windows está com o usuário que vai usar o Claude nesta máquina: $usuarioWindows (a configuração e a senha cifrada valem só para ele)."
+    $chkUsuario.Text = "Confirmo que o Windows está com o usuário que vai usar a IA (Claude, Codex ou Antigravity) nesta máquina: $usuarioWindows (a configuração e a senha cifrada valem só para ele)."
     $chkUsuario.SetBounds(16, 204, 448, 54)
     $form.Controls.Add($chkUsuario)
 
@@ -279,7 +284,7 @@ function Show-FormularioBase([string]$servidorInicial, [string]$bancoInicial) {
         $txtBanco.Text = $txtBanco.Text.Trim()
         $erro = Test-Base $txtServidor.Text $txtBanco.Text
         if (-not $erro -and -not $chkUsuario.Checked) {
-            $erro = "Confirme o usuário do Windows. Se não for o usuário que vai usar o Claude, cancele, entre no Windows com ele e rode o instalador de novo."
+            $erro = "Confirme o usuário do Windows. Se não for o usuário que vai usar a IA, cancele, entre no Windows com ele e rode o instalador de novo."
         }
         if ($erro) {
             [System.Windows.Forms.MessageBox]::Show($form, $erro, "Verifique os dados", "OK", "Warning") | Out-Null
@@ -315,7 +320,7 @@ if ($Servidor -or $Banco) {
     if ($erro) { Write-Host "ERRO: $erro" -ForegroundColor Red; exit 1 }
 }
 if (($Servidor -and $Banco) -or $SemFormulario) {
-    $resposta = Read-Host "Este e o usuario que vai usar o Claude nesta maquina? (S/N)"
+    $resposta = Read-Host "Este e o usuario que vai usar a IA nesta maquina? (S/N)"
     if ($resposta -notmatch '^[sS]') {
         Write-Host "Entre no Windows com o usuario correto e rode o instalador novamente." -ForegroundColor Yellow
         exit 1
@@ -752,9 +757,29 @@ if (-not $SemClaudeDesktop) {
     }
 }
 
-# 7. Encerra o Claude Desktop para ele carregar o servidor ao abrir (o Claude Code nao e encerrado)
+# 7. OpenAI Codex (CLI, extensao de IDE e app: ~/.codex/config.toml) e Google Antigravity
+#    (~/.gemini/config/mcp_config.json). O registro e gravado mesmo sem o aplicativo instalado: fica
+#    pronto para quando o usuario conectar o provedor de sua preferencia. Nenhuma senha vai nesses arquivos.
+if (-not ($SemCodex -and $SemAntigravity)) {
+    Write-Host "7. Registrando no OpenAI Codex e no Google Antigravity..." -ForegroundColor Cyan
+    $argsClientes = @("-I", (Join-Path $PSScriptRoot "mcpsql\clientes.py"), "registrar",
+                      "--nome", $NomeServidorMcp, "--python", $venvPython, "--script", $scriptServidor)
+    # PS 5.1 descarta argumento vazio de comando nativo: --antigos so vai quando houver nome antigo
+    if ($nomesAntigos.Count -gt 0) { $argsClientes += @("--antigos", ($nomesAntigos -join ",")) }
+    if ($SemCodex) { $argsClientes += "--sem-codex" }
+    if ($SemAntigravity) { $argsClientes += "--sem-antigravity" }
+    $ErrorActionPreference = "Continue"
+    & $venvPython @argsClientes
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($codigo -ne 0) {
+        Write-Host "AVISO: algum arquivo nao foi alterado (veja acima). Corrija-o e rode: .\instalar.ps1 -SomenteConfigurar" -ForegroundColor Yellow
+    }
+}
+
+# 8. Encerra o Claude Desktop para ele carregar o servidor ao abrir (o Claude Code nao e encerrado)
 if (-not $SemClaudeDesktop -and -not $NaoFecharClaude) {
-    Write-Host "7. Encerrando o Claude Desktop..." -ForegroundColor Cyan
+    Write-Host "8. Encerrando o Claude Desktop..." -ForegroundColor Cyan
     $qtd = Stop-ClaudeDesktop
     if ($qtd -gt 0) {
         Write-Host "Claude Desktop encerrado ($qtd processo(s)). Abra-o de novo para carregar o servidor." -ForegroundColor Yellow
@@ -764,8 +789,12 @@ if (-not $SemClaudeDesktop -and -not $NaoFecharClaude) {
 }
 
 Write-Host "=== Instalacao concluida ===" -ForegroundColor Green
-Write-Host "No Claude Code, confira com: claude mcp list   (ou /mcp dentro de uma sessao)"
-Write-Host "Sessoes do Claude Code ja abertas nao foram encerradas: o servidor aparece nas proximas sessoes."
+Write-Host "Servidor '$NomeServidorMcp' registrado. Conferir em cada aplicativo:"
+Write-Host "  Claude Code:     claude mcp list   (ou /mcp numa sessao nova)"
+Write-Host "  Claude Desktop:  abra de novo e confira o servidor na lista de conectores"
+Write-Host "  OpenAI Codex:    codex mcp list    (ou /mcp numa sessao nova; no app, reabra)"
+Write-Host "  Antigravity:     painel do agente > ... > MCP Servers > Manage MCP Servers (atualize ou reabra o app)"
+Write-Host "Sessoes ja abertas nao foram encerradas: o servidor aparece nas proximas."
 Write-Host "Trocar empresa/base:   .\instalar.ps1 -SomenteConfigurar"
 Write-Host "Ver configuracao:      .\.venv\Scripts\python.exe configurar.py --mostrar"
 Write-Host "Desinstalar:           .\desinstalar.ps1"

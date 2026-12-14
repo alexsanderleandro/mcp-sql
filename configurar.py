@@ -2,7 +2,7 @@
 Configuração do mcp-sql nesta máquina (login do ERP + escolha da empresa)
 =========================================================================
 Executado pelo instalar.ps1, e de novo sempre que for preciso trocar de empresa ou de base.
-Deve ser executado COM O USUÁRIO DO WINDOWS que vai usar o Claude Code: a senha da conta de
+Deve ser executado COM O USUÁRIO DO WINDOWS que vai usar a IA (Claude, Codex ou Antigravity): a senha da conta de
 leitura é cifrada com DPAPI e só abre para essa conta, nesta máquina.
 
 Passos:
