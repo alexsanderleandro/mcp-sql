@@ -90,10 +90,9 @@ Os scripts não rodam ("não está assinado", "execução de scripts desabilitad
 Licença recusada (no PASSO 5, no --testar ou na ferramenta situacao_licenca do app):
     licenca_expirada         peça a renovação e copie o .key novo (comando abaixo)
     usuario_nao_autorizado   o usuário do ERP não está na licença: peça para incluí-lo
-    token_invalido           .key antigo ou alterado: peça a licença atualizada
+    token_invalido           .key antigo, alterado ou não cadastrado: peça a licença atualizada
     licenca_desativada       fale com a CEOSoftware
     cnpj_nao_licenciado      o CNPJ da empresa escolhida não está em nenhum .key da pasta
-    licenca_nao_encontrada   a licença não está cadastrada na CSAPI: peça a licença à CEOSoftware
     sem_arquivo              não há .key em C:\CEOSoftware\mcp-ceosoftware: copie a licença (comando abaixo)
     sem_conexao              a máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado
                              até o fim do dia; no dia seguinte precisa validar de novo.

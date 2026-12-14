@@ -52,7 +52,7 @@ tool_timeout_sec = 120
 
 O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ da empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
 
-- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível por todos os usuários da máquina ou do TS, e só quem copiou e os administradores podem trocá-la.
+- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível por todos os usuários da máquina ou do TS, e só quem copiou e os administradores podem trocá-la.
 - **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A CSAPI confere no banco se a licença existe, se o token é o atual (licença gerada de novo invalida a anterior), se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
 - **Quando:** cada vez que o aplicativo de IA abre (ele inicia o servidor MCP) e de novo quando o dia vira com o aplicativo aberto.
 - **Sem internet ou com a CSAPI fora do ar:** vale a última validação bem-sucedida, se foi **no mesmo dia** e a validade não venceu. No dia seguinte, o MCP só volta depois de validar online de novo. O registro dessa validação fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licenca.json`, selado com DPAPI e sem o token.
@@ -60,6 +60,18 @@ O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do 
 - **Na virada do dia:** a próxima chamada confere a licença de novo. Se ela deixou de valer, a chamada é recusada e o servidor pede ao aplicativo para atualizar a lista de ferramentas. Aplicativos que não atendem a esse pedido continuam mostrando as ferramentas, mas elas respondem "MCP indisponível".
 - **Conferir na linha de comando:** `configurar.py --testar` valida a licença online (código de saída 2 se ela não estiver liberada), e `configurar.py --mostrar` mostra os arquivos encontrados e a última validação. O `configurar.py` também valida a licença ao final da configuração, mas a grava mesmo sem licença.
 - **Limite:** o mcp-sql é código Python na máquina do usuário. A verificação impede o uso sem licença por quem usa o aplicativo normalmente; quem altera o código-fonte consegue retirá-la.
+
+Motivos de recusa e o que fazer. Eles aparecem no final do `instalar.ps1`, no `configurar.py --testar` e na ferramenta `situacao_licenca`:
+
+| Motivo | O que significa | O que fazer |
+|---|---|---|
+| `licenca_expirada` | a validade venceu | pedir a renovação e copiar o `.key` novo com `.\instalar.ps1 -SomenteConfigurar -Licenca "<arquivo .key>"` |
+| `usuario_nao_autorizado` | o usuário do ERP não está na licença | pedir à CEOSoftware para incluir o usuário |
+| `token_invalido` | `.key` antigo (a licença foi gerada de novo), alterado ou não cadastrado na CSAPI. Sem o API_TOKEN, a CSAPI não diz qual dos três, para não revelar quais CNPJs têm licença | pedir a licença atualizada e copiá-la |
+| `licenca_desativada` | a licença foi desativada no CSLicenca | falar com a CEOSoftware |
+| `cnpj_nao_licenciado` | o CNPJ da empresa configurada não está em nenhum `.key` da pasta comum | conferir a empresa escolhida ou pedir a licença dessa empresa |
+| `sem_arquivo` | não há `.key` em `C:\CEOSoftware\mcp-ceosoftware` | copiar a licença com `-SomenteConfigurar -Licenca` |
+| `sem_conexao` | a máquina não acessa a CSAPI, ou ela está fora do ar | liberar o acesso à internet. Até lá, vale a validação do mesmo dia |
 
 ## Instalação (em cada máquina, com o usuário que vai usar a IA)
 
@@ -75,16 +87,58 @@ O download passa pelo proxy da empresa com a credencial do usuário do Windows; 
 
 Ficam fora do instalador os próprios **aplicativos de IA**. O Claude Code e o Claude Desktop precisam estar instalados e ter sido abertos uma vez com o usuário; sem isso, o instalador avisa que não os encontrou. No Codex e no Antigravity o registro fica pronto para quando o usuário instalar o aplicativo (ver "Aplicativos de IA compatíveis").
 
-Pré-requisito do banco, uma vez por servidor SQL e feito pelo DBA: rodar `criar_logins_csagente.sql` como sysadmin. É o mesmo script do CSAgente, e as contas são as mesmas.
+### Passo a passo
 
-```powershell
-# copie a pasta para dentro do perfil do usuário, ex.: %USERPROFILE%\CEOSoftware\mcp-sql
-powershell -ExecutionPolicy Bypass -File .\instalar.ps1
-```
+O mesmo roteiro vai no `PASSO_A_PASSO.txt`, dentro do pacote (ver "Pacote de entrega"), para o analista seguir na máquina do cliente.
 
-Se a pasta veio de download ou da rede e o Windows bloquear os scripts, rode antes `Get-ChildItem -Recurse | Unblock-File` dentro dela.
+**O que levar:**
+- o pacote `mcp-sql-ceosoftware_<versão>.zip`;
+- a licença do cliente, `Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key`, gerada no CSLicenca;
+- o `PASSO_A_PASSO.txt`.
 
-O instalador:
+**Antes de começar, confira:**
+- [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário. O Codex e o Antigravity ficam registrados mesmo se ainda não estiverem instalados.
+- [ ] Nome do servidor SQL e do banco do ERP.
+- [ ] O DBA já rodou o `criar_logins_csagente.sql` como sysadmin. É feito uma vez por servidor SQL, com o mesmo script do CSAgente, e as contas são as mesmas.
+- [ ] Senhas do `csagente_login` e do `csagente_leitura`.
+- [ ] Usuário e senha do ERP: o usuário precisa estar ativo, ser gerente e estar incluído na licença.
+- [ ] Acesso ao SQL Server e à internet, para validar a licença e baixar o Python e as dependências. Sem internet, ver "Máquinas sem internet".
+
+Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell comum (sem administrador). Nos comandos, troque `D:\` e os nomes dos arquivos pelos reais.
+
+1. **Copiar** o zip e o `.key` para a máquina, por exemplo em `D:\`.
+2. **Extrair** o zip dentro do perfil do usuário, com os comandos abaixo ou pelo botão direito no zip > Extrair tudo. A pasta final deve ser `%USERPROFILE%\CEOSoftware\mcp-sql`, com o `instalar.ps1` dentro:
+
+   ```powershell
+   Expand-Archive "D:\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
+   cd "$env:USERPROFILE\CEOSoftware\mcp-sql"
+   ```
+3. **Desbloquear** os arquivos. Os que vêm de outra máquina, de pendrive ou de download costumam vir bloqueados pelo Windows, e aí o PowerShell recusa os scripts:
+
+   ```powershell
+   Get-ChildItem -Recurse | Unblock-File
+   ```
+4. **Instalar**, já copiando a licença para a pasta comum:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
+   ```
+
+   Num TS, a licença só precisa ser copiada uma vez por máquina. Os outros usuários fazem os passos 2 a 6 e rodam o instalador sem o `-Licenca`:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+   ```
+5. **Responder** o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Os detalhes estão em "O que o instalador faz".
+6. **Conferir** a conexão, as permissões e a licença:
+
+   ```powershell
+   .\.venv\Scripts\python.exe configurar.py --testar
+   ```
+
+   Deve mostrar "OK: conexão feita..." e "Licença liberada: validade ...". Se a licença for recusada, o motivo e o que fazer estão na tabela da seção "Licença". Depois, abra o aplicativo de IA e confira se o servidor `mcp-sql-ceosoftware` aparece com as ferramentas.
+
+### O que o instalador faz
 1. abre um **formulário** onde o analista informa:
    - o **servidor SQL** e o **banco de dados**, com sugestões do `C:\CEOSoftware\CSLogin.xml`;
    - a confirmação de que o Windows está com o usuário que vai usar a IA.
@@ -120,6 +174,8 @@ Outros comandos:
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
+
+Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma do passo a passo, com os mesmos parâmetros: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar`.
 
 **Encerramento do Claude Desktop:** os dois scripts encerram só os processos do Claude Desktop (`...\WindowsApps\Claude_*\app\Claude.exe` ou `%LOCALAPPDATA%\AnthropicClaude\`), e só na sessão do Windows atual. Não usam `taskkill /IM claude.exe`, porque o Claude Code (CLI e extensão do VS Code) também se chama `claude.exe` e as sessões abertas seriam derrubadas. As sessões do Claude Code já abertas continuam rodando: o servidor aparece (ou some) nas próximas sessões.
 
@@ -272,6 +328,22 @@ No mesmo dia ele incrementa a revisão; num dia novo volta para `rev. 1`. Ele ta
 - no log de auditoria, a cada início do servidor;
 - no `configurar.py` e no `configurar.py --mostrar`;
 - no início do `instalar.ps1` e do `desinstalar.ps1`.
+
+## Pacote de entrega
+
+O pacote que vai para o cliente leva só o que roda na máquina dele: sem testes, sem `.venv`, sem os scripts de desenvolvimento e sem os scripts SQL do DBA. Gere o pacote a partir do último commit, depois do `update_version.py`:
+
+```powershell
+$versao = (Select-String version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value -replace ' rev\. ', '_rev'
+New-Item -ItemType Directory -Force dist | Out-Null
+git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md PASSO_A_PASSO.txt configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
+Copy-Item PASSO_A_PASSO.txt dist\
+```
+
+- **Pasta `dist\`:** fica fora do Git (`.gitignore`).
+- **Para o cliente:** entregue o zip e o `PASSO_A_PASSO.txt` junto com a licença dele, gerada no CSLicenca.
+- **Para o DBA, à parte:** os scripts SQL (`criar_logins_csagente.sql` e `reaplicar_permissoes_pos_atualizacao.sql`).
+- **Versão do pacote:** o `git archive` usa o que está commitado, não a pasta de trabalho. Por isso o zip sai igual ao commit, mesmo com alterações pendentes.
 
 ## Desenvolvimento
 
