@@ -17,11 +17,141 @@ ANTES DE COMEÇAR (confira)
 [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário
     (Codex e Antigravity também funcionam; ficam registrados mesmo se ainda não estiverem instalados)
 [ ] Nome do servidor SQL e do banco do ERP
-[ ] O DBA já rodou o criar_logins_csagente.sql no servidor SQL (uma vez por servidor, mesmo script do CSAgente)
+[ ] As contas csagente_login e csagente_leitura existem no servidor SQL (PASSO 0)
 [ ] Senha do csagente_login
 [ ] Senha do csagente_leitura
 [ ] Usuário e senha do ERP (usuário ativo e gerente, incluído na licença)
 [ ] A máquina acessa o SQL Server e a internet (validação da licença e download do Python e das dependências)
+
+
+PASSO 0 - Criar as contas no SQL Server (uma vez por servidor SQL)
+------------------------------------------------------------------
+Pule este passo se o servidor já tem as contas (por exemplo, o CSAgente já foi instalado nele:
+as contas são as mesmas).
+
+Quem roda: alguém com sysadmin no servidor (o sa, por exemplo), no SQL Server Management Studio.
+O que cria:
+  csagente_login    usada só para validar o login do ERP: executa a dbo.csspValidaSenha e lê
+                    dbo.Usuarios e dbo.Empresas. A senha é pedida na instalação e não é gravada.
+  csagente_leitura  usada pela IA: lê todas as tabelas (db_datareader), MENOS dbo.Usuarios.
+                    Não grava nem altera nada. A senha fica cifrada na máquina do usuário.
+
+Como rodar:
+  1. Copie o script abaixo (de "USE master;" até "PRINT N'Concluído.';") para uma consulta nova.
+  2. Troque os dois TROQUE-AQUI por senhas fortes e diferentes entre si. Guarde as duas:
+     a instalação pede as duas senhas.
+  3. Execute (F5). Deve aparecer "OK: <base>" para cada base do ERP e "Concluído." no final.
+     As permissões vão para todas as bases do servidor que têm a dbo.csspValidaSenha.
+     Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar
+     as senhas (as contas que já existem recebem a senha nova).
+
+---------------------------------------------------------------- início do script
+USE master;
+SET NOCOUNT ON;
+
+DECLARE @SenhaLogin   nvarchar(128) = N'TROQUE-AQUI';
+DECLARE @SenhaLeitura nvarchar(128) = N'TROQUE-AQUI';
+
+IF @SenhaLogin IN (N'', N'trocar') OR @SenhaLeitura IN (N'', N'trocar')
+   OR @SenhaLogin LIKE N'TROQUE-%' OR @SenhaLeitura LIKE N'TROQUE-%'
+   OR @SenhaLogin LIKE N'Trocar%' OR @SenhaLeitura LIKE N'Trocar%'
+   OR @SenhaLogin = @SenhaLeitura
+BEGIN
+    RAISERROR(N'Defina as senhas no início do script antes de executar.', 16, 1);
+    RETURN;
+END;
+
+DECLARE @sql nvarchar(max);
+
+-- logins do servidor (idioma us_english: necessário para abrir a conexão)
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'csagente_login')
+BEGIN
+    SET @sql = N'CREATE LOGIN csagente_login WITH PASSWORD = ' + QUOTENAME(@SenhaLogin, '''')
+             + N', CHECK_POLICY = ON, DEFAULT_DATABASE = master, DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_login criado.';
+END
+ELSE
+BEGIN
+    SET @sql = N'ALTER LOGIN csagente_login WITH PASSWORD = ' + QUOTENAME(@SenhaLogin, '''')
+             + N', DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_login já existia: senha e idioma (us_english) atualizados.';
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'csagente_leitura')
+BEGIN
+    SET @sql = N'CREATE LOGIN csagente_leitura WITH PASSWORD = ' + QUOTENAME(@SenhaLeitura, '''')
+             + N', CHECK_POLICY = ON, DEFAULT_DATABASE = master, DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_leitura criado.';
+END
+ELSE
+BEGIN
+    SET @sql = N'ALTER LOGIN csagente_leitura WITH PASSWORD = ' + QUOTENAME(@SenhaLeitura, '''')
+             + N', DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_leitura já existia: senha e idioma (us_english) atualizados.';
+END;
+
+-- permissões em cada base do ERP (as que têm a dbo.csspValidaSenha)
+DECLARE @db sysname;
+DECLARE bases CURSOR LOCAL FAST_FORWARD FOR
+    SELECT name FROM sys.databases
+    WHERE database_id > 4 AND state_desc = N'ONLINE' AND is_read_only = 0
+    ORDER BY name;
+
+OPEN bases;
+FETCH NEXT FROM bases INTO @db;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @sql = N'USE ' + QUOTENAME(@db) + N';
+IF OBJECT_ID(N''dbo.csspValidaSenha'', N''P'') IS NOT NULL
+BEGIN
+    -- conta do login: só a procedure e as tabelas lidas na validação
+    IF USER_ID(N''csagente_login'') IS NULL CREATE USER csagente_login FOR LOGIN csagente_login;
+    -- usuário órfão (login recriado ou base restaurada de outro servidor): religa ao login
+    ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                        WHERE dp.name = N''csagente_login'' AND sp.name = N''csagente_login'')
+        ALTER USER csagente_login WITH LOGIN = csagente_login;
+    GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Usuarios TO csagente_login;
+    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Empresas TO csagente_login;
+
+    -- conta da IA: leitura geral, sem a tabela de usuários
+    IF USER_ID(N''csagente_leitura'') IS NULL CREATE USER csagente_leitura FOR LOGIN csagente_leitura;
+    ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                        WHERE dp.name = N''csagente_leitura'' AND sp.name = N''csagente_leitura'')
+        ALTER USER csagente_leitura WITH LOGIN = csagente_leitura;
+    ALTER ROLE db_datareader ADD MEMBER csagente_leitura;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
+
+    PRINT N''OK: '' + DB_NAME();
+END;';
+    BEGIN TRY
+        EXEC (@sql);
+    END TRY
+    BEGIN CATCH
+        PRINT N'ERRO em ' + @db + N': ' + ERROR_MESSAGE();
+    END CATCH;
+    FETCH NEXT FROM bases INTO @db;
+END;
+CLOSE bases;
+DEALLOCATE bases;
+
+PRINT N'Concluído.';
+---------------------------------------------------------------- fim do script
+
+Conferir (opcional), numa base do ERP: as duas linhas abaixo têm que dar erro de permissão.
+
+    EXECUTE AS LOGIN = 'csagente_leitura';
+      SELECT TOP 1 * FROM dbo.Usuarios;
+      UPDATE dbo.Empresas SET NomeEmpresa = NomeEmpresa WHERE 1 = 0;
+    REVERT;
+
+Depois de uma atualização do ERP que recria a dbo.csspValidaSenha ou a dbo.Usuarios, as
+permissões dessas duas se perdem: rode o script de novo (com as mesmas senhas) ou o
+reaplicar_permissoes_pos_atualizacao.sql do repositório em cada base.
 
 
 PASSO 1 - Copiar os arquivos
