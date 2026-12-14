@@ -95,9 +95,10 @@ class Regras:
     mascarar_conteudo: bool = True
     max_linhas: int = 500
     timeout_segundos: int = 60
-    # Limites da resposta: os aplicativos de IA cortam respostas grandes (o Claude Code avisa acima de
-    # ~10 mil tokens e corta em ~25 mil); 60 mil caracteres ficam abaixo disso.
-    max_caracteres_resposta: int = 60000
+    # Limite da resposta: tudo entra no contexto do modelo (e é cobrado em tokens). 20 mil caracteres são
+    # ~5 mil tokens; acima disso a resposta sai cortada, com o aviso para agregar. Vale para configurações
+    # gravadas a partir da versão 26.12.14 rev. 5; as anteriores mantêm o valor gravado até reconfigurar.
+    max_caracteres_resposta: int = 20000
     max_caracteres_texto: int = 2000
 
 

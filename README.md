@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 4
+> Versão: 26.12.14 rev. 5
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -294,6 +294,31 @@ O script **não** remove:
 
 Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code, no Codex e no Antigravity de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
 
+## Ferramentas e consumo de tokens
+
+Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em tokens. Por isso as respostas são enxutas, e a IA recebe de início o que precisa saber do ERP:
+
+| Ferramenta | O que devolve |
+|---|---|
+| `listar_tabelas(filtro)` | Nomes agrupados por tipo e situação (ex.: "Views filtradas por empresa (12): ..."), sem `dbo.`. Sem filtro, num banco grande, só um resumo: quantas tabelas e views existem, as views principais e como filtrar. |
+| `descrever_tabela(nome_tabela, colunas)` | Colunas no formato `Nome tipo` (`?` = aceita nulo). Aceita até 5 tabelas separadas por vírgula, e `colunas` (ex.: `'valor,data'`) devolve só as colunas que casam; se nenhuma casar, vêm todas. |
+| `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. |
+| `situacao_licenca()` | Situação da licença (ver "Licença"). |
+
+- **Conhecimento do ERP:** `mcpsql/conhecimento_erp.md` vai nas instruções do servidor, depois do aviso de segurança. Ele diz quais views usar (`cns...`) e as regras de empresa e de ranking. É cópia do `CSAgente/backend/conhecimento_erp.md`: altere os dois juntos (um teste compara os arquivos quando o CSAgente está ao lado do mcp-sql).
+- **Cache de prompt:** as instruções e as descrições das ferramentas são fixas para cada usuário, sem data, hora ou contadores. Assim os aplicativos aproveitam o cache de prompt entre as chamadas.
+- **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até rodar o `configurar.py` de novo, o que o `instalar.ps1` faz numa atualização.
+- **Medição:** o log de acesso registra, em `caracteres`, o tamanho de cada resposta do `listar_tabelas`, do `descrever_tabela` e do `consultar_sql`. Para somar por ferramenta (num PowerShell de administrador, para ler os logs de todos os usuários):
+
+  ```powershell
+  Get-Content "C:\CEOSoftware\mcp-ceosoftware\Logs\mcp-sql_*.log*" |
+    Select-String '^\S+ \S+ INFO (listar_tabelas|descrever_tabela|consulta) (\{.*\})$' |
+    ForEach-Object { $j = $_.Matches[0].Groups[2].Value | ConvertFrom-Json
+                     if ($j.caracteres) { [pscustomobject]@{ Ferramenta = $_.Matches[0].Groups[1].Value; Caracteres = [int]$j.caracteres } } } |
+    Group-Object Ferramenta | ForEach-Object { [pscustomobject]@{ Ferramenta = $_.Name; Chamadas = $_.Count
+                                                                  Caracteres = ($_.Group | Measure-Object Caracteres -Sum).Sum } }
+  ```
+
 ## Segurança em camadas
 
 | # | Camada | Onde | O que garante |
@@ -305,7 +330,7 @@ Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` 
 | 4 | Validação do SQL | `mcpsql/sql_guard.py` | Igual ao CSAgente: um único SELECT/WITH, sem palavras proibidas, sem outro banco, sem `sys`, sem tabelas bloqueadas, sem colunas sensíveis nem `SELECT *`, e com filtro obrigatório por empresa. |
 | 5 | Conexão | `mcpsql/conexao.py` | `ApplicationIntent=ReadOnly`, autocommit, timeout por consulta e connection string com todos os valores escapados. |
 | 6 | Sanitizador | `mcpsql/sanitizador.py` | Coluna sensível sai mascarada pelo nome. CPF, CNPJ e e-mail saem mascarados no conteúdo e nas mensagens de erro. |
-| 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 60.000 por resposta. Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. |
+| 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 20.000 por resposta (ver "Ferramentas e consumo de tokens"). Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. |
 | 8 | Dados não são instruções | instruções do servidor | A IA é orientada a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
 | 9 | Auditoria | `C:\CEOSoftware\mcp-ceosoftware\Logs` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
 
@@ -352,4 +377,4 @@ Copy-Item PASSO_A_PASSO.txt dist\
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Qualquer correção em `sql_guard.py` ou `sanitizador.py` deve ser feita também no CSAgente, e vice-versa. Os testes `tests/test_sql_guard.py` e `tests/test_sanitizador.py` também vieram de lá.
+Qualquer correção em `sql_guard.py`, `sanitizador.py` ou `conhecimento_erp.md` deve ser feita também no CSAgente, e vice-versa. Os testes `tests/test_sql_guard.py` e `tests/test_sanitizador.py` também vieram de lá.

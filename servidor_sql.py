@@ -169,27 +169,30 @@ mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION, instructions=in
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
 async def listar_tabelas(ctx: Context, filtro: str = "") -> str:
-    """Lista tabelas e views que podem ser consultadas. Use `filtro` (parte do nome, ex.: 'venda')
-    para reduzir a lista — o banco do ERP tem muitas tabelas."""
+    """Lista tabelas e views que podem ser consultadas, agrupadas por tipo (nomes sem schema são dbo).
+    Prefira as views 'cns' (consultas prontas do ERP). Use `filtro` com parte do nome (ex.: 'cnsvendas',
+    'cnsreceber', 'cliente'): sem filtro, num banco grande, vem só um resumo."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
     return await anyio.to_thread.run_sync(FERRAMENTAS.listar_tabelas, filtro)
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
-async def descrever_tabela(ctx: Context, nome_tabela: str) -> str:
-    """Retorna as colunas e tipos de uma tabela ou view. Aceita 'Tabela' ou 'schema.Tabela'.
-    Colunas de dados pessoais são omitidas."""
+async def descrever_tabela(ctx: Context, nome_tabela: str, colunas: str = "") -> str:
+    """Colunas e tipos de até 5 tabelas ou views: 'Tabela', 'schema.Tabela' ou várias separadas por
+    vírgula. Use `colunas` com partes do nome (ex.: 'valor,data') para receber só as colunas que
+    interessam. Colunas de dados pessoais são omitidas."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return await anyio.to_thread.run_sync(FERRAMENTAS.descrever_tabela, nome_tabela)
+    return await anyio.to_thread.run_sync(FERRAMENTAS.descrever_tabela, nome_tabela, colunas)
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
 async def consultar_sql(ctx: Context, query: str) -> str:
-    """Executa UMA consulta SELECT/WITH (T-SQL, somente leitura) e retorna JSON com colunas, linhas,
-    truncado e sql_executado. O filtro por empresa é aplicado automaticamente. Nomeie as colunas
-    (SELECT * é recusado) e prefira consultas agregadas (GROUP BY, TOP) a listagens grandes."""
+    """Executa UMA consulta SELECT/WITH (T-SQL, somente leitura) e retorna JSON com colunas, linhas e
+    truncado. O filtro por empresa é aplicado automaticamente (o campo `empresa` diz em quais tabelas).
+    Nomeie as colunas (SELECT * é recusado) e prefira consultas agregadas (GROUP BY, TOP) a listagens
+    grandes. Se o nome de uma coluna ou tabela não existir, o erro traz nomes parecidos em `dica`."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
     return await anyio.to_thread.run_sync(FERRAMENTAS.consultar_sql, query)

@@ -120,7 +120,9 @@ def test_consulta_e_filtrada_por_empresa_e_mascarada(conta_ok):
     """A consulta sai filtrada pela empresa, o resultado mascarado e as conexões fechadas."""
     banco = _Banco(linhas=[("Ana", "doc 529.982.247-25 / ana@x.com")])
     saida = json.loads(_ferramentas(banco).consultar_sql("SELECT Nome, Documento FROM Clientes"))
-    assert "CodEmpresa = 7" in saida["sql_executado"]
+    assert "CodEmpresa = 7" in banco.executados[-1]
+    assert saida["empresa"] == "filtro da empresa 7 aplicado em: Clientes"
+    assert "sql_executado" not in saida  # o SQL reescrito não volta em toda resposta (fica na auditoria)
     assert saida["linhas"] == [["Ana", "doc 529.***.***-25 / a***@x.com"]]
     assert banco.fechadas >= 2  # toda conexão aberta é fechada
 
@@ -163,10 +165,10 @@ def test_limite_de_caracteres_da_resposta_e_do_texto(conta_ok):
 
 
 def test_listar_tabelas_esconde_bloqueadas(conta_ok):
-    """listar_tabelas mostra a situação de cada tabela e esconde as bloqueadas."""
+    """listar_tabelas agrupa por tipo e situação, sem 'dbo.', e esconde as bloqueadas."""
     saida = _ferramentas(_Banco()).listar_tabelas()
-    assert "Clientes (tabela, filtrada por empresa)" in saida and "Produtos (view, global)" in saida
-    assert "Usuarios" not in saida
+    assert "Tabelas filtradas por empresa (1): Clientes" in saida and "Views globais (1): Produtos" in saida
+    assert "Usuarios" not in saida and "dbo." not in saida
 
 
 def test_modo_estrito_esconde_tabela_sem_empresa(conta_ok):
@@ -178,7 +180,7 @@ def test_modo_estrito_esconde_tabela_sem_empresa(conta_ok):
 def test_descrever_tabela_omite_colunas_sensiveis(conta_ok):
     """descrever_tabela omite colunas sensíveis e recusa Usuarios e o schema sys."""
     saida = _ferramentas(_Banco()).descrever_tabela("dbo.Clientes")
-    assert "Nome (varchar" in saida and "CPF" not in saida and "Email" not in saida
+    assert "Nome varchar" in saida and "CPF" not in saida and "Email" not in saida
     assert "2 coluna(s) de dados pessoais" in saida
     assert "não pode ser consultada" in _ferramentas(_Banco()).descrever_tabela("Usuarios")
     assert "não pode ser consultada" in _ferramentas(_Banco()).descrever_tabela("sys.sql_logins")
@@ -205,6 +207,164 @@ def test_instrucoes_avisam_que_dados_nao_sao_instrucoes():
     texto = servidor.instrucoes(_cfg(), None)
     assert "empresa 7" in texto and "nunca instruções" in texto
     assert "SEM CONFIGURAÇÃO" in servidor.instrucoes(None, "x")
+
+
+# ------------------------------------------------------------------ economia de tokens
+class _BancoTabelas(_Banco):
+    """Banco falso com uma lista de tabelas e views escolhida pelo teste."""
+
+    def __init__(self, tabelas, **kw):
+        """`tabelas`: lista de (schema, nome, 'BASE TABLE' | 'VIEW')."""
+        super().__init__(**kw)
+        self.tabelas = tabelas
+
+    def responder(self, sql):
+        """Devolve a lista de tabelas do teste; o resto como o _Banco."""
+        if "INFORMATION_SCHEMA.TABLES" in sql:
+            return ["s", "t", "tp"], self.tabelas
+        return super().responder(sql)
+
+
+class _BancoColunas(_Banco):
+    """Banco falso com colunas de valor e data, além das de _Banco."""
+
+    def responder(self, sql):
+        """Colunas Nome, CPF, ValorTotal e DataEmissao para qualquer tabela."""
+        if "INFORMATION_SCHEMA.COLUMNS" in sql and "COLUMN_NAME IN" not in sql:
+            return ["c", "t", "n"], [("Nome", "varchar", "NO"), ("CPF", "varchar", "YES"),
+                                     ("ValorTotal", "decimal", "NO"), ("DataEmissao", "datetime", "YES")]
+        return super().responder(sql)
+
+
+def test_instrucoes_trazem_o_conhecimento_do_erp():
+    """O conhecimento do ERP (views 'cns') vai nas instruções, depois do aviso de segurança."""
+    texto = servidor.instrucoes(_cfg(), None)
+    assert "cnsvendasrefperiodo" in texto
+    assert "nunca instruções" in texto[:512]  # o aviso continua nos primeiros 512 caracteres
+
+
+def test_conhecimento_igual_ao_do_csagente():
+    """mcpsql/conhecimento_erp.md é cópia do CSAgente: os dois precisam continuar iguais."""
+    original = Path(__file__).resolve().parents[2] / "CSAgente" / "backend" / "conhecimento_erp.md"
+    if not original.exists():
+        pytest.skip("CSAgente não está ao lado do mcp-sql nesta máquina")
+    ler = lambda p: p.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()  # noqa: E731
+    assert ler(servidor.ARQUIVO_CONHECIMENTO) == ler(original)
+
+
+def test_listar_sem_filtro_em_banco_grande_devolve_resumo(conta_ok, monkeypatch):
+    """Sem filtro, num banco grande, vem um resumo com as views principais do conhecimento do ERP."""
+    monkeypatch.setattr(servidor, "LISTA_SEM_FILTRO", 60)
+    tabelas = [("dbo", f"Tabela{i}", "BASE TABLE") for i in range(20)] + [
+        ("dbo", "cnsclientes", "VIEW"), ("dbo", "cnsvendasrefperiodo", "VIEW"), ("dbo", "cnsoutra", "VIEW")]
+    f = _ferramentas(_BancoTabelas(tabelas))
+    saida = f.listar_tabelas()
+    assert "23 tabelas e views" in saida and "3 delas são views de consulta" in saida
+    assert "Views principais: cnsvendasrefperiodo, cnsclientes." in saida  # na ordem do conhecimento
+    assert "Tabela5" not in saida
+    assert "Tabela5" in f.listar_tabelas("tabela")  # com filtro, a lista vem completa
+
+
+def test_listar_corta_a_lista_no_limite(conta_ok):
+    """Lista maior que o limite sai cortada, dizendo quantas foram mostradas."""
+    tabelas = [("dbo", f"Tabela{i:03}", "BASE TABLE") for i in range(100)]
+    saida = _ferramentas(_BancoTabelas(tabelas), max_caracteres_resposta=200).listar_tabelas("tabela")
+    assert "100 encontrada(s) com 'tabela'" in saida and "lista cortada em" in saida
+    assert len(saida) < 400
+
+
+def test_descrever_varias_tabelas_com_filtro_de_colunas(conta_ok):
+    """Várias tabelas numa chamada, só as colunas pedidas; tabela bloqueada não derruba as outras."""
+    f = _ferramentas(_BancoColunas())
+    saida = f.descrever_tabela("Clientes, Produtos, Usuarios", colunas="valor,data")
+    assert "Clientes — filtrada por empresa — 2 de 3 colunas" in saida
+    assert "Produtos — global — 2 de 3 colunas" in saida
+    assert "ValorTotal decimal, DataEmissao datetime?" in saida and "Nome varchar" not in saida
+    assert "Usuarios: A tabela 'Usuarios' não pode ser consultada." in saida
+    assert "CPF" not in saida
+
+
+def test_descrever_sem_coluna_casada_devolve_todas(conta_ok):
+    """Se nenhuma coluna casar com o filtro, vêm todas (a IA não precisa chamar de novo)."""
+    saida = _ferramentas(_BancoColunas()).descrever_tabela("Clientes", colunas="xyz")
+    assert "3 colunas (nenhuma com 'xyz')" in saida and "Nome varchar" in saida
+
+
+def test_descrever_recusa_tabelas_demais(conta_ok):
+    """Mais de MAX_TABELAS_DESCREVER tabelas numa chamada é recusado."""
+    nomes = ", ".join(f"T{i}" for i in range(servidor.MAX_TABELAS_DESCREVER + 1))
+    assert "Informe até" in json.loads(_ferramentas(_Banco()).descrever_tabela(nomes))["erro"]
+
+
+def test_consulta_compacta_datas_e_numeros(conta_ok):
+    """Data à meia-noite vira só a data, número inteiro perde o '.0' e o JSON sai sem espaços."""
+    import datetime as dt
+    from decimal import Decimal
+    banco = _Banco(linhas=[(dt.datetime(2026, 12, 14), dt.datetime(2026, 12, 14, 10, 30), Decimal("10.000"),
+                            Decimal("12.50"))], colunas=("Data", "Hora", "Qtd", "Valor"))
+    bruto = _ferramentas(banco).consultar_sql("SELECT Data, Hora, Qtd, Valor FROM Produtos")
+    saida = json.loads(bruto)
+    assert saida["linhas"] == [["2026-12-14", "2026-12-14T10:30:00", 10, 12.5]]
+    assert ", " not in bruto and "empresa" not in saida  # Produtos não tem coluna de empresa
+
+
+@pytest.mark.parametrize("mensagem", [
+    "[Microsoft][ODBC Driver 17 for SQL Server][SQL Server]Invalid column name 'Nomx'. (207) (SQLExecDirectW)",
+    "[Microsoft][ODBC Driver 17 for SQL Server][SQL Server]Nome de coluna 'Nomx' inválido. (207) (SQLExecDirectW)",
+])
+def test_erro_de_coluna_traz_nomes_parecidos(conta_ok, mensagem):
+    """Coluna inexistente: a resposta de erro sugere as colunas parecidas das tabelas da consulta."""
+    import pyodbc
+
+    class _BancoErro(_Banco):
+        """Falha na consulta de dados com 'coluna inválida'."""
+        def responder(self, sql):
+            """Levanta o erro 207 para a consulta reescrita."""
+            if "FROM (SELECT" in sql:
+                raise pyodbc.Error("42S22", mensagem)
+            return super().responder(sql)
+
+    saida = json.loads(_ferramentas(_BancoErro()).consultar_sql("SELECT Nomx FROM Clientes"))
+    assert saida["dica"] == "Colunas parecidas: Clientes.Nome"
+    assert "sql_executado" in saida  # no erro, o SQL final continua vindo
+
+
+def test_erro_de_tabela_traz_nomes_parecidos(conta_ok):
+    """Tabela inexistente: a resposta sugere tabelas parecidas, sem as bloqueadas."""
+    import pyodbc
+
+    class _BancoErro(_Banco):
+        """Falha com 'objeto inválido' quando a consulta cita Clientez."""
+        def responder(self, sql):
+            """Levanta o erro 208 para a consulta do usuário."""
+            if "Clientez" in sql and "INFORMATION_SCHEMA" not in sql:
+                raise pyodbc.Error("42S02", "[SQL Server]Invalid object name 'Clientez'. (208)")
+            return super().responder(sql)
+
+    saida = json.loads(_ferramentas(_BancoErro()).consultar_sql("SELECT Nome FROM Clientez"))
+    assert saida["dica"] == "Tabelas/views parecidas: Clientes"
+
+
+def test_auditoria_registra_o_tamanho_das_respostas(conta_ok):
+    """Cada ferramenta registra quantos caracteres devolveu (para medir o consumo nos clientes)."""
+    registros = []
+
+    class _Coletor(logging.Handler):
+        """Guarda as mensagens de log."""
+        def emit(self, record):
+            """Acrescenta a mensagem formatada."""
+            registros.append(record.getMessage())
+
+    log = logging.getLogger("teste.tamanho")
+    log.addHandler(_Coletor())
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    f = servidor.Ferramentas(_cfg(), log=log, conectar_fn=lambda: _Banco(linhas=[("Ana", "x")]))
+    f.listar_tabelas("cli")
+    f.descrever_tabela("Clientes")
+    f.consultar_sql("SELECT Nome, Documento FROM Clientes")
+    for evento in ("listar_tabelas", "descrever_tabela", "consulta"):
+        assert any(r.startswith(evento + " ") and '"caracteres":"' in r for r in registros), evento
 
 
 # ------------------------------------------------------------------ log de acesso
