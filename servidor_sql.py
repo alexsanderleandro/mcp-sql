@@ -6,7 +6,7 @@ Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity (o protocolo MCP
 Banco, empresa, conta de leitura e regras vêm da configuração selada gravada pelo
 configurar.py (login do ERP); nada disso é recebido da IA nem de variáveis de ambiente.
 
-    python servidor_sql.py [--config CAMINHO]
+    python servidor_sql.py [--config CAMINHO] [--logs ARQUIVO]
 
 Sem configuração válida o servidor sobe mesmo assim, e as ferramentas respondem com a
 orientação para rodar o configurar.py (assim o usuário vê o motivo dentro do aplicativo de IA).
@@ -22,20 +22,21 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from mcpsql import configuracao
-from mcpsql.servidor import Ferramentas, criar_log_auditoria, instrucoes
+from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao, instrucoes
 from version import VERSION
 
 
 def _argumentos() -> argparse.Namespace:
-    """Só --config; argumentos desconhecidos são ignorados."""
+    """--config e --logs (arquivo de log, usado em testes); argumentos desconhecidos são ignorados."""
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument("--config", type=Path, default=None)
+    p.add_argument("--logs", type=Path, default=None)
     return p.parse_known_args()[0]
 
 
 ARGS = _argumentos()
 CAMINHO_CONFIG = ARGS.config or configuracao.caminho_padrao()
-LOG = criar_log_auditoria(CAMINHO_CONFIG.parent / "logs")
+LOG = criar_log_auditoria([ARGS.logs] if ARGS.logs else destinos_log_padrao())
 
 try:
     CFG = configuracao.carregar(CAMINHO_CONFIG)

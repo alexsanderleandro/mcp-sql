@@ -6,7 +6,8 @@ Deve ser executado COM O USUÁRIO DO WINDOWS que vai usar a IA (Claude, Codex ou
 leitura é cifrada com DPAPI e só abre para essa conta, nesta máquina.
 
 Passos:
-  1. Base: --servidor/--banco, o instalacao.json gravado pelo formulário do instalar.ps1 ou o
+  1. Base: --servidor/--banco, o instalacao.json gravado pelo formulário do instalar.ps1
+     (C:\CEOSoftware\mcp-ceosoftware, ou a pasta do programa) ou o
      CSLogin.xml do ERP, nessa ordem.
   2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
      dbo.csspValidaSenha; o usuário precisa estar ativo (e ser gerente, salvo --nao-exigir-gerente).
@@ -40,12 +41,18 @@ from mcpsql.configuracao import (
     BANCO_VALIDO, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
 from mcpsql.sql_guard import parse_lista
+from mcpsql.servidor import destinos_log_padrao
 from version import VERSION
 
 TENTATIVAS_SENHA = 3
 MAX_OPCOES_BASE = 20  # acima disso, a escolha da base começa por um filtro
-# Servidor e banco gravados pelo formulário do instalar.ps1 (sem senha)
-ARQUIVO_INSTALACAO = Path(__file__).resolve().parent / "instalacao.json"
+# Servidor e banco gravados pelo formulário do instalar.ps1 (sem senha), em ordem: a pasta comum da
+# máquina/TS (o analista informa uma vez para todos os usuários) e a pasta do programa (versões anteriores,
+# ou quando a pasta comum não pôde ser usada).
+ARQUIVOS_INSTALACAO = [
+    Path(r"C:\CEOSoftware\mcp-ceosoftware\instalacao.json"),
+    Path(__file__).resolve().parent / "instalacao.json",
+]
 
 
 def _sair(msg: str, codigo: int = 1) -> None:
@@ -133,14 +140,16 @@ def _regras(a: argparse.Namespace) -> Regras:
 
 
 def _base_da_instalacao() -> Optional[Tuple[str, str]]:
-    """Servidor e banco informados pelo analista no formulário do instalar.ps1, se válidos."""
-    try:
-        dados = json.loads(ARQUIVO_INSTALACAO.read_text(encoding="utf-8-sig"))
-        servidor, banco = str(dados.get("servidor", "")).strip(), str(dados.get("banco", "")).strip()
-    except (OSError, ValueError, AttributeError):
-        return None
-    if SERVIDOR_VALIDO.match(servidor) and BANCO_VALIDO.match(banco):
-        return servidor, banco
+    """Servidor e banco informados pelo analista no formulário do instalar.ps1: o primeiro
+    instalacao.json de ARQUIVOS_INSTALACAO que existir e tiver valores válidos."""
+    for arquivo in ARQUIVOS_INSTALACAO:
+        try:
+            dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+            servidor, banco = str(dados.get("servidor", "")).strip(), str(dados.get("banco", "")).strip()
+        except (OSError, ValueError, AttributeError):
+            continue
+        if SERVIDOR_VALIDO.match(servidor) and BANCO_VALIDO.match(banco):
+            return servidor, banco
     return None
 
 
@@ -186,6 +195,8 @@ def _mostrar(caminho: Path) -> None:
     c, s, r = cfg.conexao, cfg.sessao, cfg.regras
     print(f"Versão do mcp-sql: {VERSION}")
     print(f"Arquivo:          {caminho}")
+    principal, alternativo = destinos_log_padrao()
+    print(f"Log de acesso:    {principal} (se a pasta não puder ser usada: {alternativo})")
     print(f"Base:             {c.servidor} — {c.banco}")
     print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
     print(f"Empresa:          {s.empresa} - {s.empresa_nome}")

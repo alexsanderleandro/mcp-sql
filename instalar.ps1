@@ -24,9 +24,15 @@
     instaladores\python-3.13.*-amd64.exe   instalador oficial do Python, se nao houver acesso ao python.org
     pacotes\*.whl                          dependencias para instalar sem acesso ao PyPI
 
-  O servidor SQL e o banco sao informados num formulario (gravados em instalacao.json,
-  que pre-preenche o formulario na proxima vez). O login do ERP e as senhas das contas
-  SQL continuam sendo pedidos no console, pelo configurar.py.
+  O servidor SQL e o banco sao informados num formulario (gravados em
+  C:\CEOSoftware\mcp-ceosoftware\instalacao.json, que pre-preenche o formulario dos proximos
+  usuarios da maquina/TS). O login do ERP e as senhas das contas SQL continuam sendo pedidos
+  no console, pelo configurar.py.
+
+  Pasta comum C:\CEOSoftware\mcp-ceosoftware (criada sem administrador, se o usuario puder):
+    instalacao.json            servidor e banco; so quem gravou e os administradores alteram
+    Logs\mcp-sql_<usuario>.log logs de acesso, um por usuario
+    Logs\instalacoes.log       historico de instalacoes/desinstalacoes (os usuarios so acrescentam)
 
   Exemplos:
     .\instalar.ps1                                                     # abre o formulario
@@ -63,8 +69,23 @@ if (-not $PSBoundParameters.ContainsKey("VersaoPython") -and [Environment]::OSVe
 
 $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $scriptServidor = Join-Path $PSScriptRoot "servidor_sql.py"
-$arquivoInstalacao = Join-Path $PSScriptRoot "instalacao.json"
 $cslogin = "C:\CEOSoftware\CSLogin.xml"
+# Pasta da CEOSoftware para o mcp, comum a todos os usuarios da maquina/TS:
+#   instalacao.json     servidor e banco informados pelo analista (sem senha), pre-preenche o formulario
+#                       dos outros usuarios; so quem gravou (e administradores) altera, os demais so leem
+#   Logs\mcp-sql_<usuario>.log   logs de acesso, um por usuario (mesmo caminho de mcpsql/servidor.py)
+#   Logs\instalacoes.log         historico de instalacoes e desinstalacoes (os usuarios so acrescentam linhas)
+$pastaMcp = "C:\CEOSoftware\mcp-ceosoftware"
+$pastaLogs = Join-Path $pastaMcp "Logs"
+$arquivoInstalacao = Join-Path $pastaMcp "instalacao.json"
+# Local usado ate a versao 26.12.14 rev. 1, e alternativa quando a pasta comum nao pode ser usada
+$arquivoInstalacaoLocal = Join-Path $PSScriptRoot "instalacao.json"
+$arquivoHistorico = Join-Path $pastaLogs "instalacoes.log"
+# Dados do historico, completados ao longo da instalacao
+$script:aplicativos = @()
+$script:avisos = 0
+$script:driver = ""
+$script:evento = $(if ($SomenteConfigurar) { "reconfiguracao" } else { "instalacao" })
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
 
 # Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
@@ -127,30 +148,139 @@ function Get-BasesCsLogin {
     return $bases
 }
 
+function Initialize-PastaLogs {
+    <#
+    .SYNOPSIS
+    Cria C:\CEOSoftware\mcp-ceosoftware\Logs e confere se este usuario consegue gravar nela.
+    .DESCRIPTION
+    Nao precisa de administrador quando o usuario pode criar pastas em C:\CEOSoftware. Quando e este
+    instalador que cria a pasta Logs (o usuario vira o dono), libera nela, para o grupo Usuarios, so
+    criar arquivos; cada usuario tem controle total apenas dos arquivos que ele criou (CREATOR OWNER).
+    Assim os outros usuarios do TS gravam o proprio log, sem ler nem alterar o log dos colegas.
+    Pasta criada antes por outra pessoa (ex.: administrador) nao tem as permissoes alteradas.
+    .OUTPUTS
+    $true quando a gravacao funciona; senao $false (o servidor usa a pasta da configuracao do usuario).
+    #>
+    $nova = -not (Test-Path -LiteralPath $pastaLogs)
+    try {
+        New-Item -ItemType Directory -Force -Path $pastaLogs -ErrorAction Stop | Out-Null
+    } catch {
+        return $false
+    }
+    if ($nova) {
+        # SIDs em vez de nomes: funciona em Windows de qualquer idioma (Usuarios = S-1-5-32-545, CREATOR OWNER = S-1-3-0)
+        $ErrorActionPreference = "Continue"
+        icacls $pastaLogs /grant "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)" *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "AVISO: nao foi possivel liberar a pasta de logs para os outros usuarios (icacls codigo $LASTEXITCODE)." -ForegroundColor Yellow
+        }
+        $ErrorActionPreference = "Stop"
+    }
+    $teste = Join-Path $pastaLogs ("gravacao_" + [guid]::NewGuid().ToString("N") + ".tmp")
+    try {
+        [System.IO.File]::WriteAllText($teste, "teste")
+        Remove-Item -LiteralPath $teste -Force -Confirm:$false
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Add-Historico([string]$evento, [string]$resultado, [string]$detalhe = "") {
+    <#
+    .SYNOPSIS
+    Acrescenta uma linha ao historico de instalacoes (C:\CEOSoftware\mcp-ceosoftware\Logs\instalacoes.log).
+    .DESCRIPTION
+    Formato: "data evento resultado {json}", com usuario do Windows, computador, versao, pasta do
+    programa, servidor/banco, driver ODBC, aplicativos registrados e detalhe (motivo da falha).
+    Abre o arquivo so para ACRESCENTAR (FileSystemRights.AppendData). Quem cria o arquivo libera para o
+    grupo Usuarios apenas acrescentar linhas: os outros usuarios do TS registram as instalacoes deles,
+    mas nao apagam nem alteram o historico. Nunca interrompe a instalacao: falha so gera aviso.
+    .PARAMETER evento
+    "instalacao" ou "desinstalacao".
+    .PARAMETER resultado
+    Ex.: concluida, concluida_com_avisos, falha, cancelada.
+    .PARAMETER detalhe
+    Motivo da falha ou observacao.
+    #>
+    try {
+        $dados = [ordered]@{
+            usuario     = $usuarioWindows
+            computador  = $env:COMPUTERNAME
+            versao      = $versao
+            pasta       = "$PSScriptRoot"
+            servidor    = "$Servidor"
+            banco       = "$Banco"
+            driver      = $script:driver
+            aplicativos = ($script:aplicativos -join ", ")
+            detalhe     = $detalhe
+        }
+        $linha = "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $evento $resultado $($dados | ConvertTo-Json -Compress)"
+        New-Item -ItemType Directory -Force -Path $pastaLogs -ErrorAction Stop | Out-Null
+        $novo = -not (Test-Path -LiteralPath $arquivoHistorico)
+        $fs = New-Object System.IO.FileStream($arquivoHistorico, [IO.FileMode]::Append,
+            [Security.AccessControl.FileSystemRights]::AppendData, [IO.FileShare]::ReadWrite, 4096, [IO.FileOptions]::None)
+        try {
+            $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($linha + "`r`n")
+            $fs.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $fs.Dispose()
+        }
+        if ($novo) {
+            $ErrorActionPreference = "Continue"
+            icacls $arquivoHistorico /grant "*S-1-5-32-545:(AD,RA,S)" *> $null  # Usuarios: so acrescentar
+            $ErrorActionPreference = "Stop"
+        }
+    } catch {
+        Write-Host "AVISO: nao foi possivel registrar no historico $arquivoHistorico ($($_.Exception.Message))." -ForegroundColor DarkGray
+    }
+}
+
+function Exit-Instalacao([string]$resultado, [string]$motivo) {
+    <#
+    .SYNOPSIS
+    Registra no historico a instalacao interrompida e encerra o script com codigo 1.
+    .PARAMETER resultado
+    "falha" ou "cancelada".
+    .PARAMETER motivo
+    Motivo registrado no historico.
+    #>
+    Add-Historico $script:evento $resultado $motivo
+    exit 1
+}
+
 function Read-BaseSalva {
     <#
     .SYNOPSIS
-    Le o servidor e o banco gravados na instalacao anterior (instalacao.json).
+    Le o servidor e o banco gravados numa instalacao anterior (instalacao.json).
     .DESCRIPTION
-    Usado para pre-preencher o formulario. Arquivo ausente, invalido ou com valores fora das regras e ignorado.
+    Usado para pre-preencher o formulario. Procura primeiro na pasta comum (C:\CEOSoftware\mcp-ceosoftware)
+    e depois na pasta do programa. Arquivo ausente, invalido ou com valores fora das regras e ignorado.
     .OUTPUTS
     Objeto com servidor, banco, gravado_em e gravado_por, ou $null.
     #>
-    if (-not (Test-Path -LiteralPath $arquivoInstalacao)) { return $null }
-    try {
-        $j = Get-Content -LiteralPath $arquivoInstalacao -Raw -Encoding UTF8 | ConvertFrom-Json
-        if (-not (Test-Base "$($j.servidor)" "$($j.banco)")) { return $j }
-    } catch { }
+    foreach ($arquivo in @($arquivoInstalacao, $arquivoInstalacaoLocal)) {
+        if (-not (Test-Path -LiteralPath $arquivo)) { continue }
+        try {
+            $j = Get-Content -LiteralPath $arquivo -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not (Test-Base "$($j.servidor)" "$($j.banco)")) { return $j }
+        } catch { }
+    }
     return $null
 }
 
 function Save-Base([string]$servidor, [string]$banco) {
     <#
     .SYNOPSIS
-    Grava o servidor e o banco informados pelo analista em instalacao.json, na pasta da instalacao.
+    Grava o servidor e o banco informados pelo analista em instalacao.json, na pasta comum.
     .DESCRIPTION
-    Nao grava senha. O arquivo pre-preenche o formulario na proxima vez e e a base padrao do configurar.py.
-    Uma falha de gravacao (ex.: pasta sem permissao) so gera aviso: a instalacao continua.
+    Nao grava senha. O arquivo pre-preenche o formulario dos proximos usuarios e e a base padrao do
+    configurar.py. Quando este instalador cria o arquivo, so o usuario atual, os administradores e o
+    SYSTEM podem altera-lo; os demais usuarios so leem. Assim ninguem troca o servidor do arquivo para
+    o analista digitar as senhas num servidor falso.
+    Se o arquivo comum ja foi gravado por outro usuario, ele e mantido (aviso): esta instalacao usa o
+    servidor e o banco informados agora. Se a pasta comum nao puder ser usada, grava na pasta do programa.
+    Nenhuma falha de gravacao interrompe a instalacao.
     .PARAMETER servidor
     Nome do servidor SQL ja validado por Test-Base.
     .PARAMETER banco
@@ -162,11 +292,39 @@ function Save-Base([string]$servidor, [string]$banco) {
         gravado_em   = (Get-Date).ToString("s")
         gravado_por  = $usuarioWindows
     }
+    $json = $dados | ConvertTo-Json
+    $existia = Test-Path -LiteralPath $arquivoInstalacao
     try {
-        [System.IO.File]::WriteAllText($arquivoInstalacao, ($dados | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false))
+        New-Item -ItemType Directory -Force -Path $pastaMcp -ErrorAction Stop | Out-Null
+        [System.IO.File]::WriteAllText($arquivoInstalacao, $json, [System.Text.UTF8Encoding]::new($false))
+        if (-not $existia) {
+            # Sem heranca: usuario atual, Administradores e SYSTEM alteram; Usuarios so leem
+            $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $ErrorActionPreference = "Continue"
+            icacls $arquivoInstalacao /inheritance:r /grant:r "*${eu}:(F)" "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(R)" *> $null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "AVISO: nao foi possivel restringir a alteracao de $arquivoInstalacao (icacls codigo $LASTEXITCODE)." -ForegroundColor Yellow
+                $script:avisos++
+            }
+            $ErrorActionPreference = "Stop"
+        }
         Write-Host "Servidor e banco gravados em $arquivoInstalacao" -ForegroundColor Green
+        return
     } catch {
-        Write-Host "AVISO: nao foi possivel gravar $arquivoInstalacao ($($_.Exception.Message)). A instalacao continua." -ForegroundColor Yellow
+        $motivo = $_.Exception.Message
+    }
+    if ($existia) {
+        $atual = Read-BaseSalva
+        $dono = if ($atual -and $atual.gravado_por) { " por $($atual.gravado_por)" } else { "" }
+        Write-Host "AVISO: $arquivoInstalacao foi gravado$dono e so ele ou um administrador pode altera-lo." -ForegroundColor Yellow
+        Write-Host "Esta instalacao usa normalmente $servidor - $banco; o arquivo comum foi mantido." -ForegroundColor Yellow
+        return
+    }
+    try {
+        [System.IO.File]::WriteAllText($arquivoInstalacaoLocal, $json, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "AVISO: sem permissao em $pastaMcp ($motivo); servidor e banco gravados em $arquivoInstalacaoLocal" -ForegroundColor Yellow
+    } catch {
+        Write-Host "AVISO: nao foi possivel gravar o servidor e o banco ($($_.Exception.Message)). A instalacao continua." -ForegroundColor Yellow
     }
 }
 
@@ -314,16 +472,25 @@ Write-Host "=== Instalacao do MCP SQL Server (somente leitura) - versao $versao 
 Write-Host "Pasta:   $PSScriptRoot"
 Write-Host "Usuario: $usuarioWindows (a configuracao vale so para este usuario do Windows)"
 
+# Pasta comum (C:\CEOSoftware\mcp-ceosoftware): antes do formulario, que grava nela o instalacao.json
+$logsCentral = Initialize-PastaLogs
+
+# Erro nao tratado em qualquer passo: registra no historico e interrompe
+trap {
+    Add-Historico $script:evento "falha" "$($_.Exception.Message)"
+    break
+}
+
 # Servidor e banco: parametros, formulario ou (com -SemFormulario) escolha no console pelo configurar.py
 if ($Servidor -or $Banco) {
     $erro = Test-Base $Servidor $Banco
-    if ($erro) { Write-Host "ERRO: $erro" -ForegroundColor Red; exit 1 }
+    if ($erro) { Write-Host "ERRO: $erro" -ForegroundColor Red; Exit-Instalacao "falha" "servidor/banco invalidos" }
 }
 if (($Servidor -and $Banco) -or $SemFormulario) {
     $resposta = Read-Host "Este e o usuario que vai usar a IA nesta maquina? (S/N)"
     if ($resposta -notmatch '^[sS]') {
         Write-Host "Entre no Windows com o usuario correto e rode o instalador novamente." -ForegroundColor Yellow
-        exit 1
+        Exit-Instalacao "cancelada" "usuario do Windows nao confirmado"
     }
 } else {
     $salva = Read-BaseSalva
@@ -334,7 +501,7 @@ if (($Servidor -and $Banco) -or $SemFormulario) {
         if ($basesCsLogin.Count -eq 1) { $iniServidor = $basesCsLogin[0].Servidor; $iniBanco = $basesCsLogin[0].Banco }
     }
     $escolha = Show-FormularioBase $iniServidor $iniBanco
-    if (-not $escolha) { Write-Host "Instalacao cancelada." -ForegroundColor Yellow; exit 1 }
+    if (-not $escolha) { Write-Host "Instalacao cancelada." -ForegroundColor Yellow; Exit-Instalacao "cancelada" "formulario cancelado" }
     $Servidor = $escolha.Servidor
     $Banco = $escolha.Banco
 }
@@ -540,7 +707,7 @@ function Install-PythonUsuario {
     Write-Host "ERRO: nao foi possivel instalar o Python automaticamente (sem acesso ao python.org e sem winget)." -ForegroundColor Red
     Write-Host "Baixe em outra maquina o instalador: $url" -ForegroundColor Yellow
     Write-Host "e coloque o arquivo em: $(Join-Path $PSScriptRoot 'instaladores')  - depois rode o instalador de novo." -ForegroundColor Yellow
-    exit 1
+    Exit-Instalacao "falha" "Python nao instalado (sem acesso ao python.org e sem winget)"
 }
 
 function Test-Dependencias {
@@ -617,7 +784,7 @@ $aqui = $PSScriptRoot.TrimEnd('\')
 if ($aqui -ieq $pastaConfig -or $aqui.StartsWith("$pastaConfig\", [StringComparison]::OrdinalIgnoreCase)) {
     Write-Host "ERRO: a pasta do programa nao pode ficar em $pastaConfig (e a pasta da configuracao)." -ForegroundColor Red
     Write-Host "Copie-a para outro lugar, ex.: $env:USERPROFILE\CEOSoftware\mcp-sql" -ForegroundColor Yellow
-    exit 1
+    Exit-Instalacao "falha" "pasta do programa e a pasta da configuracao"
 }
 
 # .venv criado com o Python do perfil de outro usuario (pasta compartilhada): nao funciona para este
@@ -626,7 +793,7 @@ if ($baseOutro) {
     Write-Host "ERRO: o .venv desta pasta foi criado por outro usuario (Python em $baseOutro)." -ForegroundColor Red
     Write-Host "Sem administrador, cada usuario precisa da propria copia da pasta, dentro do seu perfil:" -ForegroundColor Yellow
     Write-Host "  copie a pasta (sem o .venv) para $env:USERPROFILE\CEOSoftware\mcp-sql e rode o instalador de la." -ForegroundColor Yellow
-    exit 1
+    Exit-Instalacao "falha" ".venv criado por outro usuario ($baseOutro)"
 }
 
 if (-not $SomenteConfigurar -or -not (Test-Dependencias)) {
@@ -640,7 +807,7 @@ if (-not $SomenteConfigurar -or -not (Test-Dependencias)) {
         $python = Find-Python
         if (-not $python) {
             Write-Host "ERRO: Python nao localizado apos a instalacao. Feche o PowerShell, abra de novo e rode este script outra vez." -ForegroundColor Red
-            exit 1
+            Exit-Instalacao "falha" "Python nao localizado apos a instalacao"
         }
         Write-Host "Python instalado: $python" -ForegroundColor Green
     }
@@ -664,7 +831,7 @@ if (-not $SomenteConfigurar -or -not (Test-Dependencias)) {
         }
         if (-not (Test-Dependencias)) {
             Write-Host "ERRO: as dependencias nao funcionam no .venv. Veja as mensagens acima." -ForegroundColor Red
-            exit 1
+            Exit-Instalacao "falha" "dependencias nao funcionam no .venv"
         }
     }
 }
@@ -674,15 +841,29 @@ Write-Host "3. Driver ODBC do SQL Server..." -ForegroundColor Cyan
 $driver = Select-DriverOdbc
 if (-not $driver) {
     Write-Host "ERRO: nenhum driver ODBC do SQL Server encontrado. Peca a TI para instalar o 'ODBC Driver 17 for SQL Server'." -ForegroundColor Red
-    exit 1
+    Exit-Instalacao "falha" "nenhum driver ODBC do SQL Server"
 }
+$script:driver = $driver
 Write-Host "Usando: $driver" -ForegroundColor Green
 if ($driver -eq "SQL Server") {
     Write-Host "(driver antigo que vem com o Windows: atende as consultas, mas abre a conexao mais devagar)" -ForegroundColor DarkGray
 }
 
-# 4. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
-Write-Host "4. Configuracao (login do ERP e empresa)..." -ForegroundColor Cyan
+# 4. Pasta dos logs de acesso (C:\CEOSoftware\mcp-ceosoftware\Logs)
+Write-Host "4. Pasta dos logs de acesso..." -ForegroundColor Cyan
+if ($logsCentral) {
+    Write-Host "Logs de acesso em: $pastaLogs (arquivo mcp-sql_$env:USERNAME.log)" -ForegroundColor Green
+} else {
+    $alternativa = Join-Path $env:LOCALAPPDATA "CEOSoftware\mcp-sql\logs"
+    Write-Host "AVISO: sem permissao para gravar em $pastaLogs." -ForegroundColor Yellow
+    $script:avisos++
+    Write-Host "Os logs deste usuario ficarao em $alternativa." -ForegroundColor Yellow
+    Write-Host "Para centralizar, peca ao administrador da maquina para rodar (uma vez), como administrador:" -ForegroundColor Yellow
+    Write-Host "  mkdir $pastaLogs ; icacls `"$pastaLogs`" /grant `"*S-1-5-32-545:(WD,AD,X,RA,S)`" `"*S-1-3-0:(OI)(IO)(F)`""
+}
+
+# 5. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
+Write-Host "5. Configuracao (login do ERP e empresa)..." -ForegroundColor Cyan
 $argsConfig = @("configurar.py", "--driver", $driver)
 if ($Servidor) { $argsConfig += @("--servidor", $Servidor) }
 if ($Banco) { $argsConfig += @("--banco", $Banco) }
@@ -690,12 +871,12 @@ if ($NaoExigirGerente) { $argsConfig += "--nao-exigir-gerente" }
 & $venvPython @argsConfig
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Configuracao nao concluida. Corrija o problema acima e rode: .\instalar.ps1 -SomenteConfigurar" -ForegroundColor Red
-    exit 1
+    Exit-Instalacao "falha" "configurar.py nao concluido (login do ERP, empresa ou conta de leitura)"
 }
 
-# 5. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
+# 6. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
 if (-not $SemClaudeCode) {
-    Write-Host "5. Registrando no Claude Code..." -ForegroundColor Cyan
+    Write-Host "6. Registrando no Claude Code..." -ForegroundColor Cyan
     $claude = Get-Command claude -ErrorAction SilentlyContinue
     if (-not $claude -and (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
         $claude = Get-Command "$env:USERPROFILE\.local\bin\claude.exe"
@@ -710,8 +891,10 @@ if (-not $SemClaudeCode) {
         $ErrorActionPreference = "Stop"
         if ($codigo -eq 0) {
             Write-Host "Claude Code configurado (servidor '$NomeServidorMcp', escopo do usuario)." -ForegroundColor Green
+            $script:aplicativos += "Claude Code"
         } else {
             Write-Host "AVISO: falha ao registrar no Claude Code. Rode manualmente:" -ForegroundColor Yellow
+            $script:avisos++
             Write-Host "  claude mcp add --scope user $NomeServidorMcp -- `"$venvPython`" `"$scriptServidor`""
         }
     } else {
@@ -720,9 +903,9 @@ if (-not $SemClaudeCode) {
     }
 }
 
-# 6. Claude Desktop (se estiver instalado para este usuario)
+# 7. Claude Desktop (se estiver instalado para este usuario)
 if (-not $SemClaudeDesktop) {
-    Write-Host "6. Verificando Claude Desktop..." -ForegroundColor Cyan
+    Write-Host "7. Verificando Claude Desktop..." -ForegroundColor Cyan
     $caminhosPossiveis = @(
         Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
         "$env:APPDATA\Claude"
@@ -751,17 +934,18 @@ if (-not $SemClaudeDesktop) {
         [System.IO.File]::WriteAllText($configFile, ($json | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
         Write-Host "Claude Desktop configurado em: $configFile (copia anterior em .bak)" -ForegroundColor Green
         $configurado = $true
+        if ($script:aplicativos -notcontains "Claude Desktop") { $script:aplicativos += "Claude Desktop" }
     }
     if (-not $configurado) {
         Write-Host "Claude Desktop nao encontrado para este usuario (ok se so usar o Claude Code)." -ForegroundColor DarkGray
     }
 }
 
-# 7. OpenAI Codex (CLI, extensao de IDE e app: ~/.codex/config.toml) e Google Antigravity
+# 8. OpenAI Codex (CLI, extensao de IDE e app: ~/.codex/config.toml) e Google Antigravity
 #    (~/.gemini/config/mcp_config.json). O registro e gravado mesmo sem o aplicativo instalado: fica
 #    pronto para quando o usuario conectar o provedor de sua preferencia. Nenhuma senha vai nesses arquivos.
 if (-not ($SemCodex -and $SemAntigravity)) {
-    Write-Host "7. Registrando no OpenAI Codex e no Google Antigravity..." -ForegroundColor Cyan
+    Write-Host "8. Registrando no OpenAI Codex e no Google Antigravity..." -ForegroundColor Cyan
     $argsClientes = @("-I", (Join-Path $PSScriptRoot "mcpsql\clientes.py"), "registrar",
                       "--nome", $NomeServidorMcp, "--python", $venvPython, "--script", $scriptServidor)
     # PS 5.1 descarta argumento vazio de comando nativo: --antigos so vai quando houver nome antigo
@@ -774,12 +958,15 @@ if (-not ($SemCodex -and $SemAntigravity)) {
     $ErrorActionPreference = "Stop"
     if ($codigo -ne 0) {
         Write-Host "AVISO: algum arquivo nao foi alterado (veja acima). Corrija-o e rode: .\instalar.ps1 -SomenteConfigurar" -ForegroundColor Yellow
+        $script:avisos++
     }
+    if (-not $SemCodex) { $script:aplicativos += "Codex" }
+    if (-not $SemAntigravity) { $script:aplicativos += "Antigravity" }
 }
 
-# 8. Encerra o Claude Desktop para ele carregar o servidor ao abrir (o Claude Code nao e encerrado)
+# 9. Encerra o Claude Desktop para ele carregar o servidor ao abrir (o Claude Code nao e encerrado)
 if (-not $SemClaudeDesktop -and -not $NaoFecharClaude) {
-    Write-Host "8. Encerrando o Claude Desktop..." -ForegroundColor Cyan
+    Write-Host "9. Encerrando o Claude Desktop..." -ForegroundColor Cyan
     $qtd = Stop-ClaudeDesktop
     if ($qtd -gt 0) {
         Write-Host "Claude Desktop encerrado ($qtd processo(s)). Abra-o de novo para carregar o servidor." -ForegroundColor Yellow
@@ -788,6 +975,7 @@ if (-not $SemClaudeDesktop -and -not $NaoFecharClaude) {
     }
 }
 
+Add-Historico $script:evento $(if ($script:avisos -gt 0) { "concluida_com_avisos" } else { "concluida" })
 Write-Host "=== Instalacao concluida ===" -ForegroundColor Green
 Write-Host "Servidor '$NomeServidorMcp' registrado. Conferir em cada aplicativo:"
 Write-Host "  Claude Code:     claude mcp list   (ou /mcp numa sessao nova)"
@@ -795,6 +983,7 @@ Write-Host "  Claude Desktop:  abra de novo e confira o servidor na lista de con
 Write-Host "  OpenAI Codex:    codex mcp list    (ou /mcp numa sessao nova; no app, reabra)"
 Write-Host "  Antigravity:     painel do agente > ... > MCP Servers > Manage MCP Servers (atualize ou reabra o app)"
 Write-Host "Sessoes ja abertas nao foram encerradas: o servidor aparece nas proximas."
+Write-Host "Logs de acesso:        $pastaLogs (ou %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs, se a pasta nao puder ser usada)"
 Write-Host "Trocar empresa/base:   .\instalar.ps1 -SomenteConfigurar"
 Write-Host "Ver configuracao:      .\.venv\Scripts\python.exe configurar.py --mostrar"
 Write-Host "Desinstalar:           .\desinstalar.ps1"

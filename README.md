@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 1
+> Versão: 26.12.14 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -76,19 +76,20 @@ O instalador:
    - o **servidor SQL** e o **banco de dados**, com sugestões do `C:\CEOSoftware\CSLogin.xml`;
    - a confirmação de que o Windows está com o usuário que vai usar a IA.
 
-   Os dados são gravados em `instalacao.json`, na pasta da instalação, sem senha. Esse arquivo pré-preenche o formulário na próxima vez e é a base padrão do `configurar.py`;
+   Os dados são gravados, sem senha, em `C:\CEOSoftware\mcp-ceosoftware\instalacao.json`, comum a todos os usuários da máquina ou do TS. Esse arquivo pré-preenche o formulário dos próximos usuários, então o analista digita o servidor e o banco uma vez só, e é a base padrão do `configurar.py` (ver "Pasta comum");
 2. encontra ou instala o Python, só para o usuário (tabela acima);
 3. cria um `.venv` próprio, sem instalar nada no Python global, e escolhe o driver ODBC;
-4. roda o `configurar.py` no console, já com o servidor e o banco do formulário:
+4. informa se o usuário consegue gravar na pasta dos logs de acesso, `C:\CEOSoftware\mcp-ceosoftware\Logs`, criada antes do formulário (ver "Pasta comum");
+5. roda o `configurar.py` no console, já com o servidor e o banco do formulário:
    - senha de `csagente_login`, usada só para validar o login e **não gravada**;
    - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
    - escolha de uma das empresas de `EmpresasAutorizado`;
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
-5. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado;
-6. registra o servidor no OpenAI Codex e no Google Antigravity (ver "Aplicativos de IA compatíveis").
+6. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado;
+7. registra o servidor no OpenAI Codex e no Google Antigravity (ver "Aplicativos de IA compatíveis").
 
    Nenhuma senha vai para esses arquivos de configuração. Se a máquina tiver o registro com o nome antigo (`sqlserver-ceosoftware`), ele é removido, para o servidor não aparecer duas vezes;
-7. encerra o Claude Desktop, se estiver aberto, para ele carregar o servidor ao ser aberto de novo (ver abaixo). O Codex e o Antigravity não são encerrados: o servidor aparece nas próximas sessões, ou depois de atualizar a lista de servidores MCP no Antigravity.
+8. encerra o Claude Desktop, se estiver aberto, para ele carregar o servidor ao ser aberto de novo (ver abaixo). O Codex e o Antigravity não são encerrados: o servidor aparece nas próximas sessões, ou depois de atualizar a lista de servidores MCP no Antigravity.
 
 Outros comandos:
 
@@ -136,7 +137,34 @@ As dependências da pasta `pacotes\` precisam ser da mesma versão de Python que
 
 ### Configuração e log
 
-A configuração fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json` e o log de auditoria em `...\mcp-sql\logs\mcp-sql.log`.
+A configuração fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json`, separada por usuário: a senha cifrada e a empresa valem só para ele.
+
+### Pasta comum: C:\CEOSoftware\mcp-ceosoftware
+
+O instalador cria esta pasta, sem precisar de administrador quando o usuário pode criar pastas em `C:\CEOSoftware`. Ela é comum a todos os usuários da máquina ou do TS:
+
+| Arquivo | Conteúdo | Quem altera |
+|---|---|---|
+| `instalacao.json` | servidor SQL e banco informados no formulário (sem senha), com data e usuário que gravou | só quem gravou e os administradores; os outros usuários só leem |
+| `Logs\mcp-sql_<usuario>.log` | logs de acesso: um arquivo por usuário do Windows, que gira a cada 5 MB e guarda 5 cópias | cada usuário só o próprio; os administradores leem todos |
+| `Logs\instalacoes.log` | histórico de instalações, reconfigurações e desinstalações | os usuários só acrescentam linhas; não apagam nem alteram o histórico |
+
+- **`instalacao.json` protegido contra troca de servidor:** se qualquer usuário pudesse trocar o servidor do arquivo, o próximo analista digitaria as senhas do ERP e das contas SQL num servidor falso. Por isso, quando outro usuário roda o instalador com outro servidor ou banco, o arquivo comum é mantido (aviso) e a instalação dele usa os valores informados.
+- **Histórico de instalações:** cada linha traz a data, o evento (`instalacao`, `reconfiguracao` ou `desinstalacao`) e o resultado (`concluida`, `concluida_com_avisos`, `falha` ou `cancelada`). Em seguida vêm, em JSON, o usuário do Windows, o computador, a versão, a pasta do programa, o servidor e o banco, o driver ODBC, os aplicativos registrados e o motivo da falha. Exemplo:
+
+  ```
+  2026-12-14 09:36:21 instalacao concluida {"usuario":"DOMINIO\\joao","computador":"TS01","versao":"26.12.14 rev. 2","pasta":"C:\\Users\\joao\\CEOSoftware\\mcp-sql","servidor":"SRV\\SQL","banco":"ERP","driver":"ODBC Driver 18 for SQL Server","aplicativos":"Claude Code, Codex, Antigravity","detalhe":""}
+  ```
+- **Caminho do log:** o `configurar.py --mostrar` mostra onde fica o log de acesso do usuário.
+- **Sem permissão para gravar em `C:\CEOSoftware`:** o instalador avisa e mostra o comando para o administrador liberar a pasta. Enquanto isso:
+  - o log de acesso vai para `%LOCALAPPDATA%\CEOSoftware\mcp-sql\logs\mcp-sql.log`, e a primeira linha registra por que a pasta comum não pôde ser usada;
+  - o `instalacao.json` vai para a pasta do programa (local usado até a versão 26.12.14 rev. 1, ainda lido como alternativa).
+- **Comando para o administrador** (uma vez por máquina), quando os usuários não conseguem criar a pasta:
+
+  ```powershell
+  mkdir C:\CEOSoftware\mcp-ceosoftware\Logs
+  icacls "C:\CEOSoftware\mcp-ceosoftware\Logs" /grant "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)"
+  ```
 
 ## Desinstalação
 
@@ -144,7 +172,7 @@ Rode na máquina, com o usuário que usava a IA:
 
 ```powershell
 .\desinstalar.ps1                 # pede confirmação
-.\desinstalar.ps1 -ManterLogs     # mantém o log de auditoria
+.\desinstalar.ps1 -RemoverLogs    # apaga também os logs de acesso do usuário
 .\desinstalar.ps1 -RemoverPasta   # apaga também a pasta de instalação
 ```
 
@@ -152,9 +180,15 @@ O script:
 1. encerra só os processos do servidor MCP desta instalação, que travam os arquivos do `.venv`;
 2. remove o registro do Claude Code e do Claude Desktop (guarda uma cópia `.bak` do config do Desktop);
 3. remove o registro do OpenAI Codex e do Google Antigravity, mantendo os outros servidores (cópia `.bak`). Se o `.venv` já não existir, usa outro Python do usuário; sem nenhum, mostra o que remover à mão;
-4. apaga a configuração (senha cifrada e selo) e os logs;
-5. apaga o `.venv` e o `instalacao.json`, ou a pasta inteira com `-RemoverPasta`;
-6. encerra o Claude Desktop, se estiver aberto.
+4. apaga a configuração (senha cifrada e selo);
+5. apaga o `.venv` e o `instalacao.json` antigo da pasta do programa, ou a pasta inteira com `-RemoverPasta`;
+6. encerra o Claude Desktop, se estiver aberto;
+7. acrescenta a desinstalação ao histórico `Logs\instalacoes.log`.
+
+**Logs de acesso são mantidos por padrão** (auditoria), na pasta comum e em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\logs`:
+- `-RemoverLogs` apaga os do usuário (com `-TodosUsuarios`, os de todos);
+- o histórico `instalacoes.log` nunca é apagado pelo desinstalador;
+- o `instalacao.json` comum só sai com `-TodosUsuarios`, porque os outros usuários do TS usam o mesmo arquivo.
 
 O script **não** remove:
 - o Python e o driver ODBC, que podem ser usados por outros programas, como o ERP. Se o Python foi instalado pelo `instalar.ps1`, ele fica só no perfil do usuário e pode ser removido em Configurações > Aplicativos, sem administrador;
@@ -174,7 +208,7 @@ Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` 
 | 6 | Sanitizador | `mcpsql/sanitizador.py` | Coluna sensível sai mascarada pelo nome. CPF, CNPJ e e-mail saem mascarados no conteúdo e nas mensagens de erro. |
 | 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 60.000 por resposta. Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. |
 | 8 | Dados não são instruções | instruções do servidor | A IA é orientada a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
-| 9 | Auditoria | `logs/mcp-sql.log` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
+| 9 | Auditoria | `C:\CEOSoftware\mcp-ceosoftware\Logs` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
 
 ### Diferenças em relação ao CSAgente
 

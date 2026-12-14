@@ -6,9 +6,15 @@
     - o registro no Claude Desktop (copia anterior em .bak) e, no final, encerra o Claude Desktop
     - o registro no OpenAI Codex (~/.codex/config.toml) e no Google Antigravity
       (~/.gemini/config/mcp_config.json), com copia anterior em .bak
-    - a configuracao (%LOCALAPPDATA%\CEOSoftware\mcp-sql: senha cifrada e selo) e os logs
+    - a configuracao (%LOCALAPPDATA%\CEOSoftware\mcp-sql: senha cifrada e selo)
   E, da pasta de instalacao:
-    - o ambiente .venv e o instalacao.json (ou a pasta inteira, com -RemoverPasta)
+    - o ambiente .venv e o instalacao.json antigo (ou a pasta inteira, com -RemoverPasta)
+
+  Logs de acesso sao MANTIDOS por padrao (auditoria): C:\CEOSoftware\mcp-ceosoftware\Logs\mcp-sql_<usuario>.log*
+  e %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs. Com -RemoverLogs sao apagados os do usuario (com
+  -TodosUsuarios, os de todos). O historico Logs\instalacoes.log nunca e apagado: a desinstalacao
+  acrescenta uma linha nele. O instalacao.json comum (C:\CEOSoftware\mcp-ceosoftware) so e apagado
+  com -TodosUsuarios, porque os outros usuarios do TS usam o mesmo arquivo.
 
   NAO remove: o Python, o driver ODBC (podem ser usados por outros programas, como o ERP),
   nem os logins csagente_* do SQL Server (sao compartilhados com o CSAgente e as outras maquinas).
@@ -17,13 +23,14 @@
 
   Exemplos:
     .\desinstalar.ps1
-    .\desinstalar.ps1 -ManterLogs              # guarda o log de auditoria
+    .\desinstalar.ps1 -RemoverLogs             # apaga tambem os logs de acesso do usuario
     .\desinstalar.ps1 -RemoverPasta            # apaga tambem a pasta de instalacao
     .\desinstalar.ps1 -TodosUsuarios -Forcar   # como administrador: apaga a configuracao de todos os usuarios
     .\desinstalar.ps1 -NaoFecharClaude         # nao encerra o Claude Desktop no final
 #>
 param(
-    [switch]$ManterLogs,
+    [switch]$RemoverLogs,
+    [switch]$ManterLogs,   # versoes anteriores: hoje os logs ja sao mantidos por padrao
     [switch]$RemoverPasta,
     [switch]$TodosUsuarios,
     [switch]$Forcar,
@@ -36,6 +43,11 @@ $pastaInstalacao = $PSScriptRoot
 $venv = Join-Path $pastaInstalacao ".venv"
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
 $problemas = 0
+$pastaMcp = "C:\CEOSoftware\mcp-ceosoftware"
+$pastaLogs = Join-Path $pastaMcp "Logs"
+$arquivoInstalacaoComum = Join-Path $pastaMcp "instalacao.json"
+$arquivoHistorico = Join-Path $pastaLogs "instalacoes.log"
+if ($ManterLogs) { $RemoverLogs = $false }
 
 # Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
 $nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp })
@@ -82,6 +94,47 @@ function Stop-ClaudeDesktop {
         }
     }
     return $encerrados
+}
+
+function Add-Historico([string]$resultado, [string]$detalhe = "") {
+    <#
+    .SYNOPSIS
+    Acrescenta a desinstalacao ao historico (C:\CEOSoftware\mcp-ceosoftware\Logs\instalacoes.log).
+    .DESCRIPTION
+    Mesmo formato do instalar.ps1 ("data evento resultado {json}"). Abre o arquivo so para acrescentar
+    (AppendData), que e o que os outros usuarios do TS podem fazer nele. Falha so gera aviso.
+    .PARAMETER resultado
+    concluida ou concluida_com_avisos.
+    .PARAMETER detalhe
+    Opcoes usadas e quantidade de avisos.
+    #>
+    try {
+        $dados = [ordered]@{
+            usuario    = $usuarioWindows
+            computador = $env:COMPUTERNAME
+            versao     = $versao
+            pasta      = "$pastaInstalacao"
+            detalhe    = $detalhe
+        }
+        $linha = "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) desinstalacao $resultado $($dados | ConvertTo-Json -Compress)"
+        New-Item -ItemType Directory -Force -Path $pastaLogs -ErrorAction Stop | Out-Null
+        $novo = -not (Test-Path -LiteralPath $arquivoHistorico)
+        $fs = New-Object System.IO.FileStream($arquivoHistorico, [IO.FileMode]::Append,
+            [Security.AccessControl.FileSystemRights]::AppendData, [IO.FileShare]::ReadWrite, 4096, [IO.FileOptions]::None)
+        try {
+            $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($linha + "`r`n")
+            $fs.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $fs.Dispose()
+        }
+        if ($novo) {
+            $ErrorActionPreference = "Continue"
+            icacls $arquivoHistorico /grant "*S-1-5-32-545:(AD,RA,S)" *> $null  # Usuarios: so acrescentar
+            $ErrorActionPreference = "Stop"
+        }
+    } catch {
+        Write-Host "AVISO: nao foi possivel registrar no historico $arquivoHistorico ($($_.Exception.Message))." -ForegroundColor DarkGray
+    }
 }
 
 function Remove-Pasta([string]$caminho, [string]$descricao) {
@@ -134,7 +187,7 @@ Write-Host "Usuario:            $usuarioWindows"
 Write-Host "Pasta de instalacao: $pastaInstalacao"
 Write-Host "Servidor MCP:       $NomeServidorMcp"
 Write-Host "Configuracoes:      $(if ($pastasConfig) { $pastasConfig -join ', ' } else { '(nenhuma encontrada)' })"
-Write-Host "Logs:               $(if ($ManterLogs) { 'mantidos' } else { 'removidos' })"
+Write-Host "Logs de acesso:     $(if ($RemoverLogs) { 'removidos' } else { 'mantidos (use -RemoverLogs para apagar)' }) ($pastaLogs e pasta da configuracao)"
 Write-Host "Pasta inteira:      $(if ($RemoverPasta) { 'removida' } else { 'mantida (so o .venv sera removido)' })"
 if (-not $Forcar) {
     $resposta = Read-Host "Confirma a desinstalacao? (S/N)"
@@ -243,10 +296,10 @@ if ($TodosUsuarios) {
     Write-Host "Os registros no Codex e no Antigravity dos OUTROS usuarios nao sao alterados (sem a configuracao, o servidor so informa o erro)." -ForegroundColor Yellow
 }
 
-# 5. Configuracao (senha cifrada + selo) e logs
+# 5. Configuracao (senha cifrada + selo) e, com -RemoverLogs, os logs
 Write-Host "5. Removendo configuracao..." -ForegroundColor Cyan
 foreach ($pasta in $pastasConfig) {
-    if ($ManterLogs) {
+    if (-not $RemoverLogs) {
         foreach ($arquivo in @("config.json", "config.tmp")) {
             $alvo = Join-Path $pasta $arquivo
             if (Test-Path -LiteralPath $alvo) {
@@ -254,13 +307,42 @@ foreach ($pasta in $pastasConfig) {
                 Write-Host "Removido: $alvo" -ForegroundColor Green
             }
         }
-        Write-Host "Logs mantidos em: $(Join-Path $pasta 'logs')"
+        if (Test-Path -LiteralPath (Join-Path $pasta 'logs')) { Write-Host "Logs mantidos em: $(Join-Path $pasta 'logs')" }
     } else {
         Remove-Pasta $pasta "configuracao e logs"
         $pai = Split-Path $pasta -Parent  # ...\CEOSoftware: so remove se ficou vazia
         if ((Test-Path -LiteralPath $pai) -and -not (Get-ChildItem -LiteralPath $pai -Force)) {
             Remove-Item -LiteralPath $pai -Force -Confirm:$false
         }
+    }
+}
+
+# Logs de acesso na pasta compartilhada (com -RemoverLogs): so os deste usuario (ou de todos, com -TodosUsuarios).
+# O historico instalacoes.log nao entra no filtro e nunca e apagado.
+if ($RemoverLogs -and (Test-Path -LiteralPath $pastaLogs)) {
+    $padrao = if ($TodosUsuarios) { "mcp-sql_*.log*" } else { "mcp-sql_$($env:USERNAME -replace '[^\w.-]', '_').log*" }
+    $arquivos = @(Get-ChildItem -LiteralPath $pastaLogs -Filter $padrao -File -ErrorAction SilentlyContinue)
+    foreach ($a in $arquivos) {
+        try {
+            Remove-Item -LiteralPath $a.FullName -Force -Confirm:$false
+            Write-Host "Removido: $($a.FullName)" -ForegroundColor Green
+        } catch {
+            Write-Host "AVISO: nao foi possivel remover $($a.FullName): $($_.Exception.Message)" -ForegroundColor Yellow
+            $problemas++
+        }
+    }
+} elseif (Test-Path -LiteralPath $pastaLogs) {
+    Write-Host "Logs de acesso mantidos em: $pastaLogs"
+}
+
+# instalacao.json comum: usado pelos outros usuarios do TS, so sai com -TodosUsuarios (administrador)
+if ($TodosUsuarios -and (Test-Path -LiteralPath $arquivoInstalacaoComum)) {
+    try {
+        Remove-Item -LiteralPath $arquivoInstalacaoComum -Force -Confirm:$false
+        Write-Host "Removido: servidor e banco comuns ($arquivoInstalacaoComum)" -ForegroundColor Green
+    } catch {
+        Write-Host "AVISO: nao foi possivel remover $arquivoInstalacaoComum : $($_.Exception.Message)" -ForegroundColor Yellow
+        $problemas++
     }
 }
 
@@ -282,7 +364,7 @@ if ($RemoverPasta) {
     $instalacaoJson = Join-Path $pastaInstalacao "instalacao.json"
     if (Test-Path -LiteralPath $instalacaoJson) {
         Remove-Item -LiteralPath $instalacaoJson -Force -Confirm:$false
-        Write-Host "Removido: servidor e banco da instalacao ($instalacaoJson)" -ForegroundColor Green
+        Write-Host "Removido: servidor e banco gravados na pasta do programa ($instalacaoJson)" -ForegroundColor Green
     }
     Write-Host "A pasta $pastaInstalacao foi mantida; pode ser apagada manualmente (ou use -RemoverPasta)."
 }
@@ -297,6 +379,13 @@ if (-not $NaoFecharClaude) {
         Write-Host "Claude Desktop nao estava aberto." -ForegroundColor DarkGray
     }
 }
+
+$opcoes = @()
+if ($RemoverLogs) { $opcoes += "-RemoverLogs" }
+if ($RemoverPasta) { $opcoes += "-RemoverPasta" }
+if ($TodosUsuarios) { $opcoes += "-TodosUsuarios" }
+$detalhe = "opcoes: $(if ($opcoes) { $opcoes -join ' ' } else { 'nenhuma' }); avisos: $problemas"
+Add-Historico $(if ($problemas -gt 0) { "concluida_com_avisos" } else { "concluida" }) $detalhe
 
 if ($problemas -gt 0) {
     Write-Host "=== Desinstalacao concluida com $problemas aviso(s) acima ===" -ForegroundColor Yellow

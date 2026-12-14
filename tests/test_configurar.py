@@ -18,7 +18,7 @@ def test_usa_a_base_do_instalacao_json(tmp_path, monkeypatch):
     arq = tmp_path / "instalacao.json"
     # o PowerShell pode gravar com BOM
     arq.write_text(json.dumps({"servidor": "SRV\\INST", "banco": "ERP"}), encoding="utf-8-sig")
-    monkeypatch.setattr(configurar, "ARQUIVO_INSTALACAO", arq)
+    monkeypatch.setattr(configurar, "ARQUIVOS_INSTALACAO", [arq])
     assert configurar._escolher_base(_args()) == ("SRV\\INST", "ERP")
 
 
@@ -26,14 +26,14 @@ def test_argumentos_tem_prioridade(tmp_path, monkeypatch):
     """--servidor/--banco têm prioridade sobre o instalacao.json."""
     arq = tmp_path / "instalacao.json"
     arq.write_text(json.dumps({"servidor": "SRV", "banco": "ERP"}), encoding="utf-8")
-    monkeypatch.setattr(configurar, "ARQUIVO_INSTALACAO", arq)
+    monkeypatch.setattr(configurar, "ARQUIVOS_INSTALACAO", [arq])
     assert configurar._escolher_base(_args(servidor="OUTRO", banco="BASE")) == ("OUTRO", "BASE")
 
 
 def test_instalacao_json_invalido_ou_com_injecao_e_ignorado(tmp_path, monkeypatch):
     """instalacao.json ausente, quebrado, com injeção ou em formato errado é ignorado."""
     arq = tmp_path / "instalacao.json"
-    monkeypatch.setattr(configurar, "ARQUIVO_INSTALACAO", arq)
+    monkeypatch.setattr(configurar, "ARQUIVOS_INSTALACAO", [arq])
     assert configurar._base_da_instalacao() is None  # não existe
     arq.write_text("{quebrado", encoding="utf-8")
     assert configurar._base_da_instalacao() is None
@@ -41,3 +41,23 @@ def test_instalacao_json_invalido_ou_com_injecao_e_ignorado(tmp_path, monkeypatc
     assert configurar._base_da_instalacao() is None
     arq.write_text(json.dumps(["SRV", "ERP"]), encoding="utf-8")
     assert configurar._base_da_instalacao() is None
+
+
+def test_pasta_comum_tem_prioridade_e_local_e_alternativa(tmp_path, monkeypatch):
+    """O instalacao.json da pasta comum (C:\\CEOSoftware\\mcp-ceosoftware) vem antes do da pasta do programa;
+    se o comum não existir ou for inválido, vale o da pasta do programa."""
+    comum, local = tmp_path / "comum.json", tmp_path / "local.json"
+    local.write_text(json.dumps({"servidor": "LOCAL", "banco": "ERP"}), encoding="utf-8")
+    monkeypatch.setattr(configurar, "ARQUIVOS_INSTALACAO", [comum, local])
+    assert configurar._base_da_instalacao() == ("LOCAL", "ERP")
+    comum.write_text(json.dumps({"servidor": "SRV;UID=sa", "banco": "ERP"}), encoding="utf-8")
+    assert configurar._base_da_instalacao() == ("LOCAL", "ERP")
+    comum.write_text(json.dumps({"servidor": "COMUM", "banco": "ERP"}), encoding="utf-8")
+    assert configurar._base_da_instalacao() == ("COMUM", "ERP")
+    assert configurar.ARQUIVOS_INSTALACAO == [comum, local]
+
+
+def test_caminho_da_pasta_comum():
+    """Mesmo caminho usado pelo instalar.ps1."""
+    from pathlib import Path
+    assert configurar.ARQUIVOS_INSTALACAO[0] == Path(r"C:\CEOSoftware\mcp-ceosoftware\instalacao.json")

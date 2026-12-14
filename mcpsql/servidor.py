@@ -12,23 +12,27 @@ Barreiras aplicadas, na ordem em que a consulta passa por elas:
      de qualquer coluna e nas mensagens de erro.
   6. Limites de tamanho (linhas, caracteres por texto e por resposta), porque todo o resultado
      vai para o provedor da IA (Anthropic, OpenAI ou Google) e entra no contexto do modelo.
-  7. Auditoria em arquivo local: quem, empresa, ferramenta e SQL final (mascarado), sem os dados.
+  7. Auditoria em arquivo: quem, empresa, aplicativo, ferramenta e SQL final (mascarado), sem os dados.
+     Fica em C:\CEOSoftware\mcp-ceosoftware\Logs (um arquivo por usuário do Windows); se essa pasta
+     não puder ser usada, em %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 from contextlib import closing
 import logging
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Sequence
 
 import pyodbc
 
 from mcpsql.conexao import conectar, problemas_conta_leitura
-from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida
+from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
 from mcpsql.sql_guard import (
     ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, parse_lista, preparar_consulta,
@@ -41,11 +45,51 @@ MAX_TAMANHO_NOME = 256
 TEXTO_CORTADO = "… [texto cortado]"
 
 
-def criar_log_auditoria(pasta: Path) -> logging.Logger:
-    """Log de auditoria em arquivo (nunca em stdout: o stdout é o canal do protocolo MCP)."""
+# Pasta dos logs de acesso, criada pelo instalar.ps1 (a mesma para todos os usuários da máquina/TS)
+PASTA_LOGS = Path(r"C:\CEOSoftware\mcp-ceosoftware\Logs")
+
+
+def arquivo_log_usuario(pasta: Path = PASTA_LOGS) -> Path:
+    """Arquivo de log do usuário do Windows atual na pasta compartilhada: mcp-sql_<usuario>.log.
+
+    Um arquivo por usuário: no TS cada um só consegue alterar o arquivo que ele mesmo criou, e o
+    RotatingFileHandler não pode girar um arquivo que outro processo mantém aberto.
+    """
+    usuario = os.getenv("USERNAME") or "desconhecido"
+    return pasta / f"mcp-sql_{re.sub(r'[^\w.-]', '_', usuario)}.log"
+
+
+def destinos_log_padrao() -> List[Path]:
+    """Onde gravar o log, em ordem: pasta compartilhada; se falhar, a pasta da configuração do usuário."""
+    return [arquivo_log_usuario(), pasta_padrao() / "logs" / "mcp-sql.log"]
+
+
+def criar_log_auditoria(destinos: Sequence[Path]) -> logging.Logger:
+    """Log de auditoria no primeiro arquivo de `destinos` que puder ser aberto para gravação.
+
+    Nunca em stdout: o stdout é o canal do protocolo MCP. Se o primeiro destino falhar, o motivo é
+    registrado no destino usado; se nenhum funcionar, o log é descartado (o servidor continua).
+    """
     log = logging.getLogger("mcpsql.auditoria")
-    if log.handlers:
+    if getattr(log, "_mcpsql_configurado", False):  # uma vez por processo
         return log
+    log._mcpsql_configurado = True
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    handler: logging.Handler = logging.NullHandler()
+    falhas = []
+    for arquivo in destinos:
+        try:
+            arquivo.parent.mkdir(parents=True, exist_ok=True)
+            handler = RotatingFileHandler(arquivo, maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+            break
+        except OSError as e:
+            falhas.append(f"{arquivo.parent}: {e.strerror or e}")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(handler)
+    for falha in falhas:
+        log.warning("log_indisponivel %s", falha)
+    return log
     log.setLevel(logging.INFO)
     log.propagate = False
     try:

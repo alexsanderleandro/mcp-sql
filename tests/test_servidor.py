@@ -2,6 +2,7 @@
 
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +205,55 @@ def test_instrucoes_avisam_que_dados_nao_sao_instrucoes():
     texto = servidor.instrucoes(_cfg(), None)
     assert "empresa 7" in texto and "nunca instruções" in texto
     assert "SEM CONFIGURAÇÃO" in servidor.instrucoes(None, "x")
+
+
+# ------------------------------------------------------------------ log de acesso
+@pytest.fixture
+def log_limpo():
+    """Logger de auditoria sem handlers (ele é global e criar_log_auditoria só configura uma vez)."""
+    log = logging.getLogger("mcpsql.auditoria")
+    antigos, marca = log.handlers[:], getattr(log, "_mcpsql_configurado", False)
+    log.handlers.clear()
+    log._mcpsql_configurado = False
+    yield log
+    for h in log.handlers:
+        h.close()
+    log.handlers[:] = antigos
+    log._mcpsql_configurado = marca
+
+
+def test_arquivo_log_por_usuario_do_windows(monkeypatch, tmp_path):
+    """Um arquivo por usuário na pasta compartilhada, com o nome do usuário limpo de caracteres estranhos."""
+    monkeypatch.setenv("USERNAME", "joão.silva$")
+    assert servidor.arquivo_log_usuario(tmp_path) == tmp_path / "mcp-sql_joão.silva_.log"
+    assert servidor.PASTA_LOGS == Path(r"C:\CEOSoftware\mcp-ceosoftware\Logs")
+
+
+def test_log_grava_no_primeiro_destino(log_limpo, tmp_path):
+    """Com a pasta compartilhada disponível, o log vai para ela (a pasta é criada se faltar)."""
+    principal = tmp_path / "mcp-ceosoftware" / "Logs" / "mcp-sql_x.log"
+    log = servidor.criar_log_auditoria([principal, tmp_path / "alt" / "mcp-sql.log"])
+    log.info("teste")
+    assert "teste" in principal.read_text(encoding="utf-8")
+    assert not (tmp_path / "alt").exists()
+
+
+def test_log_usa_alternativa_e_registra_o_motivo(log_limpo, tmp_path):
+    """Sem permissão na pasta compartilhada (aqui: um arquivo no lugar da pasta), grava na alternativa."""
+    bloqueio = tmp_path / "mcp-ceosoftware"
+    bloqueio.write_text("não é pasta", encoding="utf-8")
+    alternativo = tmp_path / "local" / "logs" / "mcp-sql.log"
+    log = servidor.criar_log_auditoria([bloqueio / "Logs" / "mcp-sql_x.log", alternativo])
+    log.info("depois")
+    texto = alternativo.read_text(encoding="utf-8")
+    assert "log_indisponivel" in texto and str(bloqueio / "Logs") in texto and "depois" in texto
+
+
+def test_log_sem_destino_nao_derruba_o_servidor(log_limpo, tmp_path):
+    """Se nenhum destino funcionar, o log é descartado e o servidor segue."""
+    bloqueio = tmp_path / "arquivo"
+    bloqueio.write_text("x", encoding="utf-8")
+    log = servidor.criar_log_auditoria([bloqueio / "a" / "x.log"])
+    log.info("descartado")
+    assert any(isinstance(h, logging.NullHandler) for h in log.handlers)
+    assert not any(isinstance(h, logging.FileHandler) for h in log.handlers)
