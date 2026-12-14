@@ -1,0 +1,124 @@
+﻿MCP SQL CEOSoftware - PASSO A PASSO DA INSTALACAO NO CLIENTE
+=============================================================
+
+Faça a instalação logado no Windows com o usuário que vai usar a IA.
+Não precisa de administrador.
+
+
+O QUE LEVAR
+-----------
+- mcp-sql-ceosoftware_<versão>.zip   (o programa)
+- Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key   (licença do cliente, gerada no CSLicenca)
+- Este arquivo
+
+
+ANTES DE COMEÇAR (confira)
+--------------------------
+[ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário
+    (Codex e Antigravity também funcionam; ficam registrados mesmo se ainda não estiverem instalados)
+[ ] Nome do servidor SQL e do banco do ERP
+[ ] O DBA já rodou o criar_logins_csagente.sql no servidor SQL (uma vez por servidor, mesmo script do CSAgente)
+[ ] Senha do csagente_login
+[ ] Senha do csagente_leitura
+[ ] Usuário e senha do ERP (usuário ativo e gerente, incluído na licença)
+[ ] A máquina acessa o SQL Server e a internet (validação da licença e download do Python e das dependências)
+
+
+PASSO 1 - Copiar os arquivos
+----------------------------
+Copie o zip e o .key para a máquina, por exemplo em D:\
+Nos comandos abaixo, troque D:\ e os nomes dos arquivos pelos reais.
+
+
+PASSO 2 - Extrair o zip para dentro do perfil do usuário
+--------------------------------------------------------
+Abra o PowerShell (sem ser como administrador) e rode:
+
+    Expand-Archive "D:\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
+    cd "$env:USERPROFILE\CEOSoftware\mcp-sql"
+
+(Ou clique com o botão direito no zip > Extrair tudo > %USERPROFILE%\CEOSoftware)
+A pasta final deve ser %USERPROFILE%\CEOSoftware\mcp-sql, com o instalar.ps1 dentro.
+
+
+PASSO 3 - Desbloquear os arquivos
+---------------------------------
+Arquivos vindos de outra máquina, pendrive ou download costumam vir bloqueados pelo Windows.
+Dentro da pasta mcp-sql, rode:
+
+    Get-ChildItem -Recurse | Unblock-File
+
+
+PASSO 4 - Instalar, já copiando a licença
+-----------------------------------------
+
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
+
+Num servidor de terminais (TS), a licença só precisa ser copiada uma vez para a máquina.
+Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o -Licenca:
+
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+
+
+PASSO 5 - Responder o instalador
+--------------------------------
+1. Formulário: servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.
+2. No console:
+   - senha do csagente_login (não é gravada)
+   - usuário e senha do ERP
+   - empresa
+   - senha do csagente_leitura
+3. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
+4. O Claude Desktop é fechado no final para carregar o servidor ao ser aberto de novo.
+
+
+PASSO 6 - Conferir
+------------------
+Dentro da pasta mcp-sql:
+
+    .\.venv\Scripts\python.exe configurar.py --testar
+
+Deve mostrar "OK: conexão feita..." e "Licença liberada: validade ...".
+Depois abra o aplicativo de IA e confira se o servidor mcp-sql-ceosoftware aparece com as ferramentas.
+
+
+SE ALGO DER ERRADO
+------------------
+Os scripts não rodam ("não está assinado", "execução de scripts desabilitada"):
+    refaça o passo 3 e rode o instalador com "powershell -ExecutionPolicy Bypass -File" como no passo 4.
+
+Licença recusada (no PASSO 5, no --testar ou na ferramenta situacao_licenca do app):
+    licenca_expirada         peça a renovação e copie o .key novo (comando abaixo)
+    usuario_nao_autorizado   o usuário do ERP não está na licença: peça para incluí-lo
+    token_invalido           .key antigo ou alterado: peça a licença atualizada
+    licenca_desativada       fale com a CEOSoftware
+    cnpj_nao_licenciado      o CNPJ da empresa escolhida não está em nenhum .key da pasta
+    licenca_nao_encontrada   a licença não está cadastrada na CSAPI: peça a licença à CEOSoftware
+    sem_arquivo              não há .key em C:\CEOSoftware\mcp-ceosoftware: copie a licença (comando abaixo)
+    sem_conexao              a máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado
+                             até o fim do dia; no dia seguinte precisa validar de novo.
+
+Copiar ou trocar a licença depois da instalação:
+
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "D:\<arquivo novo>.key"
+
+Trocar empresa ou banco:
+
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar
+
+Ver a configuração e a última validação da licença:
+
+    .\.venv\Scripts\python.exe configurar.py --mostrar
+
+Desinstalar:
+
+    powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1
+
+
+ONDE FICAM AS COISAS
+--------------------
+Programa:                  %USERPROFILE%\CEOSoftware\mcp-sql
+Configuração do usuário:   %LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json
+Licença e logs de acesso:  C:\CEOSoftware\mcp-ceosoftware  (comum a todos os usuários da máquina)
+
+Mais detalhes no README.md.
