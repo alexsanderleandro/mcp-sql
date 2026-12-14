@@ -311,7 +311,8 @@ if ($TodosUsuarios) {
 Write-Host "5. Removendo configuracao..." -ForegroundColor Cyan
 foreach ($pasta in $pastasConfig) {
     if (-not $RemoverLogs) {
-        foreach ($arquivo in @("config.json", "config.tmp")) {
+        # licenca.json/.tmp: registro da ultima validacao da licenca (mcpsql\licenca.py)
+        foreach ($arquivo in @("config.json", "config.tmp", "licenca.json", "licenca.tmp")) {
             $alvo = Join-Path $pasta $arquivo
             if (Test-Path -LiteralPath $alvo) {
                 Remove-Item -LiteralPath $alvo -Force -Confirm:$false

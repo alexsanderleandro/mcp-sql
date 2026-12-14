@@ -31,6 +31,8 @@
 
   Pasta comum C:\CEOSoftware\mcp-ceosoftware (criada sem administrador, se o usuario puder):
     instalacao.json            servidor e banco; so quem gravou e os administradores alteram
+    *.key                      licenca do CSAgente (Anthropic/OpenAI/Google) gerada pelo CSLicenca; sem ela
+                               o MCP fica indisponivel. -Licenca copia o arquivo com as permissoes certas
     Logs\mcp-sql_<usuario>.log logs de acesso, um por usuario
     Logs\instalacoes.log       historico de instalacoes/desinstalacoes (os usuarios so acrescentam)
 
@@ -42,10 +44,12 @@
     .\instalar.ps1 -NaoFecharClaude            # nao encerra o Claude Desktop no final
     .\instalar.ps1 -SemCodex -SemAntigravity    # registra so no Claude
     .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
+    .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"  # copia a licenca
 #>
 param(
     [string]$Servidor,
     [string]$Banco,
+    [string]$Licenca,
     [switch]$NaoExigirGerente,
     [switch]$SomenteConfigurar,
     [switch]$SemFormulario,
@@ -201,7 +205,8 @@ function Protect-PastaComum {
     .DESCRIPTION
     SIDs: SYSTEM = S-1-5-18, Administradores = S-1-5-32-544, Usuarios = S-1-5-32-545,
     CREATOR OWNER = S-1-3-0, OWNER RIGHTS = S-1-3-4.
-      mcp-ceosoftware  Usuarios: listar, criar arquivo e pasta (instalacao.json e Logs).
+      mcp-ceosoftware  Usuarios: listar, criar arquivo e pasta (instalacao.json, licenca .key e Logs);
+                       arquivos criados nela: Usuarios leem, quem criou tem Controle total.
       Logs             Usuarios: so criar arquivos; cada um tem Controle total so do arquivo que criou.
       instalacoes.log  Usuarios: so acrescentar linhas (nao leem, nao alteram, nao apagam).
       mcp-sql_*.log    o dono do arquivo, Administradores e SYSTEM.
@@ -225,8 +230,10 @@ function Protect-PastaComum {
     if ((Test-Path -LiteralPath $arquivoHistorico) -and -not (Protect-Item $arquivoHistorico $aclHistorico)) { $falhas += $arquivoHistorico }
     if (-not (Protect-Item $pastaLogs @("*S-1-5-18:(OI)(CI)(F)", "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(WD,AD,X,RA,S)",
             "*S-1-3-0:(OI)(IO)(F)", "*S-1-3-4:(WD,AD,X,RA,S)"))) { $falhas += $pastaLogs }
+    # Arquivos criados na pasta (ex.: a licenca .key copiada pelo analista) ficam legiveis pelos Usuarios e
+    # alteraveis so por quem os criou; instalacao.json e Logs recebem permissoes proprias, sem heranca.
     if (-not (Protect-Item $pastaMcp @("*S-1-5-18:(OI)(CI)(F)", "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(RX,WD,AD)",
-            "*S-1-3-4:(RX,WD,AD)"))) { $falhas += $pastaMcp }
+            "*S-1-5-32-545:(OI)(IO)(RX)", "*S-1-3-0:(OI)(IO)(F)", "*S-1-3-4:(RX,WD,AD)"))) { $falhas += $pastaMcp }
     return ,$falhas
 }
 
@@ -262,6 +269,61 @@ function Initialize-PastaLogs {
     } catch {
         return $false
     }
+}
+
+function Copy-Licenca([string]$origem) {
+    <#
+    .SYNOPSIS
+    Copia a licenca (.key do CSLicenca) para C:\CEOSoftware\mcp-ceosoftware, legivel por todos os usuarios.
+    .DESCRIPTION
+    Aceita so licenca do CSAgente do tipo Anthropic/OpenAI/Google (a que libera o MCP). Quando o arquivo e
+    novo, corta a heranca: quem copiou, Administradores e SYSTEM alteram; Usuarios so leem. Sem isso, numa
+    pasta comum criada por versao anterior, os outros usuarios do TS nao conseguiriam ler a licenca.
+    A licenca so vale depois de validada na CSAPI (o servidor MCP e o configurar.py fazem isso).
+    .PARAMETER origem
+    Caminho do arquivo .key.
+    .OUTPUTS
+    $true se a licenca ficou na pasta comum.
+    #>
+    if (-not (Test-Path -LiteralPath $origem -PathType Leaf) -or [IO.Path]::GetExtension($origem) -ne ".key") {
+        Write-Host "ERRO: licenca nao encontrada (informe o arquivo .key gerado pelo CSLicenca): $origem" -ForegroundColor Red
+        return $false
+    }
+    try {
+        $doc = Get-Content -LiteralPath $origem -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        $doc = $null
+    }
+    if (-not $doc -or $doc.aplicativo -ne "CSAgente" -or $doc.tipo_licenca -ne "Anthropic/OpenAI/Google" -or -not $doc.token) {
+        Write-Host "ERRO: $origem nao e uma licenca do CSAgente do tipo Anthropic/OpenAI/Google (a que libera o MCP)." -ForegroundColor Red
+        return $false
+    }
+    $destino = Join-Path $pastaMcp ([IO.Path]::GetFileName($origem))
+    if ((Resolve-Path -LiteralPath $origem).Path -eq $destino) {
+        Write-Host "Licenca ja esta na pasta comum: $destino" -ForegroundColor Green
+        return $true
+    }
+    $existia = Test-Path -LiteralPath $destino
+    try {
+        New-Item -ItemType Directory -Force -Path $pastaMcp -ErrorAction Stop | Out-Null
+        Copy-Item -LiteralPath $origem -Destination $destino -Force -ErrorAction Stop
+    } catch {
+        Write-Host "ERRO: nao foi possivel copiar a licenca para $destino ($($_.Exception.Message))." -ForegroundColor Red
+        Write-Host "Se o arquivo ja existe e foi copiado por outro usuario, peca a ele ou ao administrador para substitui-lo." -ForegroundColor Yellow
+        return $false
+    }
+    if (-not $existia) {
+        $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $ErrorActionPreference = "Continue"
+        icacls $destino /inheritance:r /grant:r "*${eu}:(F)" "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(R)" *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "AVISO: nao foi possivel liberar a leitura da licenca para os outros usuarios (icacls codigo $LASTEXITCODE)." -ForegroundColor Yellow
+            $script:avisos++
+        }
+        $ErrorActionPreference = "Stop"
+    }
+    Write-Host "Licenca copiada para $destino" -ForegroundColor Green
+    return $true
 }
 
 function Add-Historico([string]$evento, [string]$resultado, [string]$detalhe = "") {
@@ -555,6 +617,11 @@ $logsCentral = Initialize-PastaLogs
 trap {
     Add-Historico $script:evento "falha" "$($_.Exception.Message)"
     break
+}
+
+# Licenca informada com -Licenca: copiada antes do formulario, para um erro no arquivo aparecer logo
+if ($Licenca -and -not (Copy-Licenca $Licenca)) {
+    Exit-Instalacao "falha" "licenca nao copiada ($Licenca)"
 }
 
 # Servidor e banco: parametros, formulario ou (com -SemFormulario) escolha no console pelo configurar.py
@@ -926,7 +993,7 @@ if ($driver -eq "SQL Server") {
 }
 
 # 4. Pasta dos logs de acesso (C:\CEOSoftware\mcp-ceosoftware\Logs)
-Write-Host "4. Pasta dos logs de acesso..." -ForegroundColor Cyan
+Write-Host "4. Pasta comum (logs de acesso e licenca)..." -ForegroundColor Cyan
 if ($logsCentral) {
     Write-Host "Logs de acesso em: $pastaLogs (arquivo mcp-sql_$env:USERNAME.log)" -ForegroundColor Green
 } else {
@@ -936,6 +1003,15 @@ if ($logsCentral) {
     Write-Host "Os logs deste usuario ficarao em $alternativa." -ForegroundColor Yellow
     Write-Host "Para centralizar, peca ao administrador da maquina para aplicar (uma vez, como administrador) os" -ForegroundColor Yellow
     Write-Host "comandos da secao 'Pasta comum' do README.md, que criam a pasta com as permissoes certas." -ForegroundColor Yellow
+}
+# Licenca: sem ela o MCP fica indisponivel (a validacao na CSAPI e feita pelo configurar.py, no passo 5)
+$keys = @(Get-ChildItem -LiteralPath $pastaMcp -Filter "*.key" -File -ErrorAction SilentlyContinue)
+if ($keys.Count -gt 0) {
+    Write-Host "Licenca(s) em $pastaMcp : $(($keys | ForEach-Object Name) -join ', ')" -ForegroundColor Green
+} else {
+    Write-Host "AVISO: nenhuma licenca (.key) em $pastaMcp. O MCP ficara indisponivel nos aplicativos de IA" -ForegroundColor Yellow
+    Write-Host "ate a licenca ser copiada:  .\instalar.ps1 -SomenteConfigurar -Licenca <arquivo .key do CSLicenca>" -ForegroundColor Yellow
+    $script:avisos++
 }
 
 # 5. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)

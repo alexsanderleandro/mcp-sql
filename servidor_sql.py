@@ -10,20 +10,36 @@ configurar.py (login do ERP); nada disso é recebido da IA nem de variáveis de 
 
 Sem configuração válida o servidor sobe mesmo assim, e as ferramentas respondem com a
 orientação para rodar o configurar.py (assim o usuário vê o motivo dentro do aplicativo de IA).
+
+Licença (mcpsql/licenca.py): verificada em segundo plano ao iniciar, ou seja, cada vez que o aplicativo
+de IA abre, e de novo quando o dia vira. Com a licença recusada, a lista de ferramentas mostra só a
+situacao_licenca e as ferramentas de consulta respondem que o MCP está indisponível. Enquanto a
+verificação ainda não terminou, as ferramentas aparecem e a primeira chamada espera o resultado.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
+from typing import Any, Optional, Tuple
 
+import anyio
+from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 
-from mcpsql import configuracao
+from mcpsql import configuracao, licenca
 from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao, instrucoes
 from version import VERSION
+
+# Quanto esperar pela verificação da licença: ao listar as ferramentas (o aplicativo está abrindo) e ao
+# chamar uma ferramenta (a CSAPI pode levar perto de 1 minuto para responder quando está parada).
+ESPERA_LISTA = 5.0
+ESPERA_FERRAMENTA = 90.0
+FERRAMENTA_LICENCA = "situacao_licenca"
 
 
 def _argumentos() -> argparse.Namespace:
@@ -51,6 +67,34 @@ except configuracao.ConfiguracaoInvalida as e:
 FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG)
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
+CONSULTA_LICENCA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
+                                   open_world_hint=True)
+
+
+def _dados_licenca() -> Tuple[str, str]:
+    """CNPJ da empresa configurada (lido do ERP) e usuário do ERP que fez o login no configurar.py."""
+    return FERRAMENTAS.cnpj_empresa(), CFG.sessao.usuario_erp
+
+
+def _registrar_licenca(s: licenca.Situacao) -> None:
+    """Auditoria de cada verificação (sem token e sem CNPJ: o _auditar mascara o texto)."""
+    nivel = 20 if s.liberada else 30  # INFO / WARNING
+    FERRAMENTAS._auditar(nivel, "licenca", liberada=s.liberada, motivo=s.motivo, validade=s.validade or "",
+                         arquivo=s.arquivo, mensagem=s.mensagem)
+
+
+# Sem configuração não há CNPJ nem usuário: as ferramentas já respondem com o erro de configuração.
+CONTROLE: Optional[licenca.ControleLicenca] = (
+    licenca.ControleLicenca(_dados_licenca, _registrar_licenca) if CFG is not None else None)
+# O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
+# aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.
+_LISTA_COMPLETA = True
+
+
+def _json(obj: Any) -> str:
+    """JSON mantendo acentos."""
+    return json.dumps(obj, ensure_ascii=False)
+
 
 def _identificar_cliente(ctx: Context) -> None:
     """Anota na auditoria qual aplicativo chamou a ferramenta (nome/versão do `initialize` do MCP).
@@ -64,33 +108,110 @@ def _identificar_cliente(ctx: Context) -> None:
         pass
 
 
-mcp = MCPServer("mcp-sql-ceosoftware", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
+async def _situacao(esperar: float, reverificar: bool = False) -> Optional[licenca.Situacao]:
+    """Situação da licença sem travar o servidor (a espera roda numa thread)."""
+    funcao = CONTROLE.reverificar if reverificar else CONTROLE.atual
+    return await anyio.to_thread.run_sync(funcao, esperar)
+
+
+async def _avisar_mudanca(ctx: Context, s: Optional[licenca.Situacao]) -> None:
+    """Pede ao aplicativo para listar as ferramentas de novo quando a licença passou a valer ou deixou de valer."""
+    global _LISTA_COMPLETA
+    if s is None or s.liberada == _LISTA_COMPLETA:
+        return
+    _LISTA_COMPLETA = s.liberada
+    try:
+        await ctx.session.send_tool_list_changed()
+    except Exception:  # aplicativo que não aceita o aviso: a recusa nas ferramentas continua valendo
+        pass
+
+
+async def _bloqueio_licenca(ctx: Context) -> Optional[str]:
+    """Motivo para recusar a ferramenta de consulta por causa da licença (None = liberada)."""
+    _identificar_cliente(ctx)
+    if CONTROLE is None:
+        return None
+    s = await _situacao(ESPERA_FERRAMENTA)
+    await _avisar_mudanca(ctx, s)
+    if s is None:
+        return ("MCP indisponível por enquanto: a licença ainda está sendo verificada na CSAPI (ela pode levar "
+                "até 1 minuto para responder). Tente de novo em instantes.")
+    if not s.liberada:
+        return f"MCP indisponível: {s.mensagem}"
+    return None
+
+
+class ServidorLicenciado(MCPServer):
+    """MCPServer que esconde as ferramentas de consulta quando a licença foi recusada."""
+
+    async def list_tools(self):
+        """Todas as ferramentas, ou só a situacao_licenca quando a licença já foi recusada hoje."""
+        global _LISTA_COMPLETA
+        ferramentas = await super().list_tools()
+        if CONTROLE is None:
+            return [f for f in ferramentas if f.name != FERRAMENTA_LICENCA]
+        s = await _situacao(ESPERA_LISTA)
+        # Ainda verificando: mostra todas; a chamada espera o resultado e recusa se a licença não valer.
+        # (Esconder agora e mostrar depois dependeria de o aplicativo atender ao aviso de lista alterada.)
+        _LISTA_COMPLETA = s is None or s.liberada
+        return ferramentas if _LISTA_COMPLETA else [f for f in ferramentas if f.name == FERRAMENTA_LICENCA]
+
+    async def run_stdio_async(self) -> None:
+        """Como o MCPServer, mas anunciando que a lista de ferramentas pode mudar (licença na virada do dia)."""
+        async with stdio_server() as (leitura, escrita):
+            servidor = self._lowlevel_server
+            await servidor.run(leitura, escrita, servidor.create_initialization_options(
+                notification_options=NotificationOptions(tools_changed=True)))
+
+
+mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
-def listar_tabelas(ctx: Context, filtro: str = "") -> str:
+async def listar_tabelas(ctx: Context, filtro: str = "") -> str:
     """Lista tabelas e views que podem ser consultadas. Use `filtro` (parte do nome, ex.: 'venda')
     para reduzir a lista — o banco do ERP tem muitas tabelas."""
-    _identificar_cliente(ctx)
-    return FERRAMENTAS.listar_tabelas(filtro)
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    return await anyio.to_thread.run_sync(FERRAMENTAS.listar_tabelas, filtro)
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
-def descrever_tabela(ctx: Context, nome_tabela: str) -> str:
+async def descrever_tabela(ctx: Context, nome_tabela: str) -> str:
     """Retorna as colunas e tipos de uma tabela ou view. Aceita 'Tabela' ou 'schema.Tabela'.
     Colunas de dados pessoais são omitidas."""
-    _identificar_cliente(ctx)
-    return FERRAMENTAS.descrever_tabela(nome_tabela)
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    return await anyio.to_thread.run_sync(FERRAMENTAS.descrever_tabela, nome_tabela)
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
-def consultar_sql(ctx: Context, query: str) -> str:
+async def consultar_sql(ctx: Context, query: str) -> str:
     """Executa UMA consulta SELECT/WITH (T-SQL, somente leitura) e retorna JSON com colunas, linhas,
     truncado e sql_executado. O filtro por empresa é aplicado automaticamente. Nomeie as colunas
     (SELECT * é recusado) e prefira consultas agregadas (GROUP BY, TOP) a listagens grandes."""
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    return await anyio.to_thread.run_sync(FERRAMENTAS.consultar_sql, query)
+
+
+@mcp.tool(annotations=CONSULTA_LICENCA)
+async def situacao_licenca(ctx: Context) -> str:
+    """Mostra se a licença do MCP está liberada, até quando vale e, se não estiver, o motivo e o que
+    fazer. Quando a licença está recusada, verifica de novo na hora (ex.: depois de copiar o .key novo)."""
     _identificar_cliente(ctx)
-    return FERRAMENTAS.consultar_sql(query)
+    if CONTROLE is None:
+        return _json({"liberada": False, "mensagem": ERRO_CONFIG})
+    s = await _situacao(ESPERA_FERRAMENTA)
+    if s is not None and not s.liberada:
+        s = await _situacao(ESPERA_FERRAMENTA, reverificar=True)
+    await _avisar_mudanca(ctx, s)
+    if s is None:
+        return _json({"liberada": False, "mensagem": "A licença ainda está sendo verificada. Tente de novo em instantes."})
+    return _json(s.para_dict())
 
 
 if __name__ == "__main__":
+    if CONTROLE is not None:
+        CONTROLE.iniciar()  # verificação ao abrir o aplicativo de IA, em paralelo com o início do protocolo
     mcp.run()

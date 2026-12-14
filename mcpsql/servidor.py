@@ -90,17 +90,6 @@ def criar_log_auditoria(destinos: Sequence[Path]) -> logging.Logger:
     for falha in falhas:
         log.warning("log_indisponivel %s", falha)
     return log
-    log.setLevel(logging.INFO)
-    log.propagate = False
-    try:
-        pasta.mkdir(parents=True, exist_ok=True)
-        handler: logging.Handler = RotatingFileHandler(pasta / "mcp-sql.log", maxBytes=5_000_000, backupCount=5,
-                                                       encoding="utf-8")
-    except OSError:
-        handler = logging.NullHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    log.addHandler(handler)
-    return log
 
 
 def _json(obj: Any) -> str:
@@ -120,6 +109,7 @@ class Ferramentas:
         self.log = log or logging.getLogger("mcpsql.auditoria")
         self._conectar_fn = conectar_fn
         self._conta_ok = False
+        self._cnpj: Optional[str] = None
         self.cliente = ""  # aplicativo de IA que chamou (ex.: "codex-mcp-client 0.50"), só para a auditoria
         if cfg is not None:
             r = cfg.regras
@@ -140,6 +130,25 @@ class Ferramentas:
         """Mensagem de erro sem dados pessoais (o SQL Server costuma citar o valor que falhou)."""
         texto = str(e)
         return mascarar_texto(texto) if (self.cfg is None or self.cfg.regras.mascarar_conteudo) else texto
+
+    def cnpj_empresa(self) -> str:
+        """CNPJ (só dígitos) da empresa configurada, lido do ERP com a conta de leitura; usado na licença.
+
+        Vem do banco, e não da configuração, para valer o cadastro atual da empresa. Levanta exceção com a
+        mensagem para o usuário se não for possível ler.
+        """
+        if self._cnpj is None:
+            try:
+                with closing(self._conectar()) as conn:
+                    row = conn.cursor().execute("SELECT CNPJ FROM dbo.Empresas WITH (NOLOCK) WHERE CodEmpresa = ?",
+                                                (self.cfg.sessao.empresa,)).fetchone()
+            except pyodbc.Error as e:
+                raise RuntimeError(f"não foi possível ler o CNPJ da empresa no ERP: {self._erro(e)}") from e
+            cnpj = re.sub(r"\D", "", str(row[0] or "")) if row else ""
+            if not cnpj:
+                raise RuntimeError(f"a empresa {self.cfg.sessao.empresa} não tem CNPJ cadastrado no ERP")
+            self._cnpj = cnpj
+        return self._cnpj
 
     def _auditar(self, nivel: int, evento: str, **campos: Any) -> None:
         """Registra o evento com usuário do ERP, usuário do Windows, empresa e aplicativo de IA (valores mascarados)."""
@@ -350,5 +359,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str]) -> str:
         "Dados pessoais (CPF, CNPJ, e-mail, telefone) chegam mascarados por política da empresa: não tente "
         "obtê-los por outros caminhos. "
         "Use listar_tabelas (com filtro) e descrever_tabela para conhecer o esquema e consultar_sql para obter "
-        "dados; prefira consultas agregadas."
+        "dados; prefira consultas agregadas. "
+        "O uso depende de licença válida, conferida ao abrir o aplicativo e a cada dia: se uma ferramenta "
+        "responder que o MCP está indisponível por licença, informe o motivo ao usuário (situacao_licenca "
+        "mostra os detalhes) e não tente contornar."
     )

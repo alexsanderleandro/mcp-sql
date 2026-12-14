@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 3
+> Versão: 26.12.14 rev. 4
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -48,6 +48,19 @@ tool_timeout_sec = 120
 }
 ```
 
+## Licença
+
+O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ da empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
+
+- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível por todos os usuários da máquina ou do TS, e só quem copiou e os administradores podem trocá-la.
+- **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A CSAPI confere no banco se a licença existe, se o token é o atual (licença gerada de novo invalida a anterior), se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
+- **Quando:** cada vez que o aplicativo de IA abre (ele inicia o servidor MCP) e de novo quando o dia vira com o aplicativo aberto.
+- **Sem internet ou com a CSAPI fora do ar:** vale a última validação bem-sucedida, se foi **no mesmo dia** e a validade não venceu. No dia seguinte, o MCP só volta depois de validar online de novo. O registro dessa validação fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licenca.json`, selado com DPAPI e sem o token.
+- **Com a licença recusada:** o aplicativo mostra só a ferramenta `situacao_licenca`, que informa o motivo (vencida, desativada, usuário fora da licença, token antigo, sem arquivo...) e o que fazer. Ela também verifica de novo na hora, por exemplo depois de copiar o `.key` novo. As ferramentas de consulta respondem "MCP indisponível" com o mesmo motivo.
+- **Na virada do dia:** a próxima chamada confere a licença de novo. Se ela deixou de valer, a chamada é recusada e o servidor pede ao aplicativo para atualizar a lista de ferramentas. Aplicativos que não atendem a esse pedido continuam mostrando as ferramentas, mas elas respondem "MCP indisponível".
+- **Conferir na linha de comando:** `configurar.py --testar` valida a licença online (código de saída 2 se ela não estiver liberada), e `configurar.py --mostrar` mostra os arquivos encontrados e a última validação. O `configurar.py` também valida a licença ao final da configuração, mas a grava mesmo sem licença.
+- **Limite:** o mcp-sql é código Python na máquina do usuário. A verificação impede o uso sem licença por quem usa o aplicativo normalmente; quem altera o código-fonte consegue retirá-la.
+
 ## Instalação (em cada máquina, com o usuário que vai usar a IA)
 
 A instalação parte de uma máquina **sem nenhum requisito** e **não precisa de administrador**. O que já existir é aproveitado; o que faltar é resolvido só para o usuário.
@@ -79,12 +92,13 @@ O instalador:
    Os dados são gravados, sem senha, em `C:\CEOSoftware\mcp-ceosoftware\instalacao.json`, comum a todos os usuários da máquina ou do TS. Esse arquivo pré-preenche o formulário dos próximos usuários, então o analista digita o servidor e o banco uma vez só, e é a base padrão do `configurar.py` (ver "Pasta comum");
 2. encontra ou instala o Python, só para o usuário (tabela acima);
 3. cria um `.venv` próprio, sem instalar nada no Python global, e escolhe o driver ODBC;
-4. informa se o usuário consegue gravar na pasta dos logs de acesso, `C:\CEOSoftware\mcp-ceosoftware\Logs`, criada antes do formulário (ver "Pasta comum");
+4. informa se o usuário consegue gravar na pasta dos logs de acesso, `C:\CEOSoftware\mcp-ceosoftware\Logs`, criada antes do formulário, e se há licença (`.key`) na pasta comum (ver "Pasta comum" e "Licença"). Com `-Licenca`, a licença é copiada antes do formulário;
 5. roda o `configurar.py` no console, já com o servidor e o banco do formulário:
    - senha de `csagente_login`, usada só para validar o login e **não gravada**;
    - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
    - escolha de uma das empresas de `EmpresasAutorizado`;
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
+   - validação da licença na CSAPI (só avisa: a configuração é gravada mesmo sem licença);
 6. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado;
 7. registra o servidor no OpenAI Codex e no Google Antigravity (ver "Aplicativos de IA compatíveis").
 
@@ -96,12 +110,13 @@ Outros comandos:
 | Para | Comando |
 |---|---|
 | Trocar empresa ou base | `.\instalar.ps1 -SomenteConfigurar` (abre o formulário de novo) |
+| Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "D:\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
 | Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
 | Ver a configuração atual | `.\.venv\Scripts\python.exe configurar.py --mostrar` |
-| Testar conexão e permissões | `.\.venv\Scripts\python.exe configurar.py --testar` |
+| Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar` |
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
@@ -146,13 +161,15 @@ O instalador cria esta pasta, sem precisar de administrador quando o usuário po
 | Arquivo | Conteúdo | Quem altera |
 |---|---|---|
 | `instalacao.json` | servidor SQL e banco informados no formulário (sem senha), com data e usuário que gravou | só quem gravou e os administradores; os outros usuários só leem |
+| `*.key` | licença do CSAgente do tipo `Anthropic/OpenAI/Google` (ver "Licença") | só quem copiou e os administradores; os outros usuários só leem |
 | `Logs\mcp-sql_<usuario>.log` | logs de acesso: um arquivo por usuário do Windows, que gira a cada 5 MB e guarda 5 cópias | cada usuário só o próprio; os administradores leem todos |
 | `Logs\instalacoes.log` | histórico de instalações, reconfigurações e desinstalações | os usuários só acrescentam linhas; não apagam nem alteram o histórico |
 
 **Permissões sem herança.** O instalador corta a herança de `C:\CEOSoftware` na pasta `mcp-ceosoftware`, na `Logs`, no histórico e nos logs de acesso. Sem isso, quem tem Controle total em `C:\CEOSoftware`, comum em TS, também teria Controle total sobre os logs e o histórico de todos. Ficam:
 
 - **SYSTEM e Administradores:** Controle total em tudo.
-- **Usuários:** em `mcp-ceosoftware`, listam e criam arquivos e pastas. Em `Logs`, só criam arquivos: não listam a pasta nem veem os logs dos colegas. No histórico, só acrescentam linhas.
+- **Usuários:** em `mcp-ceosoftware`, listam e criam arquivos e pastas, e leem os arquivos criados nela, como a licença; quem cria um arquivo tem Controle total sobre ele. Em `Logs`, só criam arquivos: não listam a pasta nem veem os logs dos colegas. No histórico, só acrescentam linhas.
+- **Pasta criada pela versão 26.12.14 rev. 3:** ela não dá leitura aos usuários nos arquivos novos. Por isso, uma licença copiada à mão só pode ser lida por quem a copiou. Copie a licença com `-Licenca`, que aplica as permissões certas no arquivo, ou peça ao administrador para rodar o passo 4 dos comandos abaixo.
 - **Dono de cada log de acesso:** Controle total só sobre o próprio arquivo.
 - **Quem rodou o instalador primeiro:** é o dono das pastas e do histórico, e a entrada "Direitos do proprietário" (OWNER RIGHTS) o limita aos mesmos direitos dos outros usuários. Por isso, ele também não consegue ver as permissões da `Logs` nem as do histórico: para conferir, use um PowerShell de administrador.
 
@@ -184,8 +201,9 @@ O instalador só aplica as permissões em itens que ainda herdam permissões. Aj
   }
   # 3. Pasta Logs: usuarios so criam arquivos; cada um tem Controle total so do que criou
   icacls "$m\Logs" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)" "*S-1-3-4:(WD,AD,X,RA,S)"
-  # 4. Pasta mcp-ceosoftware: usuarios listam e criam o instalacao.json e a pasta Logs
-  icacls $m /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-32-545:(RX,WD,AD)" "*S-1-3-4:(RX,WD,AD)"
+  # 4. Pasta mcp-ceosoftware: usuarios listam e criam o instalacao.json, a licenca e a pasta Logs;
+  #    arquivos criados nela (ex.: licenca copiada a mao): usuarios leem, quem criou tem Controle total
+  icacls $m /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-32-545:(RX,WD,AD)" "*S-1-5-32-545:(OI)(IO)(RX)" "*S-1-3-0:(OI)(IO)(F)" "*S-1-3-4:(RX,WD,AD)"
   ```
 
 - **Limite desta proteção:** quem tem Controle total em `C:\CEOSoftware` ainda pode renomear ou apagar a pasta `mcp-ceosoftware` inteira, porque essa permissão vale sobre os itens dentro de `C:\CEOSoftware`. Para fechar isso, o administrador precisa rever as permissões da própria `C:\CEOSoftware`.
@@ -204,7 +222,7 @@ O script:
 1. encerra só os processos do servidor MCP desta instalação, que travam os arquivos do `.venv`;
 2. remove o registro do Claude Code e do Claude Desktop (guarda uma cópia `.bak` do config do Desktop);
 3. remove o registro do OpenAI Codex e do Google Antigravity, mantendo os outros servidores (cópia `.bak`). Se o `.venv` já não existir, usa outro Python do usuário; sem nenhum, mostra o que remover à mão;
-4. apaga a configuração (senha cifrada e selo);
+4. apaga a configuração (senha cifrada e selo) e o registro da última validação da licença. A licença (`.key`) da pasta comum não é apagada;
 5. apaga o `.venv` e o `instalacao.json` antigo da pasta do programa, ou a pasta inteira com `-RemoverPasta`;
 6. encerra o Claude Desktop, se estiver aberto;
 7. acrescenta a desinstalação ao histórico `Logs\instalacoes.log`.
@@ -224,6 +242,7 @@ Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` 
 
 | # | Camada | Onde | O que garante |
 |---|---|---|---|
+| 0 | Licença | `mcpsql/licenca.py`, CSAPI | Sem licença do CSAgente (`Anthropic/OpenAI/Google`) ativa, na validade, com o CNPJ da empresa e o usuário do ERP, o servidor não oferece as ferramentas de consulta. A licença é validada online ao abrir o aplicativo e a cada dia. |
 | 1 | Login do ERP | `configurar.py`, `mcpsql/erp.py` | Só usuário ativo (e gerente) com a senha validada pela `csspValidaSenha`. A empresa sai de `EmpresasAutorizado`. |
 | 2 | Configuração selada | `mcpsql/configuracao.py`, `mcpsql/cofre.py` | A senha de leitura fica cifrada com DPAPI e só abre para aquele usuário naquela máquina. Um selo DPAPI cobre a empresa, a base e as regras: editar o arquivo à mão faz o servidor recusar a configuração. As regras **não** vêm de variáveis de ambiente. |
 | 3 | Conta somente leitura conferida | `mcpsql/conexao.py` | Antes da primeira ferramenta, o servidor confere no banco que a conta não é sysadmin, db_owner nem db_datawriter, não tem INSERT/UPDATE/DELETE/ALTER e **não lê `Usuarios`**. Se tiver qualquer uma dessas permissões, tudo fica bloqueado. Isso cobre o `DENY` perdido numa atualização do ERP (ver `reaplicar_permissoes_pos_atualizacao.sql`). |

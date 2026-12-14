@@ -18,7 +18,11 @@ Passos:
 
 Outros usos:
   python configurar.py --mostrar   mostra a configuração atual (sem senha) e se o selo confere
-  python configurar.py --testar    conecta com a configuração atual e confere a conta de leitura
+  python configurar.py --testar    conecta com a configuração atual, confere a conta de leitura e valida a
+                                   licença na CSAPI (código de saída 2 se a licença não estiver liberada)
+
+Ao final da configuração, a licença também é validada; sem licença a configuração é gravada mesmo assim,
+mas o MCP fica indisponível nos aplicativos de IA até ela ser resolvida (ver mcpsql/licenca.py).
 """
 
 from __future__ import annotations
@@ -35,13 +39,13 @@ from typing import List, Optional, Tuple
 
 import pyodbc
 
-from mcpsql import cofre, configuracao, erp
+from mcpsql import cofre, configuracao, erp, licenca
 from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
 from mcpsql.configuracao import (
     BANCO_VALIDO, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
 from mcpsql.sql_guard import parse_lista
-from mcpsql.servidor import destinos_log_padrao
+from mcpsql.servidor import Ferramentas, destinos_log_padrao
 from version import VERSION
 
 TENTATIVAS_SENHA = 3
@@ -207,6 +211,35 @@ def _mostrar(caminho: Path) -> None:
     print(f"Sensíveis:        {len(r.colunas_sensiveis)} padrão(ões) | mascarar conteúdo: {r.mascarar_conteudo}")
     print(f"Limites:          {r.max_linhas} linhas, {r.timeout_segundos}s, {r.max_caracteres_resposta} caracteres")
     print("Selo:             confere")
+    licencas, problemas = licenca.ler_licencas()
+    nomes = ", ".join(lic.caminho.name for lic in licencas) or "nenhum arquivo"
+    print(f"Licença:          {nomes} (em {licenca.PASTA_LICENCA}; tipo {licenca.TIPO_LICENCA})")
+    for problema in problemas:
+        print(f"                  AVISO: {problema}")
+    reg = licenca.ler_registro(licenca.caminho_registro())
+    if reg:
+        print(f"Última validação: {reg['dia']} (validade {reg.get('validade') or 'sem validade'}); "
+              "para validar agora: configurar.py --testar")
+    else:
+        print("Última validação: nenhuma (para validar agora: configurar.py --testar)")
+
+
+def _verificar_licenca(cfg: Configuracao) -> bool:
+    """Valida a licença na CSAPI e mostra o resultado. Não impede a configuração: sem licença, o MCP só fica
+    indisponível nos aplicativos de IA até ela ser resolvida."""
+    print("\nVerificando a licença na CSAPI (pode levar até 1 minuto)...")
+    try:
+        cnpj = Ferramentas(cfg).cnpj_empresa()
+    except RuntimeError as e:
+        print(f"AVISO: licença não verificada: {e}.")
+        return False
+    s = licenca.verificar(cnpj, cfg.sessao.usuario_erp)
+    if s.liberada:
+        print(f"Licença liberada: validade {s.validade or 'sem validade'} (arquivo {s.arquivo}).")
+        return True
+    print(f"AVISO: licença NÃO liberada: {s.mensagem}")
+    print("O MCP fica indisponível nos aplicativos de IA até a licença ser resolvida.")
+    return False
 
 
 def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List[str], timeout: int) -> None:
@@ -234,6 +267,8 @@ def _testar(caminho: Path) -> None:
     _conferir_conta(cfg.conexao, cfg.conexao.usuario, senha, cfg.regras.tabelas_bloqueadas,
                     cfg.regras.timeout_segundos)
     print("OK: conexão feita e conta de leitura conferida (somente leitura, sem acesso às tabelas bloqueadas).")
+    if not _verificar_licenca(cfg):
+        sys.exit(2)
 
 
 def main() -> None:
@@ -330,6 +365,7 @@ def main() -> None:
         _sair(f"Não foi possível gravar a configuração: {e}")
     print(f"\nConfiguração gravada em {destino}")
     print(f"Empresa {codempresa} - {nome_empresa} | usuário do ERP {usuario.nome}")
+    _verificar_licenca(cfg)
 
 
 if __name__ == "__main__":

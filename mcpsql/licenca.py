@@ -1,0 +1,382 @@
+"""
+Licença do mcp-sql: validação online pela CSAPI
+================================================
+O servidor MCP só oferece as ferramentas de consulta com uma licença do CSAgente do tipo
+"Anthropic/OpenAI/Google", gerada pelo CSLicenca. Ela vale para qualquer provedor (Claude, Codex,
+Antigravity).
+
+  Arquivo     C:\\CEOSoftware\\mcp-ceosoftware\\*.key (JSON do CSLicenca com o campo `token`).
+  Validação   POST /csagente/validar-licenca na CSAPI, sem o API_TOKEN: o token da licença é a credencial.
+              A CSAPI confere no banco se a licença do CNPJ da empresa configurada existe, se o token é o
+              atual, se está ativa, se está na validade e se o usuário do ERP está na lista.
+  Quando      ao iniciar o servidor (cada vez que o aplicativo de IA abre) e de novo quando o dia vira.
+  Sem conexão vale a última validação bem-sucedida, se foi NO MESMO DIA e a validade não venceu
+              (registro em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licenca.json, selado com DPAPI).
+
+Por que online: o token é assinado com HMAC e a MASTER_KEY do CSLicenca. Quem tem a chave para conferir a
+assinatura também consegue gerar licenças, então ela não pode ficar na máquina do cliente.
+
+Limite honesto: o mcp-sql é código Python na máquina do usuário. A verificação impede o uso sem licença
+por quem usa o aplicativo normalmente; quem altera o código-fonte consegue retirá-la.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import threading
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from mcpsql import cofre
+from mcpsql.configuracao import pasta_padrao
+
+URL_API = "https://cscollectapi.onrender.com/csagente/validar-licenca"
+PASTA_LICENCA = Path(r"C:\CEOSoftware\mcp-ceosoftware")
+APLICATIVO = "CSAgente"
+TIPO_LICENCA = "Anthropic/OpenAI/Google"
+TIMEOUT_API = 75  # a CSAPI no Render pode levar perto de 1 minuto para responder quando está parada
+MAX_ARQUIVO = 64 * 1024
+MAX_RESPOSTA = 64 * 1024
+VERSAO_REGISTRO = 1
+SEM_VALIDADE = date(9999, 12, 31)
+
+# Respostas da CSAPI que negam a licença. As demais falhas (rede, timeout, HTTP 5xx...) são "sem conexão".
+MOTIVOS_NEGADA = {"parametro_invalido", "licenca_nao_encontrada", "token_invalido", "licenca_desativada",
+                  "licenca_expirada", "usuario_nao_autorizado"}
+ORIENTACAO = {
+    "token_invalido": " Peça a licença atualizada e copie o arquivo .key para C:\\CEOSoftware\\mcp-ceosoftware.",
+    "licenca_nao_encontrada": " Peça a licença à CEOSoftware.",
+    "licenca_desativada": " Fale com a CEOSoftware.",
+    "licenca_expirada": " Peça a renovação à CEOSoftware.",
+    "usuario_nao_autorizado": " Peça à CEOSoftware para incluir o usuário na licença.",
+}
+
+
+@dataclass(frozen=True)
+class ArquivoLicenca:
+    """Licença lida de um .key. Os dados do payload NÃO são confiáveis (a assinatura só é conferida na
+    CSAPI): servem para escolher o arquivo e para a validade na tolerância sem conexão."""
+    caminho: Path
+    token: str
+    cnpjs: Tuple[str, ...]
+    validade: date  # SEM_VALIDADE quando a licença não vence
+
+
+@dataclass(frozen=True)
+class Situacao:
+    """Resultado de uma verificação da licença."""
+    liberada: bool
+    motivo: str      # ok, sem_conexao_mesmo_dia, sem_arquivo, cnpj_nao_licenciado, sem_conexao, motivos da CSAPI
+    mensagem: str    # texto para o usuário
+    dia: date        # dia em que foi verificada (a licença é verificada de novo quando o dia vira)
+    validade: Optional[str] = None
+    arquivo: str = ""
+    nome_cliente: str = ""
+
+    def para_dict(self) -> Dict[str, Any]:
+        """Forma mostrada pela ferramenta situacao_licenca e gravada no log."""
+        return {"liberada": self.liberada, "motivo": self.motivo, "mensagem": self.mensagem,
+                "verificada_em": self.dia.isoformat(),
+                "validade": self.validade or ("sem validade" if self.liberada else ""),
+                "arquivo": self.arquivo, "cliente": self.nome_cliente}
+
+
+# ------------------------------------------------------------------ arquivos .key
+def _b64url(texto: str) -> bytes:
+    """Base64 URL-safe sem padding (formato do token do CSLicenca)."""
+    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+
+
+def _data(valor: Any) -> Optional[date]:
+    """'AAAA-MM-DD' (ou ISO com hora) → date; vazio → SEM_VALIDADE; inválido → None."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return SEM_VALIDADE
+    try:
+        return date.fromisoformat(texto[:10])
+    except ValueError:
+        return None
+
+
+def _ler_json(caminho: Path) -> Any:
+    """JSON do .key. O CSLicenca grava em UTF-8; arquivos editados no Bloco de Notas podem vir em ANSI."""
+    bruto = caminho.read_bytes()[:MAX_ARQUIVO + 1]
+    if len(bruto) > MAX_ARQUIVO:
+        raise ValueError("arquivo grande demais para ser uma licença")
+    for codificacao in ("utf-8-sig", "cp1252"):
+        try:
+            return json.loads(bruto.decode(codificacao))
+        except (UnicodeDecodeError, ValueError):
+            continue
+    raise ValueError("não é um JSON válido")
+
+
+def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
+    """Lê um .key; None se não for licença do CSAgente do tipo Anthropic/OpenAI/Google.
+    Levanta OSError/ValueError se o arquivo não puder ser lido ou estiver corrompido."""
+    doc = _ler_json(caminho)
+    if not isinstance(doc, dict) or doc.get("aplicativo") != APLICATIVO or doc.get("tipo_licenca") != TIPO_LICENCA:
+        return None
+    token = str(doc.get("token") or "").strip()
+    partes = token.split(".")
+    if len(partes) != 2 or not all(partes):
+        raise ValueError("token da licença em formato desconhecido")
+    try:
+        payload = json.loads(_b64url(partes[0]).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ValueError("token da licença corrompido") from e
+    if not isinstance(payload, dict) or payload.get("aplicativo") != APLICATIVO \
+            or payload.get("tipo_licenca") != TIPO_LICENCA:
+        return None
+    validade = _data(payload.get("validade"))
+    if validade is None:
+        raise ValueError("validade da licença em formato desconhecido")
+    cnpjs = tuple("".join(ch for ch in str(c) if ch.isdigit()) for c in payload.get("cnpjs") or [])
+    return ArquivoLicenca(caminho=caminho, token=token, cnpjs=cnpjs, validade=validade)
+
+
+def ler_licencas(pasta: Optional[Path] = None) -> Tuple[List[ArquivoLicenca], List[str]]:
+    """Licenças do CSAgente/Anthropic-OpenAI-Google na pasta, e os problemas de leitura encontrados."""
+    pasta = pasta or PASTA_LICENCA
+    licencas, problemas = [], []
+    try:
+        arquivos = sorted(pasta.glob("*.key"))
+    except OSError as e:
+        return [], [f"não foi possível listar {pasta}: {e.strerror or e}"]
+    for caminho in arquivos:
+        try:
+            lic = ler_arquivo(caminho)
+        except PermissionError:
+            problemas.append(f"{caminho.name}: sem permissão de leitura para este usuário do Windows")
+            continue
+        except (OSError, ValueError) as e:
+            problemas.append(f"{caminho.name}: {getattr(e, 'strerror', None) or e}")
+            continue
+        if lic is not None:
+            licencas.append(lic)
+    return licencas, problemas
+
+
+# ------------------------------------------------------------------ CSAPI
+def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_API,
+                  url: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
+    """Valida na CSAPI. Devolve ("ok", resposta), ("negada", resposta) ou ("sem_conexao", {"mensagem": ...})."""
+    url = url or URL_API
+    try:
+        from version import VERSION  # version.py fica na pasta do programa, fora do pacote
+    except ImportError:
+        VERSION = "?"
+    corpo = json.dumps({"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token}).encode()
+    req = urllib.request.Request(url, data=corpo, method="POST", headers={
+        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"mcp-sql/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # HTTPS com certificado conferido (padrão)
+            dados = json.loads(r.read(MAX_RESPOSTA).decode("utf-8"))
+        return ("ok", dados) if isinstance(dados, dict) else ("sem_conexao", {"mensagem": "resposta inválida"})
+    except urllib.error.HTTPError as e:
+        try:
+            dados = json.loads(e.read(MAX_RESPOSTA).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, OSError):
+            dados = None
+        if isinstance(dados, dict) and dados.get("motivo") in MOTIVOS_NEGADA:
+            return "negada", dados
+        return "sem_conexao", {"mensagem": f"a CSAPI respondeu HTTP {e.code}"}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        motivo = getattr(e, "reason", None) or e
+        return "sem_conexao", {"mensagem": f"sem resposta da CSAPI ({motivo})"}
+
+
+# ------------------------------------------------------------------ registro da última validação
+def caminho_registro() -> Path:
+    """Registro da última validação online bem-sucedida deste usuário do Windows."""
+    return pasta_padrao() / "licenca.json"
+
+
+def _hash_token(token: str) -> str:
+    """O registro guarda só o SHA-256 do token, nunca o token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def gravar_registro(caminho: Path, dia: date, cnpj: str, usuario: str, token: str,
+                    validade: Optional[str]) -> None:
+    """Grava o registro selado com DPAPI (alterar o arquivo à mão o invalida)."""
+    dados: Dict[str, Any] = {"versao": VERSAO_REGISTRO, "dia": dia.isoformat(), "cnpj": cnpj,
+                             "usuario": usuario, "token_sha256": _hash_token(token), "validade": validade}
+    dados["selo"] = cofre.selar(dados)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    temporario = caminho.with_suffix(".tmp")
+    temporario.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporario.replace(caminho)
+
+
+def ler_registro(caminho: Path) -> Optional[Dict[str, Any]]:
+    """Registro com o selo conferido; None se não existir, estiver alterado ou for de outro usuário."""
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(dados, dict) or dados.get("versao") != VERSAO_REGISTRO or not cofre.selo_confere(dados):
+        return None
+    return dados
+
+
+def apagar_registro(caminho: Path, token: str) -> None:
+    """Apaga o registro do token negado pela CSAPI: a tolerância não vale para licença revogada."""
+    reg = ler_registro(caminho)
+    if reg is not None and reg.get("token_sha256") == _hash_token(token):
+        try:
+            caminho.unlink()
+        except OSError:
+            pass
+
+
+def _tolerancia(reg: Optional[Dict[str, Any]], lic: ArquivoLicenca, cnpj: str, usuario: str, hoje: date) -> bool:
+    """Sem conexão: a validação online bem-sucedida de HOJE, para a mesma licença, CNPJ e usuário, e dentro
+    da validade (a devolvida pela CSAPI e a do .key)."""
+    if reg is None or reg.get("dia") != hoje.isoformat():
+        return False
+    if reg.get("cnpj") != cnpj or str(reg.get("usuario", "")).casefold() != usuario.casefold():
+        return False
+    if reg.get("token_sha256") != _hash_token(lic.token) or lic.validade < hoje:
+        return False
+    validade_api = _data(reg.get("validade"))
+    return validade_api is not None and validade_api >= hoje
+
+
+# ------------------------------------------------------------------ verificação
+def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Optional[Path] = None,
+              registro: Optional[Path] = None,
+              consultar: Optional[Callable[[str, str, str], Tuple[str, Dict[str, Any]]]] = None) -> Situacao:
+    """Verifica a licença para o CNPJ da empresa configurada e o usuário do ERP."""
+    hoje = hoje or date.today()
+    pasta = pasta or PASTA_LICENCA
+    consultar = consultar or consultar_api
+    registro = registro or caminho_registro()
+    licencas, problemas = ler_licencas(pasta)
+    detalhe = (" Problemas: " + "; ".join(problemas) + ".") if problemas else ""
+    if not licencas:
+        return Situacao(False, "sem_arquivo",
+                        f"Nenhuma licença do CSAgente ({TIPO_LICENCA}) encontrada em {pasta}. Copie o arquivo .key "
+                        f"gerado pelo CSLicenca para essa pasta.{detalhe}", hoje)
+    candidatas = [lic for lic in licencas if cnpj in lic.cnpjs]
+    if not candidatas:
+        return Situacao(False, "cnpj_nao_licenciado",
+                        "Nenhuma licença em " + str(pasta) + " inclui o CNPJ da empresa configurada. Peça à "
+                        "CEOSoftware a licença dessa empresa ou rode o configurar.py para escolher outra empresa.",
+                        hoje)
+
+    negada: Optional[Tuple[ArquivoLicenca, Dict[str, Any]]] = None
+    sem_conexao: List[Tuple[ArquivoLicenca, str]] = []
+    for lic in candidatas:
+        estado, dados = consultar(cnpj, usuario, lic.token)
+        if estado == "ok":
+            confere = (dados.get("ok") is True and dados.get("cnpj") == cnpj
+                       and str(dados.get("usuario", "")).casefold() == usuario.casefold()
+                       and dados.get("tipo_licenca") == TIPO_LICENCA)
+            if not confere:
+                sem_conexao.append((lic, "resposta da CSAPI não confere com a licença"))
+                continue
+            validade = dados.get("validade") or None
+            try:
+                gravar_registro(registro, hoje, cnpj, usuario, lic.token, validade)
+            except OSError:
+                pass  # sem o registro, só a tolerância sem conexão deixa de valer hoje
+            return Situacao(True, "ok", "Licença válida.", hoje, validade, lic.caminho.name,
+                            str(dados.get("nome_cliente") or ""))
+        if estado == "negada":
+            apagar_registro(registro, lic.token)
+            negada = negada or (lic, dados)
+        else:
+            sem_conexao.append((lic, str(dados.get("mensagem") or "sem resposta da CSAPI")))
+
+    reg = ler_registro(registro)
+    for lic, _ in sem_conexao:
+        if _tolerancia(reg, lic, cnpj, usuario, hoje):
+            return Situacao(True, "sem_conexao_mesmo_dia",
+                            "Licença validada hoje; a CSAPI não respondeu agora (vale até o fim do dia).", hoje,
+                            reg.get("validade"), lic.caminho.name)
+    if negada is not None:
+        lic, dados = negada
+        motivo = str(dados.get("motivo"))
+        mensagem = str(dados.get("mensagem") or "Licença recusada pela CSAPI.") + ORIENTACAO.get(motivo, "")
+        return Situacao(False, motivo, mensagem, hoje, arquivo=lic.caminho.name)
+    lic, erro = sem_conexao[0]
+    return Situacao(False, "sem_conexao",
+                    f"Não foi possível validar a licença na CSAPI ({erro}) e não há validação bem-sucedida hoje. "
+                    "Tente de novo em instantes; se continuar, confira a conexão com a internet ou fale com a "
+                    "CEOSoftware.", hoje, arquivo=lic.caminho.name)
+
+
+class ControleLicenca:
+    """Situação da licença do dia, verificada em segundo plano; refaz a verificação quando o dia vira.
+
+    `dados` devolve (cnpj, usuario_erp) e pode levantar exceção com a mensagem para o usuário (ex.: banco
+    fora do ar ao ler o CNPJ). `registrar` recebe cada situação nova (log de auditoria).
+    """
+
+    def __init__(self, dados: Callable[[], Tuple[str, str]],
+                 registrar: Optional[Callable[[Situacao], None]] = None,
+                 verificar_fn: Callable[..., Situacao] = verificar,
+                 hoje: Callable[[], date] = date.today):
+        self._dados = dados
+        self._registrar = registrar or (lambda s: None)
+        self._verificar = verificar_fn
+        self._hoje = hoje
+        self._situacao: Optional[Situacao] = None
+        self._lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        self._dia_thread: Optional[date] = None
+
+    def _executar(self, dia: date) -> None:
+        """Uma verificação completa do `dia` (roda na thread)."""
+        try:
+            cnpj, usuario = self._dados()
+            situacao = self._verificar(cnpj, usuario, hoje=dia)
+        except Exception as e:  # a thread nunca termina sem deixar uma situação
+            situacao = Situacao(False, "erro", f"Não foi possível verificar a licença: {e}", dia)
+        with self._lock:
+            # Uma verificação do dia anterior que terminou atrasada não substitui a de hoje
+            if self._situacao is None or self._situacao.dia <= dia:
+                self._situacao = situacao
+        try:
+            self._registrar(situacao)
+        except Exception:
+            logging.getLogger(__name__).exception("falha ao registrar a situação da licença")
+
+    def _disparar(self) -> threading.Thread:
+        """Inicia a verificação de hoje, se ela ainda não estiver em andamento (a de outro dia não serve)."""
+        with self._lock:
+            dia = self._hoje()
+            if self._thread is None or not self._thread.is_alive() or self._dia_thread != dia:
+                self._dia_thread = dia
+                self._thread = threading.Thread(target=self._executar, args=(dia,), name="mcp-sql-licenca",
+                                                daemon=True)
+                self._thread.start()
+            return self._thread
+
+    def iniciar(self) -> None:
+        """Verificação ao abrir o aplicativo de IA (o servidor MCP é iniciado junto com ele)."""
+        self._disparar()
+
+    def atual(self, esperar: float = 0.0) -> Optional[Situacao]:
+        """Situação de hoje. Se ainda não há (início ou virada do dia), dispara a verificação e espera
+        até `esperar` segundos; None quando a verificação ainda não terminou."""
+        s = self._situacao
+        if s is not None and s.dia == self._hoje():
+            return s
+        self._disparar().join(esperar)
+        s = self._situacao
+        return s if s is not None and s.dia == self._hoje() else None
+
+    def reverificar(self, esperar: float = 0.0) -> Optional[Situacao]:
+        """Verifica de novo agora (ex.: o usuário copiou a licença nova), sem esperar a virada do dia."""
+        with self._lock:
+            self._situacao = None
+        return self.atual(esperar)
