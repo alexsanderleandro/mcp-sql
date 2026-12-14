@@ -7,7 +7,7 @@ leitura é cifrada com DPAPI e só abre para essa conta, nesta máquina.
 
 Passos:
   1. Base: --servidor/--banco, o instalacao.json gravado pelo formulário do instalar.ps1
-     (C:\CEOSoftware\mcp-ceosoftware, ou a pasta do programa) ou o
+     (C:\\CEOSoftware\\mcp-ceosoftware, ou a pasta do programa) ou o
      CSLogin.xml do ERP, nessa ordem.
   2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
      dbo.csspValidaSenha; o usuário precisa estar ativo (e ser gerente, salvo --nao-exigir-gerente).

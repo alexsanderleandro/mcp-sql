@@ -117,7 +117,8 @@ function Add-Historico([string]$resultado, [string]$detalhe = "") {
             detalhe    = $detalhe
         }
         $linha = "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) desinstalacao $resultado $($dados | ConvertTo-Json -Compress)"
-        New-Item -ItemType Directory -Force -Path $pastaLogs -ErrorAction Stop | Out-Null
+        # Nao cria a pasta: so o instalar.ps1 cria (com as permissoes certas). Sem pasta, nao ha historico.
+        if (-not (Test-Path -LiteralPath $pastaLogs)) { return }
         $novo = -not (Test-Path -LiteralPath $arquivoHistorico)
         $fs = New-Object System.IO.FileStream($arquivoHistorico, [IO.FileMode]::Append,
             [Security.AccessControl.FileSystemRights]::AppendData, [IO.FileShare]::ReadWrite, 4096, [IO.FileOptions]::None)
@@ -128,8 +129,10 @@ function Add-Historico([string]$resultado, [string]$detalhe = "") {
             $fs.Dispose()
         }
         if ($novo) {
+            # Mesmas permissoes do instalar.ps1: sem heranca; SYSTEM e Administradores com Controle total;
+            # Usuarios (e o dono, via OWNER RIGHTS = S-1-3-4) so acrescentam linhas
             $ErrorActionPreference = "Continue"
-            icacls $arquivoHistorico /grant "*S-1-5-32-545:(AD,RA,S)" *> $null  # Usuarios: so acrescentar
+            icacls $arquivoHistorico /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(AD,RA,S)" "*S-1-3-4:(RA,S)" *> $null
             $ErrorActionPreference = "Stop"
         }
     } catch {
@@ -217,9 +220,17 @@ if (-not $processos) { Write-Host "Nenhum em execucao." -ForegroundColor DarkGra
 
 # 2. Claude Code (escopo do usuario)
 Write-Host "2. Removendo do Claude Code..." -ForegroundColor Cyan
+# Mesma busca do instalar.ps1: PATH, instalador nativo ou o executavel da extensao do VS Code (Insiders, Cursor, Windsurf)
 $claude = Get-Command claude -ErrorAction SilentlyContinue
 if (-not $claude -and (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
     $claude = Get-Command "$env:USERPROFILE\.local\bin\claude.exe"
+}
+if (-not $claude) {
+    $extensao = foreach ($editor in ".vscode", ".vscode-insiders", ".cursor", ".windsurf") {
+        Get-ChildItem "$env:USERPROFILE\$editor\extensions\anthropic.claude-code-*\resources\native-binary\claude.exe" -ErrorAction SilentlyContinue
+    }
+    $maisNovo = $extensao | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($maisNovo) { $claude = Get-Command $maisNovo.FullName }
 }
 if ($claude) {
     $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
@@ -320,8 +331,16 @@ foreach ($pasta in $pastasConfig) {
 # Logs de acesso na pasta compartilhada (com -RemoverLogs): so os deste usuario (ou de todos, com -TodosUsuarios).
 # O historico instalacoes.log nao entra no filtro e nunca e apagado.
 if ($RemoverLogs -and (Test-Path -LiteralPath $pastaLogs)) {
-    $padrao = if ($TodosUsuarios) { "mcp-sql_*.log*" } else { "mcp-sql_$($env:USERNAME -replace '[^\w.-]', '_').log*" }
-    $arquivos = @(Get-ChildItem -LiteralPath $pastaLogs -Filter $padrao -File -ErrorAction SilentlyContinue)
+    if ($TodosUsuarios) {
+        # Administrador: pode listar a pasta
+        $arquivos = @(Get-ChildItem -LiteralPath $pastaLogs -Filter "mcp-sql_*.log*" -File -ErrorAction SilentlyContinue)
+    } else {
+        # Usuario comum nao lista a pasta Logs (nao ve os logs dos colegas): procura pelos nomes exatos,
+        # o log e as 5 copias da rotacao (RotatingFileHandler com backupCount=5 no mcpsql\servidor.py)
+        $base = Join-Path $pastaLogs "mcp-sql_$($env:USERNAME -replace '[^\w.-]', '_').log"
+        $arquivos = @(@("") + (1..5 | ForEach-Object { ".$_" }) | ForEach-Object { "$base$_" } |
+            Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Item -LiteralPath $_ })
+    }
     foreach ($a in $arquivos) {
         try {
             Remove-Item -LiteralPath $a.FullName -Force -Confirm:$false

@@ -81,6 +81,8 @@ $arquivoInstalacao = Join-Path $pastaMcp "instalacao.json"
 # Local usado ate a versao 26.12.14 rev. 1, e alternativa quando a pasta comum nao pode ser usada
 $arquivoInstalacaoLocal = Join-Path $PSScriptRoot "instalacao.json"
 $arquivoHistorico = Join-Path $pastaLogs "instalacoes.log"
+# Historico: SYSTEM e Administradores com Controle total; Usuarios (e o dono, via OWNER RIGHTS) so acrescentam
+$aclHistorico = @("*S-1-5-18:(F)", "*S-1-5-32-544:(F)", "*S-1-5-32-545:(AD,RA,S)", "*S-1-3-4:(RA,S)")
 # Dados do historico, completados ao longo da instalacao
 $script:aplicativos = @()
 $script:avisos = 0
@@ -148,33 +150,109 @@ function Get-BasesCsLogin {
     return $bases
 }
 
+function Find-ClaudeCode {
+    <#
+    .SYNOPSIS
+    Acha o executavel do Claude Code: PATH, instalador nativo (~\.local\bin) ou o que vem dentro da
+    extensao do VS Code (e do Insiders, Cursor e Windsurf), para quem usa o Claude Code so pelo editor.
+    Todos gravam no mesmo ~\.claude.json, entao qualquer um deles serve para o "mcp add".
+    #>
+    $cmd = Get-Command claude -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd }
+    if (Test-Path "$env:USERPROFILE\.local\bin\claude.exe") { return Get-Command "$env:USERPROFILE\.local\bin\claude.exe" }
+    $extensao = foreach ($editor in ".vscode", ".vscode-insiders", ".cursor", ".windsurf") {
+        Get-ChildItem "$env:USERPROFILE\$editor\extensions\anthropic.claude-code-*\resources\native-binary\claude.exe" -ErrorAction SilentlyContinue
+    }
+    $maisNovo = $extensao | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($maisNovo) { return Get-Command $maisNovo.FullName }
+    return $null
+}
+
+function Protect-Item([string]$caminho, [string[]]$regras) {
+    <#
+    .SYNOPSIS
+    Corta a heranca de permissoes de um arquivo ou pasta da pasta comum e aplica so as regras dadas.
+    .DESCRIPTION
+    Sem isso, quem tem Controle total em C:\CEOSoftware (comum em TS) herdaria Controle total sobre os logs
+    de acesso e o historico de todos os usuarios. So age em item que ainda herda permissoes: item ja
+    protegido (por este instalador ou ajustado pelo administrador) nao e alterado. Se nao for possivel
+    ler as permissoes do item (sem direito de leitura), tambem nao mexe.
+    .PARAMETER caminho
+    Arquivo ou pasta.
+    .PARAMETER regras
+    Regras no formato do icacls /grant, com SIDs (funciona em Windows de qualquer idioma).
+    .OUTPUTS
+    $false so quando tentou aplicar e o icacls falhou.
+    #>
+    try {
+        if ((Get-Acl -LiteralPath $caminho).AreAccessRulesProtected) { return $true }
+    } catch {
+        return $true
+    }
+    $ErrorActionPreference = "Continue"
+    icacls $caminho /inheritance:r /grant:r @regras *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Protect-PastaComum {
+    <#
+    .SYNOPSIS
+    Aplica as permissoes da pasta comum: C:\CEOSoftware\mcp-ceosoftware, Logs, instalacoes.log e logs de acesso.
+    .DESCRIPTION
+    SIDs: SYSTEM = S-1-5-18, Administradores = S-1-5-32-544, Usuarios = S-1-5-32-545,
+    CREATOR OWNER = S-1-3-0, OWNER RIGHTS = S-1-3-4.
+      mcp-ceosoftware  Usuarios: listar, criar arquivo e pasta (instalacao.json e Logs).
+      Logs             Usuarios: so criar arquivos; cada um tem Controle total so do arquivo que criou.
+      instalacoes.log  Usuarios: so acrescentar linhas (nao leem, nao alteram, nao apagam).
+      mcp-sql_*.log    o dono do arquivo, Administradores e SYSTEM.
+    Em todos, SYSTEM e Administradores tem Controle total. OWNER RIGHTS limita o dono das pastas e do
+    historico (quem rodou o instalador primeiro) aos mesmos direitos dos outros usuarios: sem ele, o dono
+    poderia mudar as permissoes e apagar os logs dos colegas.
+    Os arquivos sao protegidos ANTES das pastas: ao cortar a heranca de uma pasta, os arquivos que ainda
+    herdam perdem o acesso herdado, inclusive o do proprio dono.
+    .OUTPUTS
+    Lista dos itens em que nao foi possivel aplicar as permissoes (vazia quando deu certo).
+    #>
+    $falhas = @()
+    foreach ($log in @(Get-ChildItem -LiteralPath $pastaLogs -File -Filter "mcp-sql_*.log*" -ErrorAction SilentlyContinue)) {
+        try {
+            $dono = (Get-Acl -LiteralPath $log.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        } catch {
+            continue  # log de outro usuario sem direito de leitura: ja estava protegido
+        }
+        if (-not (Protect-Item $log.FullName @("*S-1-5-18:(F)", "*S-1-5-32-544:(F)", "*${dono}:(F)"))) { $falhas += $log.FullName }
+    }
+    if ((Test-Path -LiteralPath $arquivoHistorico) -and -not (Protect-Item $arquivoHistorico $aclHistorico)) { $falhas += $arquivoHistorico }
+    if (-not (Protect-Item $pastaLogs @("*S-1-5-18:(OI)(CI)(F)", "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(WD,AD,X,RA,S)",
+            "*S-1-3-0:(OI)(IO)(F)", "*S-1-3-4:(WD,AD,X,RA,S)"))) { $falhas += $pastaLogs }
+    if (-not (Protect-Item $pastaMcp @("*S-1-5-18:(OI)(CI)(F)", "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(RX,WD,AD)",
+            "*S-1-3-4:(RX,WD,AD)"))) { $falhas += $pastaMcp }
+    return ,$falhas
+}
+
 function Initialize-PastaLogs {
     <#
     .SYNOPSIS
-    Cria C:\CEOSoftware\mcp-ceosoftware\Logs e confere se este usuario consegue gravar nela.
+    Cria C:\CEOSoftware\mcp-ceosoftware\Logs, aplica as permissoes (Protect-PastaComum) e confere se este
+    usuario consegue gravar nela.
     .DESCRIPTION
-    Nao precisa de administrador quando o usuario pode criar pastas em C:\CEOSoftware. Quando e este
-    instalador que cria a pasta Logs (o usuario vira o dono), libera nela, para o grupo Usuarios, so
-    criar arquivos; cada usuario tem controle total apenas dos arquivos que ele criou (CREATOR OWNER).
-    Assim os outros usuarios do TS gravam o proprio log, sem ler nem alterar o log dos colegas.
-    Pasta criada antes por outra pessoa (ex.: administrador) nao tem as permissoes alteradas.
+    Nao precisa de administrador quando o usuario pode criar pastas em C:\CEOSoftware. Cada usuario do TS
+    grava o proprio log de acesso, sem ler nem alterar o log dos colegas. Se as permissoes nao puderem ser
+    aplicadas, avisa e mostra o comando para o administrador.
     .OUTPUTS
     $true quando a gravacao funciona; senao $false (o servidor usa a pasta da configuracao do usuario).
     #>
-    $nova = -not (Test-Path -LiteralPath $pastaLogs)
     try {
         New-Item -ItemType Directory -Force -Path $pastaLogs -ErrorAction Stop | Out-Null
     } catch {
         return $false
     }
-    if ($nova) {
-        # SIDs em vez de nomes: funciona em Windows de qualquer idioma (Usuarios = S-1-5-32-545, CREATOR OWNER = S-1-3-0)
-        $ErrorActionPreference = "Continue"
-        icacls $pastaLogs /grant "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)" *> $null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "AVISO: nao foi possivel liberar a pasta de logs para os outros usuarios (icacls codigo $LASTEXITCODE)." -ForegroundColor Yellow
-        }
-        $ErrorActionPreference = "Stop"
+    $falhas = Protect-PastaComum
+    if ($falhas.Count -gt 0) {
+        Write-Host "AVISO: nao foi possivel restringir as permissoes de: $($falhas -join ', ')." -ForegroundColor Yellow
+        Write-Host "Quem tem Controle total em C:\CEOSoftware pode alterar esses logs. Peca ao administrador para aplicar" -ForegroundColor Yellow
+        Write-Host "os comandos da secao 'Pasta comum' do README.md (uma vez, como administrador)." -ForegroundColor Yellow
+        $script:avisos++
     }
     $teste = Join-Path $pastaLogs ("gravacao_" + [guid]::NewGuid().ToString("N") + ".tmp")
     try {
@@ -227,9 +305,7 @@ function Add-Historico([string]$evento, [string]$resultado, [string]$detalhe = "
             $fs.Dispose()
         }
         if ($novo) {
-            $ErrorActionPreference = "Continue"
-            icacls $arquivoHistorico /grant "*S-1-5-32-545:(AD,RA,S)" *> $null  # Usuarios: so acrescentar
-            $ErrorActionPreference = "Stop"
+            [void](Protect-Item $arquivoHistorico $aclHistorico)  # Usuarios (inclusive quem criou): so acrescentar
         }
     } catch {
         Write-Host "AVISO: nao foi possivel registrar no historico $arquivoHistorico ($($_.Exception.Message))." -ForegroundColor DarkGray
@@ -858,8 +934,8 @@ if ($logsCentral) {
     Write-Host "AVISO: sem permissao para gravar em $pastaLogs." -ForegroundColor Yellow
     $script:avisos++
     Write-Host "Os logs deste usuario ficarao em $alternativa." -ForegroundColor Yellow
-    Write-Host "Para centralizar, peca ao administrador da maquina para rodar (uma vez), como administrador:" -ForegroundColor Yellow
-    Write-Host "  mkdir $pastaLogs ; icacls `"$pastaLogs`" /grant `"*S-1-5-32-545:(WD,AD,X,RA,S)`" `"*S-1-3-0:(OI)(IO)(F)`""
+    Write-Host "Para centralizar, peca ao administrador da maquina para aplicar (uma vez, como administrador) os" -ForegroundColor Yellow
+    Write-Host "comandos da secao 'Pasta comum' do README.md, que criam a pasta com as permissoes certas." -ForegroundColor Yellow
 }
 
 # 5. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
@@ -877,11 +953,9 @@ if ($LASTEXITCODE -ne 0) {
 # 6. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
 if (-not $SemClaudeCode) {
     Write-Host "6. Registrando no Claude Code..." -ForegroundColor Cyan
-    $claude = Get-Command claude -ErrorAction SilentlyContinue
-    if (-not $claude -and (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
-        $claude = Get-Command "$env:USERPROFILE\.local\bin\claude.exe"
-    }
+    $claude = Find-ClaudeCode
     if ($claude) {
+        Write-Host "Claude Code: $($claude.Source)"
         $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
         foreach ($nome in @($NomeServidorMcp) + $nomesAntigos) {
             & $claude.Source mcp remove $nome --scope user *> $null  # ok se nao existia

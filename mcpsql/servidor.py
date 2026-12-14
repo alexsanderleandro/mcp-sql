@@ -13,8 +13,8 @@ Barreiras aplicadas, na ordem em que a consulta passa por elas:
   6. Limites de tamanho (linhas, caracteres por texto e por resposta), porque todo o resultado
      vai para o provedor da IA (Anthropic, OpenAI ou Google) e entra no contexto do modelo.
   7. Auditoria em arquivo: quem, empresa, aplicativo, ferramenta e SQL final (mascarado), sem os dados.
-     Fica em C:\CEOSoftware\mcp-ceosoftware\Logs (um arquivo por usuário do Windows); se essa pasta
-     não puder ser usada, em %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs.
+     Fica em C:\\CEOSoftware\\mcp-ceosoftware\\Logs (um arquivo por usuário do Windows); se essa pasta
+     não puder ser usada, em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\logs.
 """
 
 from __future__ import annotations

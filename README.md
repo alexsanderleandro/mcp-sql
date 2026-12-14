@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 2
+> Versão: 26.12.14 rev. 3
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -149,6 +149,15 @@ O instalador cria esta pasta, sem precisar de administrador quando o usuário po
 | `Logs\mcp-sql_<usuario>.log` | logs de acesso: um arquivo por usuário do Windows, que gira a cada 5 MB e guarda 5 cópias | cada usuário só o próprio; os administradores leem todos |
 | `Logs\instalacoes.log` | histórico de instalações, reconfigurações e desinstalações | os usuários só acrescentam linhas; não apagam nem alteram o histórico |
 
+**Permissões sem herança.** O instalador corta a herança de `C:\CEOSoftware` na pasta `mcp-ceosoftware`, na `Logs`, no histórico e nos logs de acesso. Sem isso, quem tem Controle total em `C:\CEOSoftware`, comum em TS, também teria Controle total sobre os logs e o histórico de todos. Ficam:
+
+- **SYSTEM e Administradores:** Controle total em tudo.
+- **Usuários:** em `mcp-ceosoftware`, listam e criam arquivos e pastas. Em `Logs`, só criam arquivos: não listam a pasta nem veem os logs dos colegas. No histórico, só acrescentam linhas.
+- **Dono de cada log de acesso:** Controle total só sobre o próprio arquivo.
+- **Quem rodou o instalador primeiro:** é o dono das pastas e do histórico, e a entrada "Direitos do proprietário" (OWNER RIGHTS) o limita aos mesmos direitos dos outros usuários. Por isso, ele também não consegue ver as permissões da `Logs` nem as do histórico: para conferir, use um PowerShell de administrador.
+
+O instalador só aplica as permissões em itens que ainda herdam permissões. Ajustes que o administrador fizer depois não são desfeitos.
+
 - **`instalacao.json` protegido contra troca de servidor:** se qualquer usuário pudesse trocar o servidor do arquivo, o próximo analista digitaria as senhas do ERP e das contas SQL num servidor falso. Por isso, quando outro usuário roda o instalador com outro servidor ou banco, o arquivo comum é mantido (aviso) e a instalação dele usa os valores informados.
 - **Histórico de instalações:** cada linha traz a data, o evento (`instalacao`, `reconfiguracao` ou `desinstalacao`) e o resultado (`concluida`, `concluida_com_avisos`, `falha` ou `cancelada`). Em seguida vêm, em JSON, o usuário do Windows, o computador, a versão, a pasta do programa, o servidor e o banco, o driver ODBC, os aplicativos registrados e o motivo da falha. Exemplo:
 
@@ -159,12 +168,27 @@ O instalador cria esta pasta, sem precisar de administrador quando o usuário po
 - **Sem permissão para gravar em `C:\CEOSoftware`:** o instalador avisa e mostra o comando para o administrador liberar a pasta. Enquanto isso:
   - o log de acesso vai para `%LOCALAPPDATA%\CEOSoftware\mcp-sql\logs\mcp-sql.log`, e a primeira linha registra por que a pasta comum não pôde ser usada;
   - o `instalacao.json` vai para a pasta do programa (local usado até a versão 26.12.14 rev. 1, ainda lido como alternativa).
-- **Comando para o administrador** (uma vez por máquina), quando os usuários não conseguem criar a pasta:
+- **Comandos para o administrador** (uma vez por máquina, num PowerShell de administrador), quando os usuários não conseguem criar a pasta ou o instalador avisa que não aplicou as permissões. A ordem importa: os arquivos são protegidos antes das pastas, porque, ao cortar a herança de uma pasta, os arquivos que ainda herdam perdem o acesso, inclusive o do dono.
 
   ```powershell
-  mkdir C:\CEOSoftware\mcp-ceosoftware\Logs
-  icacls "C:\CEOSoftware\mcp-ceosoftware\Logs" /grant "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)"
+  $m = "C:\CEOSoftware\mcp-ceosoftware"
+  New-Item -ItemType Directory -Force "$m\Logs" | Out-Null
+  # 1. Logs de acesso: o dono de cada arquivo, Administradores e SYSTEM
+  Get-ChildItem "$m\Logs\mcp-sql_*.log*" | ForEach-Object {
+      $dono = (Get-Acl $_.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+      icacls $_.FullName /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*${dono}:(F)"
+  }
+  # 2. Historico: usuarios so acrescentam
+  if (Test-Path "$m\Logs\instalacoes.log") {
+      icacls "$m\Logs\instalacoes.log" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(AD,RA,S)" "*S-1-3-4:(RA,S)"
+  }
+  # 3. Pasta Logs: usuarios so criam arquivos; cada um tem Controle total so do que criou
+  icacls "$m\Logs" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-32-545:(WD,AD,X,RA,S)" "*S-1-3-0:(OI)(IO)(F)" "*S-1-3-4:(WD,AD,X,RA,S)"
+  # 4. Pasta mcp-ceosoftware: usuarios listam e criam o instalacao.json e a pasta Logs
+  icacls $m /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-32-545:(RX,WD,AD)" "*S-1-3-4:(RX,WD,AD)"
   ```
+
+- **Limite desta proteção:** quem tem Controle total em `C:\CEOSoftware` ainda pode renomear ou apagar a pasta `mcp-ceosoftware` inteira, porque essa permissão vale sobre os itens dentro de `C:\CEOSoftware`. Para fechar isso, o administrador precisa rever as permissões da própria `C:\CEOSoftware`.
 
 ## Desinstalação
 
