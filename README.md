@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 5
+> Versão: 26.12.14 rev. 6
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -104,13 +104,13 @@ O mesmo roteiro vai no `PASSO_A_PASSO.txt`, dentro do pacote (ver "Pacote de ent
 - [ ] Usuário e senha do ERP: o usuário precisa estar ativo, ser gerente e estar incluído na licença.
 - [ ] Acesso ao SQL Server e à internet, para validar a licença e baixar o Python e as dependências. Sem internet, ver "Máquinas sem internet".
 
-Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell comum (sem administrador). Nos comandos, troque `D:\` e os nomes dos arquivos pelos reais.
+Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell comum (sem administrador). Nos comandos, troque `C:\CEOSoftware\` e os nomes dos arquivos pelos reais.
 
-1. **Copiar** o zip e o `.key` para a máquina, por exemplo em `D:\`.
+1. **Copiar** o zip e o `.key` para a máquina, na pasta `C:\CEOSoftware`.
 2. **Extrair** o zip dentro do perfil do usuário, com os comandos abaixo ou pelo botão direito no zip > Extrair tudo. A pasta final deve ser `%USERPROFILE%\CEOSoftware\mcp-sql`, com o `instalar.ps1` dentro:
 
    ```powershell
-   Expand-Archive "D:\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
+   Expand-Archive "C:\CEOSoftware\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
    cd "$env:USERPROFILE\CEOSoftware\mcp-sql"
    ```
 3. **Desbloquear** os arquivos. Os que vêm de outra máquina, de pendrive ou de download costumam vir bloqueados pelo Windows, e aí o PowerShell recusa os scripts:
@@ -121,7 +121,7 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
 4. **Instalar**, já copiando a licença para a pasta comum:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
+   powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
    ```
 
    Num TS, a licença só precisa ser copiada uma vez por máquina. Os outros usuários fazem os passos 2 a 6 e rodam o instalador sem o `-Licenca`:
@@ -164,7 +164,7 @@ Outros comandos:
 | Para | Comando |
 |---|---|
 | Trocar empresa ou base | `.\instalar.ps1 -SomenteConfigurar` (abre o formulário de novo) |
-| Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "D:\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
+| Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |

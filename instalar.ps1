@@ -44,7 +44,7 @@
     .\instalar.ps1 -NaoFecharClaude            # nao encerra o Claude Desktop no final
     .\instalar.ps1 -SemCodex -SemAntigravity    # registra so no Claude
     .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
-    .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"  # copia a licenca
+    .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"  # copia a licenca
 #>
 param(
     [string]$Servidor,
@@ -285,7 +285,15 @@ function Copy-Licenca([string]$origem) {
     .OUTPUTS
     $true se a licenca ficou na pasta comum.
     #>
-    if (-not (Test-Path -LiteralPath $origem -PathType Leaf) -or [IO.Path]::GetExtension($origem) -ne ".key") {
+    # Tira das pontas espacos e aspas que sobram ao copiar o comando (aspas curvas de Word/e-mail ou a
+    # aspa que entra no caminho quando ele termina em \"). Caminho ainda invalido cai na mensagem abaixo.
+    $origem = $origem.Trim().Trim([char[]]@('"', "'", [char]0x201C, [char]0x201D, [char]0x2018, [char]0x2019)).Trim()
+    try {
+        $existe = Test-Path -LiteralPath $origem -PathType Leaf -ErrorAction Stop
+    } catch {
+        $existe = $false
+    }
+    if (-not $existe -or [IO.Path]::GetExtension($origem) -ne ".key") {
         Write-Host "ERRO: licenca nao encontrada (informe o arquivo .key gerado pelo CSLicenca): $origem" -ForegroundColor Red
         return $false
     }

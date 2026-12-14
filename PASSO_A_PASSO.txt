@@ -26,15 +26,15 @@ ANTES DE COMEÇAR (confira)
 
 PASSO 1 - Copiar os arquivos
 ----------------------------
-Copie o zip e o .key para a máquina, por exemplo em D:\
-Nos comandos abaixo, troque D:\ e os nomes dos arquivos pelos reais.
+Copie o zip e o .key para a máquina, na pasta C:\CEOSoftware
+Nos comandos abaixo, troque C:\CEOSoftware\ e os nomes dos arquivos pelos reais.
 
 
 PASSO 2 - Extrair o zip para dentro do perfil do usuário
 --------------------------------------------------------
 Abra o PowerShell (sem ser como administrador) e rode:
 
-    Expand-Archive "D:\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
+    Expand-Archive "C:\CEOSoftware\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
     cd "$env:USERPROFILE\CEOSoftware\mcp-sql"
 
 (Ou clique com o botão direito no zip > Extrair tudo > %USERPROFILE%\CEOSoftware)
@@ -52,7 +52,7 @@ Dentro da pasta mcp-sql, rode:
 PASSO 4 - Instalar, já copiando a licença
 -----------------------------------------
 
-    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "D:\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
 
 Num servidor de terminais (TS), a licença só precisa ser copiada uma vez para a máquina.
 Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o -Licenca:
@@ -99,7 +99,7 @@ Licença recusada (no PASSO 5, no --testar ou na ferramenta situacao_licenca do 
 
 Copiar ou trocar a licença depois da instalação:
 
-    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "D:\<arquivo novo>.key"
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\<arquivo novo>.key"
 
 Trocar empresa ou banco:
 
