@@ -80,7 +80,7 @@ if (-not $Perfil) {
 }
 # Arquivos da configuracao a remover: os do perfil, ou todos (config*.json, licenca*.json e os .tmp)
 $sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
-$filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp") }
+$filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp", "licenca$sufixoPerfil.empresa*.json") }
                    else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp") })
 
 function Test-Administrador {

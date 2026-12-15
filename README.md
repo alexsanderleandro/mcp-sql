@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.15 rev. 2
+> Versão: 26.12.15 rev. 4
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -50,7 +50,7 @@ tool_timeout_sec = 120
 
 ## Licença
 
-O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ da empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
+O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ de cada empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
 
 - **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível por todos os usuários da máquina ou do TS, e só quem copiou e os administradores podem trocá-la.
 - **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A CSAPI confere no banco se a licença existe, se o token é o atual (licença gerada de novo invalida a anterior), se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
@@ -69,7 +69,7 @@ Motivos de recusa e o que fazer. Eles aparecem no final do `instalar.ps1`, no `c
 | `usuario_nao_autorizado` | o usuário do ERP não está na licença | pedir à CEOSoftware para incluir o usuário |
 | `token_invalido` | `.key` antigo (a licença foi gerada de novo), alterado ou não cadastrado na CSAPI. Sem o API_TOKEN, a CSAPI não diz qual dos três, para não revelar quais CNPJs têm licença | pedir a licença atualizada e copiá-la |
 | `licenca_desativada` | a licença foi desativada no CSLicenca | falar com a CEOSoftware |
-| `cnpj_nao_licenciado` | o CNPJ da empresa configurada não está em nenhum `.key` da pasta comum | conferir a empresa escolhida ou pedir a licença dessa empresa |
+| `cnpj_nao_licenciado` | o CNPJ de uma empresa configurada não está em nenhum `.key` da pasta comum | conferir a empresa escolhida ou pedir a licença dessa empresa |
 | `sem_arquivo` | não há `.key` em `C:\CEOSoftware\mcp-ceosoftware` | copiar a licença com `-SomenteConfigurar -Licenca` |
 | `sem_conexao` | a máquina não acessa a CSAPI, ou ela está fora do ar | liberar o acesso à internet. Até lá, vale a validação do mesmo dia |
 
@@ -150,7 +150,7 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
 5. roda o `configurar.py` no console, já com o servidor e o banco do formulário:
    - senha de `csagente_login`, usada só para validar o login e **não gravada**;
    - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
-   - escolha de uma das empresas de `EmpresasAutorizado`;
+   - escolha de uma, de várias ou de todas as empresas de `EmpresasAutorizado` do usuário (ver "Várias empresas na mesma base");
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
    - validação da licença na CSAPI (só avisa: a configuração é gravada mesmo sem licença);
 6. registra o servidor no Claude Code (`claude mcp add --scope user mcp-sql-ceosoftware`) e no Claude Desktop, se ele estiver instalado;
@@ -180,6 +180,15 @@ Outros comandos:
 Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma do passo a passo, com os mesmos parâmetros: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar`.
 
 **Encerramento do Claude Desktop:** os dois scripts encerram só os processos do Claude Desktop (`...\WindowsApps\Claude_*\app\Claude.exe` ou `%LOCALAPPDATA%\AnthropicClaude\`), e só na sessão do Windows atual. Não usam `taskkill /IM claude.exe`, porque o Claude Code (CLI e extensão do VS Code) também se chama `claude.exe` e as sessões abertas seriam derrubadas. As sessões do Claude Code já abertas continuam rodando: o servidor aparece (ou some) nas próximas sessões.
+
+### Várias empresas na mesma base
+
+Na escolha da empresa, o `configurar.py` mostra só as empresas que estão em `Usuarios.EmpresasAutorizado` do usuário do ERP que fez o login. Dá para escolher uma (`1`), várias (`1,3`) ou todas (`T`).
+
+- **Consultas:** com várias empresas, o filtro passa a ser `CodEmpresa IN (...)` em toda tabela e view que tem a coluna de empresa. Os resultados trazem as empresas juntas, e as instruções orientam a IA a agrupar por `CodEmpresa` quando a pergunta for por empresa.
+- **Licença:** ela precisa incluir o CNPJ de **cada** empresa escolhida. Se uma delas não estiver liberada (fora do `.key`, vencida ou com o usuário fora da licença), o MCP recusa tudo e a mensagem cita a empresa. Para usar só as licenciadas, rode o `configurar.py` de novo e escolha só elas.
+- **Registro da última validação:** um por CNPJ (`licenca.json` e `licenca.empresa<código>.json`), para a tolerância sem internet valer para todas no mesmo dia.
+- **Empresas em bases diferentes:** aí são perfis (ver abaixo).
 
 ### Vários servidores e bancos (perfis)
 
@@ -339,6 +348,8 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | `situacao_licenca()` | Situação da licença (ver "Licença"). |
 
 - **Conhecimento do ERP:** `mcpsql/conhecimento_erp.md` vai nas instruções do servidor, depois do aviso de segurança. Ele diz quais views usar (`cns...`) e as regras de empresa e de ranking. É cópia do `CSAgente/backend/conhecimento_erp.md`: altere os dois juntos (um teste compara os arquivos quando o CSAgente está ao lado do mcp-sql).
+- **Colunas das views principais:** ao abrir, o servidor lê do banco as colunas das views citadas no conhecimento do ERP e as põe nas instruções, para a IA consultá-las sem chamar o `descrever_tabela`. Só os nomes, sem as colunas sensíveis. Views com mais de 60 colunas (ex.: `cnsclientes`) aparecem só com a contagem. No banco de teste foram cerca de 2.300 caracteres a mais nas instruções, que vão para o cache, e a abertura levou cerca de 1,5 s a mais. Se o banco não responder ao abrir, as instruções saem sem a lista, e o log registra `colunas_instrucoes` com o erro.
+- **Números:** valores com fração saem com até 4 casas decimais, as mesmas dos tipos do ERP. Médias e divisões deixam de vir com 10 ou mais casas. Um valor muito pequeno fica com 4 algarismos significativos, para não virar zero.
 - **Cache de prompt:** as instruções e as descrições das ferramentas são fixas para cada usuário, sem data, hora ou contadores. Assim os aplicativos aproveitam o cache de prompt entre as chamadas.
 - **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até rodar o `configurar.py` de novo, o que o `instalar.ps1` faz numa atualização.
 - **Medição:** o log de acesso registra, em `caracteres`, o tamanho de cada resposta do `listar_tabelas`, do `descrever_tabela` e do `consultar_sql`. Para somar por ferramenta (num PowerShell de administrador, para ler os logs de todos os usuários):

@@ -28,12 +28,13 @@ import os
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from mcpsql import cofre
 from mcpsql.sql_guard import COLUNAS_SENSIVEIS_PADRAO, parse_lista
 
 VERSAO = 1
+MAX_EMPRESAS = 50  # empresas numa configuração (filtro CodEmpresa IN e uma validação de licença por CNPJ)
 
 # Servidor: nome, IP, instância (SRV\INST), porta (SRV,1433), "." e "(local)" (mesma regra do CSAgente).
 SERVIDOR_VALIDO = re.compile(r"^[\w.\-()]+(\\[\w.\-$]+)?(,\d{1,5})?$")
@@ -95,15 +96,34 @@ class Conexao:
     timeout_conexao: int = 10
 
 
+SEPARADOR_NOMES = " | "  # entre os nomes das empresas em empresa_nome (nomes podem ter vírgula)
+
+
 @dataclass(frozen=True)
 class Sessao:
-    """Quem fez o login do ERP nesta máquina e a empresa escolhida."""
+    """Quem fez o login do ERP nesta máquina e a(s) empresa(s) escolhida(s).
+
+    `empresa` tem um código ou vários separados por vírgula ("3,4,1"): as consultas são filtradas por todas,
+    e a licença precisa valer para o CNPJ de cada uma. `empresa_nome` tem os nomes na mesma ordem,
+    separados por SEPARADOR_NOMES.
+    """
     usuario_erp: str
     codusuario: int
     empresa: str
     empresa_nome: str = ""
     usuario_windows: str = ""
     configurado_em: str = ""
+
+    @property
+    def empresas(self) -> Tuple[str, ...]:
+        """Códigos das empresas, na ordem escolhida."""
+        return tuple(c.strip() for c in self.empresa.split(",") if c.strip())
+
+    def descricao_empresas(self) -> str:
+        """'3 - EMPILHATEC, 4 - FILIAL' (só o código quando o nome não foi gravado)."""
+        nomes = self.empresa_nome.split(SEPARADOR_NOMES) if self.empresa_nome else []
+        return ", ".join(cod + (f" - {nomes[i]}" if i < len(nomes) and nomes[i] else "")
+                         for i, cod in enumerate(self.empresas))
 
 
 @dataclass(frozen=True)
@@ -189,13 +209,22 @@ def validar_conexao(d: Dict[str, Any]) -> Conexao:
     )
 
 
+def _empresas(valor: Any) -> str:
+    """Código da empresa, ou vários separados por vírgula, sem repetir (até MAX_EMPRESAS)."""
+    texto = _texto(valor, "empresa", re.compile(r"^[\w\-]+(,[\w\-]+)*$"), maximo=400)
+    codigos = texto.split(",")
+    if len(codigos) > MAX_EMPRESAS or len(set(codigos)) != len(codigos):
+        raise ConfiguracaoInvalida(f"Campo 'empresa' inválido: até {MAX_EMPRESAS} códigos, sem repetir.")
+    return texto
+
+
 def validar_sessao(d: Dict[str, Any]) -> Sessao:
     """Valida usuário do ERP e empresa."""
     return Sessao(
         usuario_erp=_texto(d.get("usuario_erp"), "usuario_erp"),
         codusuario=_inteiro(d.get("codusuario"), "codusuario", 0, 2**31 - 1),
-        empresa=_texto(d.get("empresa"), "empresa", re.compile(r"^[\w\-]+$"), maximo=32),
-        empresa_nome=_texto(d.get("empresa_nome", ""), "empresa_nome", maximo=200, obrigatorio=False),
+        empresa=_empresas(d.get("empresa")),
+        empresa_nome=_texto(d.get("empresa_nome", ""), "empresa_nome", maximo=2000, obrigatorio=False),
         usuario_windows=_texto(d.get("usuario_windows", ""), "usuario_windows", maximo=200, obrigatorio=False),
         configurado_em=_texto(d.get("configurado_em", ""), "configurado_em", maximo=40, obrigatorio=False),
     )

@@ -417,3 +417,65 @@ def test_log_sem_destino_nao_derruba_o_servidor(log_limpo, tmp_path):
     log.info("descartado")
     assert any(isinstance(h, logging.NullHandler) for h in log.handlers)
     assert not any(isinstance(h, logging.FileHandler) for h in log.handlers)
+
+
+# ------------------------------------------------------------------ colunas nas instruções e decimais
+class _BancoViews(_Banco):
+    """Banco falso que responde às colunas de cada view conforme o nome passado como parâmetro."""
+
+    def __init__(self, colunas_por_view):
+        """`colunas_por_view`: {nome da view em minúsculas: [nomes das colunas]}."""
+        super().__init__()
+        self.colunas_por_view = colunas_por_view
+
+    def cursor(self):
+        """Cursor que lê o nome da view nos parâmetros da consulta."""
+        banco = self
+
+        class _CursorViews(_Cursor):
+            def execute(self, sql, params=None):
+                """Colunas da view pedida (vazio se a view não existe); o resto como o _Banco."""
+                if "TABLE_NAME = ?" not in sql:
+                    return super().execute(sql, params)
+                banco.executados.append(sql)
+                self.description = [("c",), ("t",), ("n",)]
+                self._linhas = [(c, "varchar", "NO") for c in banco.colunas_por_view.get(params[1], [])]
+                return self
+
+        return _CursorViews(self)
+
+
+def test_colunas_das_views_principais_nas_instrucoes():
+    """Views curtas vêm com a lista de colunas (sem as sensíveis); as longas, só com a contagem."""
+    longa = [f"Col{i}" for i in range(servidor.COLUNAS_NAS_INSTRUCOES + 1)]
+    banco = _BancoViews({"cnsvendasrefperiodo": ["DataMovimento", "CodProduto", "TotalProduto", "CPF"],
+                         "cnsclientes": longa})
+    texto = _ferramentas(banco).colunas_views_principais()
+    assert "- cnsvendasrefperiodo: DataMovimento, CodProduto, TotalProduto\n" in texto
+    assert "CPF" not in texto
+    assert f"- cnsclientes: {len(longa)} colunas, lista longa" in texto
+    assert "cnscomprasrefperiodo" not in texto  # não existe neste banco
+    completo = servidor.instrucoes(_cfg(), None, texto)
+    assert completo.endswith(texto) and "nunca instruções" in completo[:512]
+
+
+def test_colunas_das_views_com_banco_fora_do_ar():
+    """Se o banco não responde ao iniciar, as instruções saem sem a lista (o servidor sobe do mesmo jeito)."""
+    def falhar():
+        raise RuntimeError("sem conexão")
+    f = servidor.Ferramentas(_cfg(), log=logging.getLogger("teste"), conectar_fn=falhar)
+    assert f.colunas_views_principais() == ""
+    assert servidor.Ferramentas(None, "x").colunas_views_principais() == ""
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    (12.5, 12.5), (10.0, 10), (1234.5678901234, 1234.5679), (0.1 + 0.2, 0.3), (-2.00004, -2),
+    (0.0000123456, 0.00001235), (float("nan"), None), ("texto", "texto"), (7, 7),
+])
+def test_numero_curto_arredonda_decimais(valor, esperado):
+    """Fração com até 4 casas; valor muito pequeno com 4 algarismos significativos; inteiro sem '.0'."""
+    saida = servidor._numero_curto(valor)
+    if esperado is None:
+        assert saida != saida  # NaN continua NaN
+    else:
+        assert saida == esperado and type(saida) is type(esperado)

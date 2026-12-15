@@ -36,6 +36,7 @@ import datetime as dt
 import getpass
 import json
 import os
+import re
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -46,7 +47,7 @@ import pyodbc
 from mcpsql import cofre, configuracao, erp, licenca
 from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
 from mcpsql.configuracao import (
-    BANCO_VALIDO, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
+    BANCO_VALIDO, SEPARADOR_NOMES, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
 from mcpsql.sql_guard import parse_lista
 from mcpsql.servidor import Ferramentas, destinos_log_padrao
@@ -84,6 +85,31 @@ def _escolher(titulo: str, opcoes: List[str]) -> int:
         r = input("Número: ").strip()
         if r.isdigit() and 1 <= int(r) <= len(opcoes):
             return int(r) - 1
+        print("Opção inválida.")
+
+
+def _numeros_escolhidos(resposta: str, total: int) -> Optional[List[int]]:
+    """'1' → [0]; '1,3' ou '1 3' → [0, 2]; 'T' → todas. None se a resposta for inválida."""
+    r = resposta.strip().upper()
+    if r in ("T", "TODAS"):
+        return list(range(total))
+    partes = [p for p in re.split(r"[,;\s]+", r) if p]
+    if not partes or not all(p.isdigit() and 1 <= int(p) <= total for p in partes):
+        return None
+    return list(dict.fromkeys(int(p) - 1 for p in partes))  # sem repetir, na ordem digitada
+
+
+def _escolher_varias(titulo: str, opcoes: List[str]) -> List[int]:
+    """Lista numerada; devolve os índices escolhidos (um, vários ou todos)."""
+    print(f"\n{titulo}")
+    for i, o in enumerate(opcoes, 1):
+        print(f"  {i}. {o}")
+    print("Uma empresa: o número (ex.: 1). Várias: os números separados por vírgula (ex.: 1,3). Todas: T.")
+    print("Com várias, as consultas trazem os dados delas juntos, e a licença precisa incluir o CNPJ de cada uma.")
+    while True:
+        escolha = _numeros_escolhidos(input("Número(s): "), len(opcoes))
+        if escolha:
+            return escolha
         print("Opção inválida.")
 
 
@@ -232,7 +258,7 @@ def _mostrar(caminho: Path, perfil: str) -> None:
     print(f"Log de acesso:    {principal} (se a pasta não puder ser usada: {alternativo})")
     print(f"Base:             {c.servidor} — {c.banco}")
     print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
-    print(f"Empresa:          {s.empresa} - {s.empresa_nome}")
+    print(f"Empresa(s):       {s.descricao_empresas()}")
     print(f"Usuário do ERP:   {s.usuario_erp} (código {s.codusuario})")
     print(f"Configurado em:   {s.configurado_em} por {s.usuario_windows}")
     print(f"Modo empresa:     {r.modo_empresa} | colunas: {', '.join(r.colunas_empresa)}")
@@ -258,11 +284,11 @@ def _verificar_licenca(cfg: Configuracao, perfil: str) -> bool:
     indisponível nos aplicativos de IA até ela ser resolvida."""
     print("\nVerificando a licença na CSAPI (pode levar até 1 minuto)...")
     try:
-        cnpj = Ferramentas(cfg).cnpj_empresa()
+        empresas = Ferramentas(cfg).cnpjs_empresas()
     except RuntimeError as e:
         print(f"AVISO: licença não verificada: {e}.")
         return False
-    s = licenca.verificar(cnpj, cfg.sessao.usuario_erp, registro=licenca.caminho_registro(perfil))
+    s = licenca.verificar_empresas(empresas, cfg.sessao.usuario_erp, registro=licenca.caminho_registro(perfil))
     if s.liberada:
         print(f"Licença liberada: validade {s.validade or 'sem validade'} (arquivo {s.arquivo}).")
         return True
@@ -369,11 +395,15 @@ def main() -> None:
             _sair(f"Falha ao listar empresas: {e}")
     senha_login = ""
 
+    # Só as empresas de EmpresasAutorizado do usuário (erp.empresas_do_usuario) podem ser escolhidas.
     if len(empresas) == 1:
-        codempresa, nome_empresa = empresas[0]
-        print(f"\nEmpresa: {codempresa} - {nome_empresa}")
+        escolhidas = empresas
+        print(f"\nEmpresa: {empresas[0][0]} - {empresas[0][1]}")
     else:
-        codempresa, nome_empresa = empresas[_escolher("Empresas autorizadas:", [f"{c} - {n}" for c, n in empresas])]
+        escolhidas = [empresas[i] for i in _escolher_varias("Empresas autorizadas:",
+                                                            [f"{c} - {n}" for c, n in empresas])]
+    codempresa = ",".join(c for c, _ in escolhidas)
+    nome_empresa = SEPARADOR_NOMES.join(n for _, n in escolhidas)
 
     # ---- conta de leitura (usada pela IA)
     senha_leitura = getpass.getpass(f"\nSenha da conta SQL de leitura '{a.usuario_leitura}': ")
@@ -386,7 +416,8 @@ def main() -> None:
             trust_server_certificate=base.trust_server_certificate,
         ),
         sessao=Sessao(
-            usuario_erp=usuario.nome, codusuario=usuario.codigo, empresa=codempresa, empresa_nome=nome_empresa,
+            usuario_erp=usuario.nome, codusuario=usuario.codigo, empresa=codempresa,
+            empresa_nome=nome_empresa[:2000],
             usuario_windows=f"{os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}",
             configurado_em=dt.datetime.now().isoformat(timespec="seconds"),
         ),
@@ -399,7 +430,7 @@ def main() -> None:
     except (OSError, ConfiguracaoInvalida) as e:
         _sair(f"Não foi possível gravar a configuração: {e}")
     print(f"\nConfiguração gravada em {destino}")
-    print(f"Empresa {codempresa} - {nome_empresa} | usuário do ERP {usuario.nome}")
+    print(f"Empresa(s) {cfg.sessao.descricao_empresas()} | usuário do ERP {usuario.nome}")
     _verificar_licenca(cfg, a.perfil)
 
 

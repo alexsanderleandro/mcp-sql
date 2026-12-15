@@ -30,10 +30,10 @@ import logging
 import threading
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from mcpsql import cofre
 from mcpsql.configuracao import pasta_padrao, sufixo_perfil
@@ -315,6 +315,49 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                     f"Não foi possível validar a licença na CSAPI ({erro}) e não há validação bem-sucedida hoje. "
                     "Tente de novo em instantes; se continuar, confira a conexão com a internet ou fale com a "
                     "CEOSoftware.", hoje, arquivo=lic.caminho.name)
+
+
+def caminho_registro_empresa(registro: Path, codempresa: str) -> Path:
+    """Registro da última validação de mais uma empresa da mesma configuração: 'licenca.empresa3.json'.
+    O ponto separa do nome do perfil (que não aceita ponto), e o desinstalar.ps1 remove 'licenca*.json'."""
+    return registro.with_name(f"{registro.stem}.empresa{codempresa}.json")
+
+
+def verificar_empresas(empresas: Sequence[Tuple[str, str]], usuario: str, *, hoje: Optional[date] = None,
+                       pasta: Optional[Path] = None, registro: Optional[Path] = None,
+                       consultar: Optional[Callable[[str, str, str], Tuple[str, Dict[str, Any]]]] = None
+                       ) -> Situacao:
+    """Licença de uma configuração com uma ou várias empresas: `empresas` = [(código, CNPJ), ...].
+
+    Com várias, a licença precisa valer para o CNPJ de cada uma: se uma falhar, tudo é recusado (a regra
+    escolhida pela CEOSoftware), com a empresa citada na mensagem. Cada CNPJ tem o seu registro da última
+    validação, para a tolerância sem internet valer para todos no mesmo dia.
+    """
+    registro = registro or caminho_registro()
+    if not empresas:
+        return Situacao(False, "erro", "Nenhuma empresa configurada.", hoje or date.today())
+    if len(empresas) == 1:
+        return verificar(empresas[0][1], usuario, hoje=hoje, pasta=pasta, registro=registro, consultar=consultar)
+    vistas: Dict[str, Situacao] = {}
+    liberadas: List[Situacao] = []
+    for i, (cod, cnpj) in enumerate(empresas):
+        s = vistas.get(cnpj)  # duas empresas com o mesmo CNPJ: uma consulta só
+        if s is None:
+            reg = registro if i == 0 else caminho_registro_empresa(registro, cod)
+            s = vistas[cnpj] = verificar(cnpj, usuario, hoje=hoje, pasta=pasta, registro=reg,
+                                         consultar=consultar)
+        if not s.liberada:
+            return replace(s, mensagem=f"Empresa {cod}: {s.mensagem} Com várias empresas configuradas, o MCP só "
+                                       "fica disponível quando a licença vale para todas (ou rode o "
+                                       "configurar.py e escolha só as empresas licenciadas).")
+        liberadas.append(s)
+    validades = sorted(s.validade for s in liberadas if s.validade)
+    tolerancia = next((s for s in liberadas if s.motivo != "ok"), None)
+    arquivos = ", ".join(dict.fromkeys(s.arquivo for s in liberadas if s.arquivo))
+    return Situacao(True, tolerancia.motivo if tolerancia else "ok",
+                    (tolerancia.mensagem if tolerancia else "Licença válida")
+                    + ("" if tolerancia else f" para as {len(empresas)} empresas."),
+                    liberadas[0].dia, validades[0] if validades else None, arquivos, liberadas[0].nome_cliente)
 
 
 class ControleLicenca:

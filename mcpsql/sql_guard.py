@@ -60,8 +60,8 @@ class ConsultaRecusada(Exception):
 
 @dataclass(frozen=True)
 class RegrasConsulta:
-    """Regras aplicadas a uma consulta: empresa da sessão, tabelas com coluna de empresa, bloqueadas, modo
-    estrito, tabelas globais e colunas sensíveis.
+    """Regras aplicadas a uma consulta: empresa(s) da sessão (um código ou vários separados por vírgula),
+    tabelas com coluna de empresa, bloqueadas, modo estrito, tabelas globais e colunas sensíveis.
     """
     codempresa: str
     mapa_empresa: MapaEmpresa = field(default_factory=dict)
@@ -131,6 +131,17 @@ def _literal_empresa(codempresa: str, numerica: bool) -> exp.Expression:
     return exp.Literal.string(codempresa)
 
 
+def _filtro_empresa(coluna: str, codempresa: str, numerica: bool) -> exp.Expression:
+    """coluna = código (uma empresa) ou coluna IN (códigos) (várias empresas na mesma configuração)."""
+    codigos = [c for c in (p.strip() for p in codempresa.split(",")) if c] if "," in codempresa else [codempresa]
+    if not codigos:
+        raise ConsultaRecusada("Nenhuma empresa configurada.")
+    literais = [_literal_empresa(c, numerica) for c in codigos]
+    if len(literais) == 1:
+        return exp.EQ(this=exp.column(coluna), expression=literais[0])
+    return exp.In(this=exp.column(coluna), expressions=literais)
+
+
 def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
     """
     Valida e reescreve a consulta aplicando todas as garantias.
@@ -189,7 +200,7 @@ def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
         filtrada = (
             exp.select("*")
             .from_(interna)
-            .where(exp.EQ(this=exp.column(coluna), expression=_literal_empresa(regras.codempresa, numerica)))
+            .where(_filtro_empresa(coluna, regras.codempresa, numerica))
         )
         alias = tabela.alias_or_name
         tabela.replace(exp.Subquery(this=filtrada, alias=exp.TableAlias(this=exp.to_identifier(alias))))

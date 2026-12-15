@@ -27,7 +27,7 @@ import json
 import sys
 from functools import partial
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import anyio
 from mcp.server.lowlevel.server import NotificationOptions
@@ -78,9 +78,10 @@ CONSULTA_LICENCA = ToolAnnotations(read_only_hint=True, destructive_hint=False, 
                                    open_world_hint=True)
 
 
-def _dados_licenca() -> Tuple[str, str]:
-    """CNPJ da empresa configurada (lido do ERP) e usuário do ERP que fez o login no configurar.py."""
-    return FERRAMENTAS.cnpj_empresa(), CFG.sessao.usuario_erp
+def _dados_licenca() -> Tuple[List[Tuple[str, str]], str]:
+    """(código, CNPJ) de cada empresa configurada (lidos do ERP) e usuário do ERP que fez o login no
+    configurar.py."""
+    return FERRAMENTAS.cnpjs_empresas(), CFG.sessao.usuario_erp
 
 
 def _registrar_licenca(s: licenca.Situacao) -> None:
@@ -93,7 +94,7 @@ def _registrar_licenca(s: licenca.Situacao) -> None:
 # Sem configuração não há CNPJ nem usuário: as ferramentas já respondem com o erro de configuração.
 CONTROLE: Optional[licenca.ControleLicenca] = (
     licenca.ControleLicenca(_dados_licenca, _registrar_licenca,
-                            verificar_fn=partial(licenca.verificar, registro=licenca.caminho_registro(PERFIL)))
+                            verificar_fn=partial(licenca.verificar_empresas, registro=licenca.caminho_registro(PERFIL)))
     if CFG is not None else None)
 # O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
 # aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.
@@ -173,7 +174,10 @@ class ServidorLicenciado(MCPServer):
                 notification_options=NotificationOptions(tools_changed=True)))
 
 
-mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION, instructions=instrucoes(CFG, ERRO_CONFIG))
+# Colunas das views principais, lidas do banco ao iniciar (evita o descrever_tabela delas em cada conversa).
+COLUNAS_INSTRUCOES = FERRAMENTAS.colunas_views_principais()
+mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION,
+                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
