@@ -27,6 +27,11 @@
     .\desinstalar.ps1 -RemoverPasta            # apaga tambem a pasta de instalacao
     .\desinstalar.ps1 -TodosUsuarios -Forcar   # como administrador: apaga a configuracao de todos os usuarios
     .\desinstalar.ps1 -NaoFecharClaude         # nao encerra o Claude Desktop no final
+    .\desinstalar.ps1 -Perfil perfil2          # remove so o perfil perfil2 (o programa e os outros perfis ficam)
+
+  Perfis: sem -Perfil, remove todos os perfis do usuario (config.json e config_<perfil>.json, e os registros
+  "mcp-sql-ceosoftware" e "mcp-sql-ceosoftware-<perfil>" nos aplicativos). Com -Perfil, so aquele perfil:
+  o .venv, a pasta do programa e os logs ficam (os outros perfis continuam usando).
 #>
 param(
     [switch]$RemoverLogs,
@@ -35,10 +40,24 @@ param(
     [switch]$TodosUsuarios,
     [switch]$Forcar,
     [switch]$NaoFecharClaude,
+    [string]$Perfil = "",
     [string]$NomeServidorMcp = "mcp-sql-ceosoftware"
 )
 
 $ErrorActionPreference = "Stop"
+# Perfil: mesma regra de mcpsql/configuracao.py (PERFIL_VALIDO)
+$regexPerfil = '^[a-z0-9][a-z0-9_-]{0,23}$'
+$Perfil = "$Perfil".Trim().ToLowerInvariant()
+if ($Perfil -and $Perfil -cnotmatch $regexPerfil) {
+    Write-Host "ERRO: -Perfil invalido (ex.: perfil2)." -ForegroundColor Red
+    exit 1
+}
+if ($Perfil -and ($RemoverPasta -or $RemoverLogs -or $TodosUsuarios)) {
+    Write-Host "ERRO: -Perfil remove so um perfil; nao combina com -RemoverPasta, -RemoverLogs nem -TodosUsuarios." -ForegroundColor Red
+    exit 1
+}
+$nomeBase = $NomeServidorMcp
+if ($Perfil -and -not $PSBoundParameters.ContainsKey("NomeServidorMcp")) { $NomeServidorMcp = "$nomeBase-$Perfil" }
 $pastaInstalacao = $PSScriptRoot
 $venv = Join-Path $pastaInstalacao ".venv"
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
@@ -50,8 +69,19 @@ $arquivoHistorico = Join-Path $pastaLogs "instalacoes.log"
 if ($ManterLogs) { $RemoverLogs = $false }
 
 # Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
-$nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp })
+$nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp -and -not $Perfil })
 $nomesRemover = @($NomeServidorMcp) + $nomesAntigos
+# Sem -Perfil: tambem os perfis extras deste usuario (config_<perfil>.json na pasta da configuracao)
+$perfisExtras = @()
+if (-not $Perfil) {
+    $perfisExtras = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA "CEOSoftware\mcp-sql") -Filter "config_*.json" -File -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.BaseName.Substring(7) } | Where-Object { $_ -cmatch $regexPerfil })
+    $nomesRemover += @($perfisExtras | ForEach-Object { "$nomeBase-$_" })
+}
+# Arquivos da configuracao a remover: os do perfil, ou todos (config*.json, licenca*.json e os .tmp)
+$sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
+$filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp") }
+                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp") })
 
 function Test-Administrador {
     <#
@@ -188,7 +218,8 @@ if (Test-Path -LiteralPath $arquivoVersao) {
 Write-Host "=== Desinstalacao do MCP SQL Server - versao $versao ===" -ForegroundColor Cyan
 Write-Host "Usuario:            $usuarioWindows"
 Write-Host "Pasta de instalacao: $pastaInstalacao"
-Write-Host "Servidor MCP:       $NomeServidorMcp"
+Write-Host "Perfil:             $(if ($Perfil) { "$Perfil (so este perfil; o programa e os outros perfis ficam)" } else { 'todos' })"
+Write-Host "Servidor(es) MCP:   $($nomesRemover -join ', ')"
 Write-Host "Configuracoes:      $(if ($pastasConfig) { $pastasConfig -join ', ' } else { '(nenhuma encontrada)' })"
 Write-Host "Logs de acesso:     $(if ($RemoverLogs) { 'removidos' } else { 'mantidos (use -RemoverLogs para apagar)' }) ($pastaLogs e pasta da configuracao)"
 Write-Host "Pasta inteira:      $(if ($RemoverPasta) { 'removida' } else { 'mantida (so o .venv sera removido)' })"
@@ -206,7 +237,9 @@ $processos = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Nam
     Where-Object {
         ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$venv\", [StringComparison]::OrdinalIgnoreCase)) -or
         ($_.CommandLine -and $_.CommandLine.IndexOf($scriptServidor, [StringComparison]::OrdinalIgnoreCase) -ge 0)
-    })
+    } |
+    # Com -Perfil: so o servidor daquele perfil (o .venv continua em uso pelos outros)
+    Where-Object { -not $Perfil -or ($_.CommandLine -and $_.CommandLine -match "--perfil\s+`"?$([regex]::Escape($Perfil))`"?(\s|$)") })
 foreach ($p in $processos) {
     try {
         Stop-Process -Id $p.ProcessId -Force -Confirm:$false
@@ -312,11 +345,10 @@ Write-Host "5. Removendo configuracao..." -ForegroundColor Cyan
 foreach ($pasta in $pastasConfig) {
     if (-not $RemoverLogs) {
         # licenca.json/.tmp: registro da ultima validacao da licenca (mcpsql\licenca.py)
-        foreach ($arquivo in @("config.json", "config.tmp", "licenca.json", "licenca.tmp")) {
-            $alvo = Join-Path $pasta $arquivo
-            if (Test-Path -LiteralPath $alvo) {
-                Remove-Item -LiteralPath $alvo -Force -Confirm:$false
-                Write-Host "Removido: $alvo" -ForegroundColor Green
+        foreach ($filtro in $filtrosConfig) {
+            foreach ($arquivo in @(Get-ChildItem -LiteralPath $pasta -Filter $filtro -File -ErrorAction SilentlyContinue)) {
+                Remove-Item -LiteralPath $arquivo.FullName -Force -Confirm:$false
+                Write-Host "Removido: $($arquivo.FullName)" -ForegroundColor Green
             }
         }
         if (Test-Path -LiteralPath (Join-Path $pasta 'logs')) { Write-Host "Logs mantidos em: $(Join-Path $pasta 'logs')" }
@@ -355,20 +387,31 @@ if ($RemoverLogs -and (Test-Path -LiteralPath $pastaLogs)) {
     Write-Host "Logs de acesso mantidos em: $pastaLogs"
 }
 
-# instalacao.json comum: usado pelos outros usuarios do TS, so sai com -TodosUsuarios (administrador)
-if ($TodosUsuarios -and (Test-Path -LiteralPath $arquivoInstalacaoComum)) {
-    try {
-        Remove-Item -LiteralPath $arquivoInstalacaoComum -Force -Confirm:$false
-        Write-Host "Removido: servidor e banco comuns ($arquivoInstalacaoComum)" -ForegroundColor Green
-    } catch {
-        Write-Host "AVISO: nao foi possivel remover $arquivoInstalacaoComum : $($_.Exception.Message)" -ForegroundColor Yellow
-        $problemas++
+# instalacao.json comum (e os instalacao_<perfil>.json): usados pelos outros usuarios do TS, so saem com
+# -TodosUsuarios (administrador)
+if ($TodosUsuarios) {
+    foreach ($arquivo in @(Get-ChildItem -LiteralPath $pastaMcp -Filter "instalacao*.json" -File -ErrorAction SilentlyContinue)) {
+        try {
+            Remove-Item -LiteralPath $arquivo.FullName -Force -Confirm:$false
+            Write-Host "Removido: servidor e banco comuns ($($arquivo.FullName))" -ForegroundColor Green
+        } catch {
+            Write-Host "AVISO: nao foi possivel remover $($arquivo.FullName) : $($_.Exception.Message)" -ForegroundColor Yellow
+            $problemas++
+        }
     }
 }
 
 # 6. Ambiente .venv / pasta de instalacao
 Write-Host "6. Removendo arquivos do programa..." -ForegroundColor Cyan
-if ($RemoverPasta) {
+if ($Perfil) {
+    # So o perfil: o .venv e a pasta continuam (os outros perfis usam)
+    $instalacaoJson = Join-Path $pastaInstalacao "instalacao$sufixoPerfil.json"
+    if (Test-Path -LiteralPath $instalacaoJson) {
+        Remove-Item -LiteralPath $instalacaoJson -Force -Confirm:$false
+        Write-Host "Removido: $instalacaoJson" -ForegroundColor Green
+    }
+    Write-Host "Programa e .venv mantidos (perfil removido: $Perfil)." -ForegroundColor DarkGray
+} elseif ($RemoverPasta) {
     # So apaga se for mesmo a pasta do mcp-sql
     $ehInstalacao = (Test-Path -LiteralPath (Join-Path $pastaInstalacao "servidor_sql.py")) -and
                     (Test-Path -LiteralPath (Join-Path $pastaInstalacao "mcpsql\sql_guard.py"))
@@ -381,10 +424,9 @@ if ($RemoverPasta) {
     }
 } else {
     Remove-Pasta $venv "ambiente .venv"
-    $instalacaoJson = Join-Path $pastaInstalacao "instalacao.json"
-    if (Test-Path -LiteralPath $instalacaoJson) {
-        Remove-Item -LiteralPath $instalacaoJson -Force -Confirm:$false
-        Write-Host "Removido: servidor e banco gravados na pasta do programa ($instalacaoJson)" -ForegroundColor Green
+    foreach ($arquivo in @(Get-ChildItem -LiteralPath $pastaInstalacao -Filter "instalacao*.json" -File -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $arquivo.FullName -Force -Confirm:$false
+        Write-Host "Removido: servidor e banco gravados na pasta do programa ($($arquivo.FullName))" -ForegroundColor Green
     }
     Write-Host "A pasta $pastaInstalacao foi mantida; pode ser apagada manualmente (ou use -RemoverPasta)."
 }
@@ -401,6 +443,7 @@ if (-not $NaoFecharClaude) {
 }
 
 $opcoes = @()
+if ($Perfil) { $opcoes += "-Perfil $Perfil" }
 if ($RemoverLogs) { $opcoes += "-RemoverLogs" }
 if ($RemoverPasta) { $opcoes += "-RemoverPasta" }
 if ($TodosUsuarios) { $opcoes += "-TodosUsuarios" }

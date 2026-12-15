@@ -16,6 +16,10 @@ Passos:
      se a conta puder gravar ou ler a tabela Usuarios, a configuração é recusada.
   5. Grava %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\config.json com a senha cifrada e o selo.
 
+Perfis (vários servidores/bancos para o mesmo usuário): --perfil <nome> grava config_<perfil>.json e
+usa instalacao_<perfil>.json e licenca_<perfil>.json; sem --perfil, os arquivos de sempre (perfil padrão).
+Os outros usos também aceitam --perfil.
+
 Outros usos:
   python configurar.py --mostrar   mostra a configuração atual (sem senha) e se o selo confere
   python configurar.py --testar    conecta com a configuração atual, confere a conta de leitura e valida a
@@ -93,6 +97,8 @@ def _lista_arg(valor: Optional[str]) -> Optional[List[str]]:
 def _argumentos() -> argparse.Namespace:
     """Argumentos de linha de comando."""
     p = argparse.ArgumentParser(description="Configura o mcp-sql nesta máquina (login do ERP).")
+    p.add_argument("--perfil", default="",
+                   help="outra base para o mesmo usuário (ex.: perfil2): grava config_<perfil>.json")
     p.add_argument("--config", type=Path, default=None, help="arquivo de configuração (padrão: %%LOCALAPPDATA%%)")
     p.add_argument("--mostrar", action="store_true", help="mostra a configuração atual e sai")
     p.add_argument("--testar", action="store_true", help="testa a configuração atual e sai")
@@ -143,10 +149,18 @@ def _regras(a: argparse.Namespace) -> Regras:
     )
 
 
-def _base_da_instalacao() -> Optional[Tuple[str, str]]:
+def _arquivos_instalacao(perfil: str = "") -> List[Path]:
+    """ARQUIVOS_INSTALACAO do perfil: instalacao.json (padrão) ou instalacao_<perfil>.json, nas mesmas pastas."""
+    sufixo = configuracao.sufixo_perfil(perfil)
+    if not sufixo:
+        return list(ARQUIVOS_INSTALACAO)
+    return [a.with_name(f"instalacao{sufixo}.json") for a in ARQUIVOS_INSTALACAO]
+
+
+def _base_da_instalacao(perfil: str = "") -> Optional[Tuple[str, str]]:
     """Servidor e banco informados pelo analista no formulário do instalar.ps1: o primeiro
-    instalacao.json de ARQUIVOS_INSTALACAO que existir e tiver valores válidos."""
-    for arquivo in ARQUIVOS_INSTALACAO:
+    instalacao.json (do perfil) de ARQUIVOS_INSTALACAO que existir e tiver valores válidos."""
+    for arquivo in _arquivos_instalacao(perfil):
         try:
             dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
             servidor, banco = str(dados.get("servidor", "")).strip(), str(dados.get("banco", "")).strip()
@@ -161,12 +175,13 @@ def _escolher_base(a: argparse.Namespace) -> Tuple[str, str]:
     """Servidor e banco: argumentos, CSLogin.xml ou digitados."""
     if a.servidor and a.banco:
         return a.servidor.strip(), a.banco.strip()
-    salva = _base_da_instalacao()
+    perfil = getattr(a, "perfil", "")
+    salva = _base_da_instalacao(perfil)
     if salva:
-        print(f"Base definida na instalação (instalacao.json): {salva[0]} — {salva[1]}")
+        print(f"Base definida na instalação ({_arquivos_instalacao(perfil)[0].name}): {salva[0]} — {salva[1]}")
         return salva
     bases = ler_cslogin(a.cslogin)
-    if len(bases) == 1:
+    if len(bases) == 1 and not perfil:  # num perfil extra, a única base do CSLogin.xml pode ser a do padrão
         print(f"Base do CSLogin.xml: {bases[0][0]} — {bases[0][1]}")
         return bases[0]
     while len(bases) > MAX_OPCOES_BASE:
@@ -190,7 +205,18 @@ def _escolher_base(a: argparse.Namespace) -> Tuple[str, str]:
     return _perguntar("Servidor SQL (ex.: SERVIDOR\\INSTANCIA)"), _perguntar("Nome da base")
 
 
-def _mostrar(caminho: Path) -> None:
+def _outros_perfis(perfil: str) -> List[str]:
+    """Perfis configurados para este usuário do Windows, menos o atual ('padrão' = config.json)."""
+    pasta = configuracao.pasta_padrao()
+    nomes = ["padrão"] if (pasta / "config.json").exists() else []
+    for arquivo in sorted(pasta.glob("config_*.json")):
+        nome = arquivo.stem[len("config_"):]
+        if configuracao.PERFIL_VALIDO.match(nome):
+            nomes.append(nome)
+    return [n for n in nomes if n != (perfil or "padrão")]
+
+
+def _mostrar(caminho: Path, perfil: str) -> None:
     """Resumo da configuração atual, sem a senha."""
     try:
         cfg = configuracao.carregar(caminho)
@@ -198,6 +224,9 @@ def _mostrar(caminho: Path) -> None:
         _sair(str(e))
     c, s, r = cfg.conexao, cfg.sessao, cfg.regras
     print(f"Versão do mcp-sql: {VERSION}")
+    outros = _outros_perfis(perfil)
+    print(f"Perfil:           {perfil or 'padrão'}"
+          + (f" (outros: {', '.join(outros)}; veja com --perfil <nome>)" if outros else ""))
     print(f"Arquivo:          {caminho}")
     principal, alternativo = destinos_log_padrao()
     print(f"Log de acesso:    {principal} (se a pasta não puder ser usada: {alternativo})")
@@ -216,7 +245,7 @@ def _mostrar(caminho: Path) -> None:
     print(f"Licença:          {nomes} (em {licenca.PASTA_LICENCA}; tipo {licenca.TIPO_LICENCA})")
     for problema in problemas:
         print(f"                  AVISO: {problema}")
-    reg = licenca.ler_registro(licenca.caminho_registro())
+    reg = licenca.ler_registro(licenca.caminho_registro(perfil))
     if reg:
         print(f"Última validação: {reg['dia']} (validade {reg.get('validade') or 'sem validade'}); "
               "para validar agora: configurar.py --testar")
@@ -224,7 +253,7 @@ def _mostrar(caminho: Path) -> None:
         print("Última validação: nenhuma (para validar agora: configurar.py --testar)")
 
 
-def _verificar_licenca(cfg: Configuracao) -> bool:
+def _verificar_licenca(cfg: Configuracao, perfil: str) -> bool:
     """Valida a licença na CSAPI e mostra o resultado. Não impede a configuração: sem licença, o MCP só fica
     indisponível nos aplicativos de IA até ela ser resolvida."""
     print("\nVerificando a licença na CSAPI (pode levar até 1 minuto)...")
@@ -233,7 +262,7 @@ def _verificar_licenca(cfg: Configuracao) -> bool:
     except RuntimeError as e:
         print(f"AVISO: licença não verificada: {e}.")
         return False
-    s = licenca.verificar(cnpj, cfg.sessao.usuario_erp)
+    s = licenca.verificar(cnpj, cfg.sessao.usuario_erp, registro=licenca.caminho_registro(perfil))
     if s.liberada:
         print(f"Licença liberada: validade {s.validade or 'sem validade'} (arquivo {s.arquivo}).")
         return True
@@ -257,7 +286,7 @@ def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List
               + "\nRode o script criar_logins_csagente.sql (como sysadmin) e use a conta csagente_leitura.")
 
 
-def _testar(caminho: Path) -> None:
+def _testar(caminho: Path, perfil: str) -> None:
     """Carrega a configuração, conecta e confere a conta."""
     try:
         cfg = configuracao.carregar(caminho)
@@ -267,7 +296,7 @@ def _testar(caminho: Path) -> None:
     _conferir_conta(cfg.conexao, cfg.conexao.usuario, senha, cfg.regras.tabelas_bloqueadas,
                     cfg.regras.timeout_segundos)
     print("OK: conexão feita e conta de leitura conferida (somente leitura, sem acesso às tabelas bloqueadas).")
-    if not _verificar_licenca(cfg):
+    if not _verificar_licenca(cfg, perfil):
         sys.exit(2)
 
 
@@ -276,13 +305,19 @@ def main() -> None:
     if sys.platform != "win32":
         _sair("O mcp-sql só roda em Windows (a senha é protegida com DPAPI).")
     a = _argumentos()
-    caminho = a.config or configuracao.caminho_padrao()
+    try:
+        a.perfil = configuracao.normalizar_perfil(a.perfil)
+    except ValueError as e:
+        _sair(str(e))
+    caminho = a.config or configuracao.caminho_padrao(a.perfil)
     if a.mostrar:
-        return _mostrar(caminho)
+        return _mostrar(caminho, a.perfil)
     if a.testar:
-        return _testar(caminho)
+        return _testar(caminho, a.perfil)
 
     print(f"=== Configuração do MCP SQL Server (somente leitura) - versão {VERSION} ===")
+    if a.perfil:
+        print(f"Perfil: {a.perfil} (uma base a mais para este usuário: {caminho.name})")
     print(f"Usuário do Windows: {os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}")
     print("A configuração vale só para este usuário do Windows nesta máquina.\n")
 
@@ -365,7 +400,7 @@ def main() -> None:
         _sair(f"Não foi possível gravar a configuração: {e}")
     print(f"\nConfiguração gravada em {destino}")
     print(f"Empresa {codempresa} - {nome_empresa} | usuário do ERP {usuario.nome}")
-    _verificar_licenca(cfg)
+    _verificar_licenca(cfg, a.perfil)
 
 
 if __name__ == "__main__":

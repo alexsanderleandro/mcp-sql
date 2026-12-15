@@ -6,7 +6,10 @@ Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity (o protocolo MCP
 Banco, empresa, conta de leitura e regras vêm da configuração selada gravada pelo
 configurar.py (login do ERP); nada disso é recebido da IA nem de variáveis de ambiente.
 
-    python servidor_sql.py [--config CAMINHO] [--logs ARQUIVO]
+    python servidor_sql.py [--perfil NOME] [--config CAMINHO] [--logs ARQUIVO]
+
+--perfil escolhe uma entre várias bases do mesmo usuário (config_<perfil>.json, gravada pelo
+configurar.py --perfil); cada perfil é registrado nos aplicativos com um nome próprio.
 
 Sem configuração válida o servidor sobe mesmo assim, e as ferramentas respondem com a
 orientação para rodar o configurar.py (assim o usuário vê o motivo dentro do aplicativo de IA).
@@ -22,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
@@ -43,24 +47,27 @@ FERRAMENTA_LICENCA = "situacao_licenca"
 
 
 def _argumentos() -> argparse.Namespace:
-    """--config e --logs (arquivo de log, usado em testes); argumentos desconhecidos são ignorados."""
+    """--perfil (uma base entre várias: config_<perfil>.json), --config e --logs (arquivo de log, usado em
+    testes); argumentos desconhecidos são ignorados."""
     p = argparse.ArgumentParser(add_help=False)
+    p.add_argument("--perfil", default="")
     p.add_argument("--config", type=Path, default=None)
     p.add_argument("--logs", type=Path, default=None)
     return p.parse_known_args()[0]
 
 
 ARGS = _argumentos()
-CAMINHO_CONFIG = ARGS.config or configuracao.caminho_padrao()
 LOG = criar_log_auditoria([ARGS.logs] if ARGS.logs else destinos_log_padrao())
 
 try:
+    PERFIL = configuracao.normalizar_perfil(ARGS.perfil)
+    CAMINHO_CONFIG = ARGS.config or configuracao.caminho_padrao(PERFIL)
     CFG = configuracao.carregar(CAMINHO_CONFIG)
     ERRO_CONFIG = None
-    LOG.info("inicio versao=%s banco=%s empresa=%s usuario_erp=%s", VERSION, CFG.conexao.banco,
-             CFG.sessao.empresa, CFG.sessao.usuario_erp)
-except configuracao.ConfiguracaoInvalida as e:
-    CFG, ERRO_CONFIG = None, str(e)
+    LOG.info("inicio versao=%s perfil=%s banco=%s empresa=%s usuario_erp=%s", VERSION, PERFIL or "padrao",
+             CFG.conexao.banco, CFG.sessao.empresa, CFG.sessao.usuario_erp)
+except (configuracao.ConfiguracaoInvalida, ValueError) as e:
+    PERFIL, CFG, ERRO_CONFIG = "", None, str(e)
     LOG.error("configuracao_invalida versao=%s %s", VERSION, ERRO_CONFIG)
     print(f"mcp-sql: {ERRO_CONFIG}", file=sys.stderr)
 
@@ -85,7 +92,9 @@ def _registrar_licenca(s: licenca.Situacao) -> None:
 
 # Sem configuração não há CNPJ nem usuário: as ferramentas já respondem com o erro de configuração.
 CONTROLE: Optional[licenca.ControleLicenca] = (
-    licenca.ControleLicenca(_dados_licenca, _registrar_licenca) if CFG is not None else None)
+    licenca.ControleLicenca(_dados_licenca, _registrar_licenca,
+                            verificar_fn=partial(licenca.verificar, registro=licenca.caminho_registro(PERFIL)))
+    if CFG is not None else None)
 # O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
 # aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.
 _LISTA_COMPLETA = True

@@ -19,7 +19,7 @@ arquivos: só o caminho do Python do .venv e do servidor_sql.py.
 Usa só a biblioteca padrão, para rodar com qualquer Python (inclusive na desinstalação, depois
 que o .venv já não existir) e sem depender do pacote mcpsql no sys.path:
 
-    python -I mcpsql\\clientes.py registrar --nome N --python P --script S [--antigos A,B] [--sem-codex] [--sem-antigravity]
+    python -I mcpsql\\clientes.py registrar --nome N --python P --script S [--perfil X] [--antigos A,B] [--sem-codex] [--sem-antigravity]
     python -I mcpsql\\clientes.py remover --nomes N,A [--sem-codex] [--sem-antigravity]
 
 Antes de alterar um arquivo existente grava uma cópia em <arquivo>.bak. Arquivo que não pode ser
@@ -35,7 +35,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 try:  # Python 3.11+: confere o TOML gravado
     import tomllib
@@ -48,6 +48,8 @@ CODEX_STARTUP_TIMEOUT = 30
 CODEX_TOOL_TIMEOUT = 120
 
 NOME_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# Mesma regra de mcpsql/configuracao.py (PERFIL_VALIDO); repetida aqui porque este script só usa a biblioteca padrão.
+PERFIL_VALIDO = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
 
 
 class ArquivoInvalido(Exception):
@@ -133,13 +135,13 @@ def remover_toml(texto: str, nome: str) -> Tuple[str, bool]:
     return novo, removeu
 
 
-def bloco_toml(nome: str, python: str, script: str, quebra: str = "\n") -> str:
+def bloco_toml(nome: str, python: str, script: str, quebra: str = "\n", extra: Sequence[str] = ()) -> str:
     """Tabela [mcp_servers.<nome>] do servidor para o config.toml do Codex."""
     linhas = [
         "# mcp-sql (CEOSoftware): consulta somente leitura ao banco do ERP. Gerado pelo instalar.ps1.",
         f"[mcp_servers.{nome}]",
         f"command = {_toml_str(python)}",
-        f"args = [{_toml_str(script)}]",
+        f"args = [{', '.join(_toml_str(a) for a in [script, *extra])}]",
         f"startup_timeout_sec = {CODEX_STARTUP_TIMEOUT}",
         f"tool_timeout_sec = {CODEX_TOOL_TIMEOUT}",
     ]
@@ -162,7 +164,8 @@ def _sem_comentario_orfao(texto: str) -> str:
     return "".join(saida)
 
 
-def _conferir_toml(texto: str, nome: Optional[str], python: str = "", script: str = "") -> None:
+def _conferir_toml(texto: str, nome: Optional[str], python: str = "", script: str = "",
+                   extra: Sequence[str] = ()) -> None:
     """Confere que o TOML continua válido e, se `nome`, que o servidor ficou como gravado."""
     if tomllib is None:
         return
@@ -172,11 +175,12 @@ def _conferir_toml(texto: str, nome: Optional[str], python: str = "", script: st
         raise ArquivoInvalido(f"TOML inválido: {e}") from e
     if nome is not None:
         s = dados.get("mcp_servers", {}).get(nome, {})
-        if s.get("command") != python or s.get("args") != [script]:
+        if s.get("command") != python or s.get("args") != [script, *extra]:
             raise ArquivoInvalido(f"o servidor '{nome}' não ficou registrado como esperado")
 
 
-def registrar_codex(caminho: Path, nome: str, python: str, script: str, antigos: Iterable[str] = ()) -> List[str]:
+def registrar_codex(caminho: Path, nome: str, python: str, script: str, antigos: Iterable[str] = (),
+                    extra: Sequence[str] = ()) -> List[str]:
     """Registra o servidor no config.toml do Codex (substitui o registro anterior). Devolve os antigos removidos."""
     original = _ler_texto(caminho)
     if original.strip():
@@ -190,8 +194,8 @@ def registrar_codex(caminho: Path, nome: str, python: str, script: str, antigos:
     q = _quebra(original)
     if texto.strip():
         texto = texto.rstrip() + q + q
-    texto += bloco_toml(nome, python, script, q)
-    _conferir_toml(texto, nome, python, script)
+    texto += bloco_toml(nome, python, script, q, extra)
+    _conferir_toml(texto, nome, python, script, extra)
     _gravar_texto(caminho, texto)
     return removidos
 
@@ -233,12 +237,13 @@ def _gravar_json(caminho: Path, dados: Dict) -> None:
     _gravar_texto(caminho, json.dumps(dados, ensure_ascii=False, indent=2) + "\n")
 
 
-def registrar_antigravity(caminho: Path, nome: str, python: str, script: str, antigos: Iterable[str] = ()) -> List[str]:
+def registrar_antigravity(caminho: Path, nome: str, python: str, script: str, antigos: Iterable[str] = (),
+                          extra: Sequence[str] = ()) -> List[str]:
     """Registra o servidor no mcp_config.json do Antigravity. Devolve os antigos removidos."""
     dados = _ler_json(caminho)
     servidores = dados.setdefault("mcpServers", {})
     removidos = [n for n in antigos if n != nome and servidores.pop(n, None) is not None]
-    servidores[nome] = {"command": python, "args": [script]}
+    servidores[nome] = {"command": python, "args": [script, *extra]}
     _gravar_json(caminho, dados)
     return removidos
 
@@ -294,6 +299,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--python", required=True)
     r.add_argument("--script", required=True)
     r.add_argument("--antigos", default="")
+    r.add_argument("--perfil", default="", help="perfil passado ao servidor_sql.py (--perfil <nome>)")
     d = sub.add_parser("remover")
     d.add_argument("--nomes", required=True)
     for s in (r, d):
@@ -313,9 +319,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             raise SystemExit("Informe um único nome em --nome.")
         nome, antigos = nomes[0], _lista(a.antigos)
         python, script = str(Path(a.python).resolve()), str(Path(a.script).resolve())
+        perfil = a.perfil.strip().lower()
+        if perfil and not PERFIL_VALIDO.match(perfil):
+            raise SystemExit(f"Perfil inválido: {a.perfil!r}.")
+        extra = ["--perfil", perfil] if perfil else []
         for rotulo, caminho, registrar, _ in destinos:
             ok &= _executar(rotulo, caminho, lambda c=caminho, f=registrar: _msg_registro(
-                nome, f(c, nome, python, script, antigos)))
+                nome, f(c, nome, python, script, antigos, extra)))
     else:
         nomes = _lista(a.nomes)
         for rotulo, caminho, _, remover in destinos:

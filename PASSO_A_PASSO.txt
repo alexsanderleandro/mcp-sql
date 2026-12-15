@@ -17,7 +17,9 @@ ANTES DE COMEÇAR (confira)
 [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário
     (Codex e Antigravity também funcionam; ficam registrados mesmo se ainda não estiverem instalados)
 [ ] Nome do servidor SQL e do banco do ERP
-[ ] As contas csagente_login e csagente_leitura existem no servidor SQL (PASSO 0)
+    (vários servidores/bancos para o mesmo usuário: um perfil para cada um, ver PASSO 5;
+     tenha o servidor, o banco e as senhas de cada um, e um nome curto para cada perfil a mais, ex.: perfil2)
+[ ] As contas csagente_login e csagente_leitura existem no servidor SQL (PASSO 0, em cada servidor)
 [ ] Senha do csagente_login
 [ ] Senha do csagente_leitura
 [ ] Usuário e senha do ERP (usuário ativo e gerente, incluído na licença)
@@ -192,14 +194,20 @@ Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o -Licenca:
 
 PASSO 5 - Responder o instalador
 --------------------------------
-1. Formulário: servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.
-2. No console:
+1. "Quantos perfis serão instalados? [1]": um perfil para cada servidor/banco que o usuário vai consultar.
+   Enter = 1 (o normal). Com mais de 1, informe o nome de cada perfil a partir do 2º (ex.: perfil2, perfil3).
+   O perfil 1 é o principal. Todos ficam nesta máquina.
+2. Formulário: servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.
+3. No console:
    - senha do csagente_login (não é gravada)
    - usuário e senha do ERP
    - empresa
    - senha do csagente_leitura
-3. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
-4. O Claude Desktop é fechado no final para carregar o servidor ao ser aberto de novo.
+4. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
+5. Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor e o banco dele.
+   Cada perfil aparece nos aplicativos como um servidor próprio: mcp-sql-ceosoftware (principal),
+   mcp-sql-ceosoftware-perfil2, mcp-sql-ceosoftware-perfil3...
+6. O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.
 
 
 PASSO 6 - Conferir
@@ -234,6 +242,18 @@ Copiar ou trocar a licença depois da instalação:
 Trocar empresa ou banco:
 
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar
+
+Acrescentar um perfil (outro servidor/banco) ou refazer um perfil:
+
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil perfil2
+
+Ver ou testar um perfil:
+
+    .\.venv\Scripts\python.exe configurar.py --testar --perfil perfil2
+
+Remover só um perfil:
+
+    powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil perfil2
 
 Ver a configuração e a última validação da licença:
 

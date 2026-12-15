@@ -11,7 +11,8 @@ Antigravity).
               atual, se está ativa, se está na validade e se o usuário do ERP está na lista.
   Quando      ao iniciar o servidor (cada vez que o aplicativo de IA abre) e de novo quando o dia vira.
   Sem conexão vale a última validação bem-sucedida, se foi NO MESMO DIA e a validade não venceu
-              (registro em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licenca.json, selado com DPAPI).
+              (registro em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licenca.json, ou licenca_<perfil>.json,
+              selado com DPAPI).
 
 Por que online: o token é assinado com HMAC e a MASTER_KEY do CSLicenca. Quem tem a chave para conferir a
 assinatura também consegue gerar licenças, então ela não pode ficar na máquina do cliente.
@@ -35,7 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from mcpsql import cofre
-from mcpsql.configuracao import pasta_padrao
+from mcpsql.configuracao import pasta_padrao, sufixo_perfil
 
 URL_API = "https://cscollectapi.onrender.com/csagente/validar-licenca"
 PASTA_LICENCA = Path(r"C:\CEOSoftware\mcp-ceosoftware")
@@ -194,9 +195,11 @@ def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_
 
 
 # ------------------------------------------------------------------ registro da última validação
-def caminho_registro() -> Path:
-    """Registro da última validação online bem-sucedida deste usuário do Windows."""
-    return pasta_padrao() / "licenca.json"
+def caminho_registro(perfil: Optional[str] = None) -> Path:
+    """Registro da última validação online bem-sucedida deste usuário do Windows: licenca.json (perfil
+    padrão) ou licenca_<perfil>.json. Um por perfil, para a tolerância sem conexão valer em todos ao mesmo
+    tempo (cada perfil tem a sua empresa e o seu CNPJ)."""
+    return pasta_padrao() / f"licenca{sufixo_perfil(perfil)}.json"
 
 
 def _hash_token(token: str) -> str:

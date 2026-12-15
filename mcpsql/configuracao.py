@@ -4,6 +4,7 @@ Configuração local do mcp-sql (uma por usuário do Windows)
 Gravada pelo `configurar.py` depois do login do ERP e lida pelo `servidor_sql.py`.
 
 Local padrão: %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\config.json
+Com perfis (vários servidores/bancos para o mesmo usuário): config_<perfil>.json na mesma pasta.
 
 O que fica no arquivo:
   conexao   servidor, banco e conta SQL de leitura (senha cifrada com DPAPI)
@@ -43,6 +44,8 @@ USUARIO_SQL_VALIDO = re.compile(r"^[\w.\-@$#\\]+$")
 NOME_OBJETO_VALIDO = re.compile(r"^[\w.$#@ ]+$")
 PADRAO_COLUNA_VALIDO = re.compile(r"^[\w*?\[\]]+$")
 SIM_NAO = {"yes", "no", "true", "false", "mandatory", "optional", "strict"}
+# Perfil (mesma regra do instalar.ps1/desinstalar.ps1): vira parte de nomes de arquivo e do registro nos aplicativos.
+PERFIL_VALIDO = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
 
 
 class ConfiguracaoInvalida(Exception):
@@ -55,9 +58,28 @@ def pasta_padrao() -> Path:
     return Path(base) / "CEOSoftware" / "mcp-sql"
 
 
-def caminho_padrao() -> Path:
-    """Arquivo de configuração padrão."""
-    return pasta_padrao() / "config.json"
+def normalizar_perfil(perfil: Optional[str]) -> str:
+    """Nome do perfil em minúsculas; "" é o perfil padrão. Levanta ValueError se o nome for inválido.
+
+    Perfil = uma base (servidor + banco) com configuração e registro próprios nos aplicativos de IA,
+    para o mesmo usuário consultar vários servidores/bancos (ex.: empresas em servidores distintos).
+    """
+    nome = (perfil or "").strip().lower()
+    if nome and not PERFIL_VALIDO.match(nome):
+        raise ValueError(f"Perfil inválido: {perfil!r}. Use até 24 letras minúsculas, números, '-' ou '_', "
+                         "começando com letra ou número (ex.: perfil2).")
+    return nome
+
+
+def sufixo_perfil(perfil: Optional[str]) -> str:
+    """'' para o perfil padrão; '_<perfil>' para os demais (usado nos nomes dos arquivos)."""
+    nome = normalizar_perfil(perfil)
+    return f"_{nome}" if nome else ""
+
+
+def caminho_padrao(perfil: Optional[str] = None) -> Path:
+    """Arquivo de configuração: config.json (perfil padrão) ou config_<perfil>.json."""
+    return pasta_padrao() / f"config{sufixo_perfil(perfil)}.json"
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.14 rev. 6
+> Versão: 26.12.15 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -98,7 +98,7 @@ O mesmo roteiro vai no `PASSO_A_PASSO.txt`, dentro do pacote (ver "Pacote de ent
 
 **Antes de começar, confira:**
 - [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário. O Codex e o Antigravity ficam registrados mesmo se ainda não estiverem instalados.
-- [ ] Nome do servidor SQL e do banco do ERP.
+- [ ] Nome do servidor SQL e do banco do ERP. Se o usuário vai consultar vários servidores ou bancos, ver "Vários servidores e bancos (perfis)".
 - [ ] O DBA já rodou o `criar_logins_csagente.sql` como sysadmin. É feito uma vez por servidor SQL, com o mesmo script do CSAgente, e as contas são as mesmas.
 - [ ] Senhas do `csagente_login` e do `csagente_leitura`.
 - [ ] Usuário e senha do ERP: o usuário precisa estar ativo, ser gerente e estar incluído na licença.
@@ -129,7 +129,7 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\instalar.ps1
    ```
-5. **Responder** o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Os detalhes estão em "O que o instalador faz".
+5. **Responder** quantos perfis serão instalados (Enter = 1; um por servidor/banco, ver "Vários servidores e bancos"), o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Com mais de um perfil, o formulário e as perguntas se repetem para cada um. Os detalhes estão em "O que o instalador faz".
 6. **Conferir** a conexão, as permissões e a licença:
 
    ```powershell
@@ -164,13 +164,15 @@ Outros comandos:
 | Para | Comando |
 |---|---|
 | Trocar empresa ou base | `.\instalar.ps1 -SomenteConfigurar` (abre o formulário de novo) |
+| Mais uma base (outro servidor/banco), depois da instalação | `.\instalar.ps1 -SomenteConfigurar -Perfil perfil2` (ver "Vários servidores e bancos") |
+| Trocar empresa ou base de um perfil | `.\instalar.ps1 -SomenteConfigurar -Perfil perfil2` |
 | Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
 | Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
-| Ver a configuração atual | `.\.venv\Scripts\python.exe configurar.py --mostrar` |
-| Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar` |
+| Ver a configuração atual | `.\.venv\Scripts\python.exe configurar.py --mostrar` (de um perfil: `--mostrar --perfil perfil2`) |
+| Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar` (de um perfil: `--testar --perfil perfil2`) |
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
@@ -178,6 +180,32 @@ Outros comandos:
 Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma do passo a passo, com os mesmos parâmetros: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar`.
 
 **Encerramento do Claude Desktop:** os dois scripts encerram só os processos do Claude Desktop (`...\WindowsApps\Claude_*\app\Claude.exe` ou `%LOCALAPPDATA%\AnthropicClaude\`), e só na sessão do Windows atual. Não usam `taskkill /IM claude.exe`, porque o Claude Code (CLI e extensão do VS Code) também se chama `claude.exe` e as sessões abertas seriam derrubadas. As sessões do Claude Code já abertas continuam rodando: o servidor aparece (ou some) nas próximas sessões.
+
+### Vários servidores e bancos (perfis)
+
+Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores na rede, cada um com o seu banco, cada base vira um **perfil**. Todos os perfis ficam na mesma máquina e usam a mesma pasta do programa e o mesmo `.venv`. Cada um tem a sua configuração e aparece como um servidor MCP próprio em cada aplicativo de IA.
+
+**Na instalação:** logo no início, o instalador pergunta quantos perfis serão instalados (Enter = 1).
+- **Com 1 perfil:** a instalação segue como sempre.
+- **Com mais de 1:** ele pede o nome de cada perfil a partir do segundo, com até 24 letras minúsculas, números, `-` ou `_` (ex.: `perfil2`).
+- **Ordem:** o perfil 1 é o principal e é configurado primeiro. No final, o instalador configura os outros, um de cada vez, com o mesmo formulário (servidor e banco), o login do ERP, a empresa e a senha da conta de leitura daquele servidor.
+
+**Depois da instalação:** para acrescentar ou refazer um perfil, rode `.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`.
+
+| | Perfil principal | Perfil `perfil2` |
+|---|---|---|
+| Nome nos aplicativos | `mcp-sql-ceosoftware` | `mcp-sql-ceosoftware-perfil2` |
+| Configuração | `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json` | `...\config_perfil2.json` |
+| Última validação da licença | `licenca.json` | `licenca_perfil2.json` |
+| Servidor e banco do formulário | `C:\CEOSoftware\mcp-ceosoftware\instalacao.json` | `...\instalacao_perfil2.json` |
+
+**Pontos a saber:**
+- **Licença:** o `.key` precisa incluir o CNPJ da empresa escolhida em cada perfil. Pode ser um arquivo com vários CNPJs ou vários arquivos na pasta. O usuário do ERP precisa estar na licença e existir no banco de cada perfil.
+- **Contas SQL:** o PASSO 0 (`criar_logins_csagente.sql`) precisa ter sido rodado em cada servidor SQL.
+- **Como a IA escolhe:** as instruções de cada servidor MCP citam o banco, o servidor e a empresa. Assim a IA sabe a qual perfil perguntar e pode consultar vários e juntar os resultados. Uma consulta SQL não cruza perfis.
+- **Tokens:** as instruções e as descrições das ferramentas entram uma vez por perfil em cada conversa.
+- **Auditoria:** o log de acesso é o mesmo arquivo do usuário. Cada linha traz o `banco`, e o `inicio` traz o `perfil`.
+- **Atualização:** o `instalar.ps1` sem `-Perfil` reconfigura só o perfil principal. Os outros mantêm a configuração e continuam funcionando, porque o programa é o mesmo. Para aplicar uma regra nova num deles (ex.: o limite de resposta), rode `-SomenteConfigurar -Perfil <nome>`.
 
 ### Servidor de terminais (TS) sem administrador
 
@@ -272,7 +300,12 @@ Rode na máquina, com o usuário que usava a IA:
 .\desinstalar.ps1                 # pede confirmação
 .\desinstalar.ps1 -RemoverLogs    # apaga também os logs de acesso do usuário
 .\desinstalar.ps1 -RemoverPasta   # apaga também a pasta de instalação
+.\desinstalar.ps1 -Perfil perfil2 # remove só o perfil perfil2 (o programa e os outros perfis ficam)
 ```
+
+Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json` e os registros `mcp-sql-ceosoftware` e `mcp-sql-ceosoftware-<perfil>` nos aplicativos.
+
+Com `-Perfil`, remove só aquele perfil: o registro nos aplicativos, o `config_<perfil>.json` e o `licenca_<perfil>.json`. O `.venv`, a pasta e os logs ficam, porque os outros perfis continuam usando. `-Perfil` não combina com `-RemoverPasta`, `-RemoverLogs` nem `-TodosUsuarios`.
 
 O script:
 1. encerra só os processos do servidor MCP desta instalação, que travam os arquivos do `.venv`;
