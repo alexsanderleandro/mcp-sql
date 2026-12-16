@@ -226,14 +226,14 @@ PASSO 5 - Responder o instalador
 2. Formulário: servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.
 3. No console:
    - senha do csagente_login (não é gravada)
-   - usuário e senha do ERP
+   - usuário e senha do ERP (do usuário daquele banco: pode ser outro em cada perfil)
    - empresa(s): o número de uma (ex.: 1), vários separados por vírgula (ex.: 1,3) ou T para todas.
      Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o
      EmpresasAutorizado dele é só uma vírgula). Com várias, a licença precisa
      incluir o CNPJ de cada uma; se faltar uma, o MCP fica indisponível para todas.
    - senha do csagente_leitura
 4. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
-5. Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor e o banco dele.
+5. Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor, o banco e o usuário do ERP dele.
    Cada perfil aparece nos aplicativos como um servidor próprio: mcp-sql-ceosoftware-<nome>
    (ex.: mcp-sql-ceosoftware-matriz).
 6. O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.

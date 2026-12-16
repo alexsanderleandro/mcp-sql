@@ -369,7 +369,10 @@ def main() -> None:
         _sair(f"Não foi possível conectar para validar o login: {e}")
 
     with closing(conn_login):
-        usuario_erp = _perguntar("\nUsuário do ERP")
+        perfil_txt = f"perfil {a.perfil}, " if a.perfil else ""
+        print(f"\nLogin do ERP ({perfil_txt}banco {base.banco} em {base.servidor}): "
+              "o usuário pode ser diferente em cada perfil.")
+        usuario_erp = _perguntar("Usuário do ERP")
         usuario = None
         for tentativa in range(1, TENTATIVAS_SENHA + 1):
             senha_erp = getpass.getpass("Senha do ERP: ")
