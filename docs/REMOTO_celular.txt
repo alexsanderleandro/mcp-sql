@@ -1,0 +1,50 @@
+ACESSO REMOTO AO MCP SQL - PARTE 2: CELULAR
+===========================================
+
+Antes: o computador do escritório precisa estar com a sessão no ar (REMOTO_desktop.txt, passo 5, ou
+clique duplo no ligar_acesso_remoto.cmd): janela aberta, mostrando "Connected", sem "Administrador"
+no título, e o computador sem entrar em suspensão.
+
+
+PASSO 1 - Instalar e entrar (uma vez)
+-------------------------------------
+Instale o app Claude (Play Store ou App Store) e entre com a MESMA conta do Claude Code do computador
+(e a mesma organização, se a conta tiver mais de uma).
+
+
+PASSO 2 - Abrir a sessão
+------------------------
+No app, toque em Code no menu e escolha "ERP escritorio" (ícone de computador com ponto verde).
+Se ela não aparecer: tecle espaço na janela do computador e leia o QR code com a câmera do celular.
+
+
+PASSO 3 - Consultar
+-------------------
+Pergunte citando o perfil do MCP, por exemplo:
+
+    Usando o MCP do perfil ceosoft-008, qual o total de vendas deste mês?
+
+O Claude pede permissão para usar as ferramentas do MCP (listar_tabelas, consultar_sql...):
+aprove no celular. O pedido fica esperando até você responder.
+
+
+SE ALGO DER ERRADO
+------------------
+A sessão não aparece no app       confira se a conta é a mesma do computador e se a janela do
+                                  computador continua mostrando "Connected"
+Sessão sumiu ou parou de responder
+                                  a internet do escritório caiu por mais de ~10 minutos, o computador
+                                  suspendeu ou a janela foi fechada: ligue de novo no computador
+O Claude diz que não tem as ferramentas do MCP
+                                  feche a sessão no app e abra uma nova; se continuar, rode
+                                  "claude mcp list" no computador
+"MCP indisponível" por licença    peça "mostre a situação da licença" (ferramenta situacao_licenca)
+                                  e veja o motivo
+
+
+BOM SABER
+---------
+- As consultas rodam no computador do escritório: a licença, as senhas e o acesso ao banco não saem dele.
+- Enquanto a sessão está conectada, a conversa (com os resultados das consultas) fica nos servidores
+  da Anthropic, como no Claude Desktop.
+- Comandos que só funcionam no terminal do computador (como /plugin e /resume) não funcionam pelo celular.
