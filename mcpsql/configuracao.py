@@ -91,7 +91,7 @@ class Conexao:
     usuario: str = "csagente_leitura"
     senha_cifrada: str = ""
     driver: str = "ODBC Driver 17 for SQL Server"
-    encrypt: str = "no"
+    encrypt: str = "yes"  # TLS com o certificado do servidor: ninguém escutando a rede lê os dados
     trust_server_certificate: str = "yes"
     timeout_conexao: int = 10
 
@@ -193,7 +193,7 @@ def _lista(valor: Any, nome: str, regex: re.Pattern) -> List[str]:
 
 def validar_conexao(d: Dict[str, Any]) -> Conexao:
     """Valida os campos de conexão (impede injeção de atributos na connection string)."""
-    encrypt = _texto(d.get("encrypt", "no"), "encrypt").lower()
+    encrypt = _texto(d.get("encrypt", "yes"), "encrypt").lower()
     trust = _texto(d.get("trust_server_certificate", "yes"), "trust_server_certificate").lower()
     if encrypt not in SIM_NAO or trust not in SIM_NAO:
         raise ConfiguracaoInvalida("encrypt/trust_server_certificate inválidos (use yes ou no).")

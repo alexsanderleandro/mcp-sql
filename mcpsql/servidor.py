@@ -40,7 +40,7 @@ from mcpsql.conexao import conectar, problemas_conta_leitura
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
 from mcpsql.sql_guard import (
-    ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, parse_lista, preparar_consulta,
+    ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, normalizar_nome, parse_lista, preparar_consulta,
     validar_somente_leitura,
 )
 
@@ -203,8 +203,8 @@ class Ferramentas:
         self.cliente = ""  # aplicativo de IA que chamou (ex.: "codex-mcp-client 0.50"), só para a auditoria
         if cfg is not None:
             r = cfg.regras
-            self.tabelas_bloqueadas = parse_lista(",".join(r.tabelas_bloqueadas))
-            self.tabelas_globais = parse_lista(",".join(r.tabelas_globais))
+            self.tabelas_bloqueadas = frozenset(normalizar_nome(x) for x in parse_lista(",".join(r.tabelas_bloqueadas)))
+            self.tabelas_globais = frozenset(normalizar_nome(x) for x in parse_lista(",".join(r.tabelas_globais)))
             self.colunas_sensiveis = frozenset(p.lower() for p in r.colunas_sensiveis)
             self.modo_estrito = r.modo_empresa == "estrito"
 
@@ -268,7 +268,8 @@ class Ferramentas:
             return None
         try:
             with closing(self._conectar()) as conn:
-                diag = problemas_conta_leitura(conn, self.cfg.regras.tabelas_bloqueadas)
+                diag = problemas_conta_leitura(conn, self.cfg.regras.tabelas_bloqueadas,
+                                               self.colunas_sensiveis)
             if not diag.graves:
                 self.mapa_empresa()  # carrega já aqui, para as ferramentas não falharem no meio
         except ConfiguracaoInvalida as e:
@@ -298,7 +299,7 @@ class Ferramentas:
         mapa: dict = {}
         with closing(self._conectar()) as conn:
             for schema, tabela, coluna, tipo in conn.cursor().execute(sql, list(colunas)).fetchall():
-                chave = (str(schema).lower(), str(tabela).lower())
+                chave = (normalizar_nome(str(schema)), normalizar_nome(str(tabela)))
                 prio = prioridade.get(str(coluna).lower(), 99)
                 if chave not in mapa or prio < mapa[chave][2]:
                     mapa[chave] = (str(coluna), str(tipo).lower() in TIPOS_NUMERICOS, prio)
@@ -316,8 +317,9 @@ class Ferramentas:
         )
 
     def _situacao(self, schema: str, tabela: str) -> Optional[str]:
-        """Rótulo de acesso da tabela, ou None quando não pode ser consultada."""
-        s, t = schema.lower(), tabela.lower()
+        """Rótulo de acesso da tabela, ou None quando não pode ser consultada (nomes comparados como o SQL Server
+        compara: sem diferença de acentos, largura e espaços do fim)."""
+        s, t = normalizar_nome(schema), normalizar_nome(tabela)
         if s == "sys" or t in self.tabelas_bloqueadas or f"{s}.{t}" in self.tabelas_bloqueadas:
             return None
         if (s, t) in self.mapa_empresa():
@@ -389,6 +391,7 @@ class Ferramentas:
     def _view_liberada(self, view: str) -> bool:
         """Como _situacao, mas sem ler o mapa de empresa fora do modo estrito: ele leva segundos num banco
         grande, e aqui atrasaria a abertura do aplicativo (a primeira consulta lê o mapa de qualquer jeito)."""
+        view = normalizar_nome(view)
         if view in self.tabelas_bloqueadas or f"dbo.{view}" in self.tabelas_bloqueadas:
             return False
         return self._situacao("dbo", view) is not None if self.modo_estrito else True
@@ -518,7 +521,7 @@ class Ferramentas:
         # Em vez de devolver o SQL reescrito inteiro (repetiria a consulta a cada resposta), só diz onde o
         # filtro de empresa entrou. O SQL final completo fica na auditoria e volta nas respostas de erro.
         filtradas = [_nome_exibicao(s, t) for s, t in self._tabelas_da_consulta(query)
-                     if (s.lower(), t.lower()) in self.mapa_empresa()]
+                     if (normalizar_nome(s), normalizar_nome(t)) in self.mapa_empresa()]
         s = self.cfg.sessao
         rotulo = f"da empresa {s.empresa}" if len(s.empresas) == 1 else f"das empresas {s.empresa}"
         extra = {"empresa": f"filtro {rotulo} aplicado em: {', '.join(filtradas)}"} if filtradas else {}
@@ -558,11 +561,11 @@ class Ferramentas:
             arvore = sqlglot.parse_one(query, read="tsql")
         except SqlglotError:
             return []
-        ctes = {c.alias_or_name.lower() for c in arvore.find_all(exp.CTE)}
+        ctes = {normalizar_nome(c.alias_or_name) for c in arvore.find_all(exp.CTE)}
         vistas, achadas = set(), []
         for t in arvore.find_all(exp.Table):
             schema, nome = (t.db or "dbo"), t.name
-            chave = (schema.lower(), nome.lower())
+            chave = (normalizar_nome(schema), normalizar_nome(nome))
             if (not t.db and chave[1] in ctes) or chave in vistas:
                 continue
             vistas.add(chave)

@@ -90,7 +90,7 @@ def _cfg(**regras):
 @pytest.fixture
 def conta_ok(monkeypatch):
     """Faz a conferência da conta de leitura sempre aprovar (sem problemas nem avisos)."""
-    monkeypatch.setattr(servidor, "problemas_conta_leitura", lambda conn, t: Diagnostico((), ()))
+    monkeypatch.setattr(servidor, "problemas_conta_leitura", lambda conn, t, s=(): Diagnostico((), ()))
 
 
 def _ferramentas(banco, **regras):
@@ -108,7 +108,7 @@ def test_sem_configuracao_todas_as_ferramentas_explicam_o_motivo():
 def test_conta_com_permissao_de_escrita_bloqueia_tudo(monkeypatch):
     """Conta com permissão de alteração bloqueia as ferramentas, e a consulta nunca é executada."""
     monkeypatch.setattr(servidor, "problemas_conta_leitura",
-                        lambda conn, t: Diagnostico(("a conta é db_owner da base",), ()))
+                        lambda conn, t, s=(): Diagnostico(("a conta é db_owner da base",), ()))
     banco = _Banco()
     f = _ferramentas(banco)
     saida = json.loads(f.consultar_sql("SELECT Nome FROM Clientes"))

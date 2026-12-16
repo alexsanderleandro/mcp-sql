@@ -28,9 +28,11 @@ PASSO 0 - Criar as contas no SQL Server (uma vez por servidor SQL)
 
 Quem roda: alguém com sysadmin no servidor (o sa, por exemplo), no SQL Server Management Studio.
 O que cria:
-  csagente_login    usada só para validar o login do ERP: executa a dbo.csspValidaSenha e lê
-                    dbo.Usuarios e dbo.Empresas. A senha é pedida na instalação e não é gravada.
-  csagente_leitura  usada pela IA: lê todas as tabelas (db_datareader), MENOS dbo.Usuarios.
+  csagente_login    usada só para validar o login do ERP: executa a dbo.csspValidaSenha e lê só
+                    as colunas de dbo.Usuarios e dbo.Empresas usadas na validação (não lê as senhas).
+                    A senha é pedida na instalação e não é gravada.
+  csagente_leitura  usada pela IA: lê todas as tabelas (db_datareader), MENOS dbo.Usuarios e as
+                    colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views.
                     Não grava nem altera nada. A senha fica cifrada na máquina do usuário.
 
 Antes: o servidor precisa aceitar contas SQL (modo misto de autenticação)
@@ -55,10 +57,12 @@ Como rodar:
   1. Copie o script abaixo (de "USE master;" até "PRINT N'Concluído.';") para uma consulta nova.
   2. Troque os dois TROQUE-AQUI por senhas fortes e diferentes entre si. Guarde as duas:
      a instalação pede as duas senhas.
-  3. Execute (F5). Deve aparecer "OK: <base>" para cada base do ERP e "Concluído." no final.
+  3. Execute (F5). Deve aparecer "OK: <base> (N colunas sensíveis protegidas)" para cada
+     base do ERP e "Concluído." no final.
      As permissões vão para todas as bases do servidor que têm a dbo.csspValidaSenha.
      Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar
-     as senhas (as contas que já existem recebem a senha nova).
+     as senhas (as contas que já existem recebem a senha nova). Rode de novo também quando o
+     MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo).
 
 ---------------------------------------------------------------- início do script
 USE master;
@@ -123,15 +127,24 @@ BEGIN
     SET @sql = N'USE ' + QUOTENAME(@db) + N';
 IF OBJECT_ID(N''dbo.csspValidaSenha'', N''P'') IS NOT NULL
 BEGIN
-    -- conta do login: só a procedure e as tabelas lidas na validação
+    -- conta do login: só a procedure e as colunas lidas na validação (dbo.Usuarios guarda as senhas do ERP
+    -- e dbo.Empresas a senha do e-mail: a conta não lê essas colunas)
     IF USER_ID(N''csagente_login'') IS NULL CREATE USER csagente_login FOR LOGIN csagente_login;
     -- usuário órfão (login recriado ou base restaurada de outro servidor): religa ao login
     ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
                         WHERE dp.name = N''csagente_login'' AND sp.name = N''csagente_login'')
         ALTER USER csagente_login WITH LOGIN = csagente_login;
     GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
-    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Usuarios TO csagente_login;
-    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Empresas TO csagente_login;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
+    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    DECLARE @g nvarchar(max) = N'''';
+    SELECT @g = @g + N''GRANT SELECT ON dbo.'' + QUOTENAME(t.name) + N''('' + QUOTENAME(c.name) + N'') TO csagente_login;''
+    FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+    WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
+          (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
+                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+       OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
+    EXEC (@g);
 
     -- conta da IA: leitura geral, sem a tabela de usuários
     IF USER_ID(N''csagente_leitura'') IS NULL CREATE USER csagente_leitura FOR LOGIN csagente_leitura;
@@ -141,7 +154,24 @@ BEGIN
     ALTER ROLE db_datareader ADD MEMBER csagente_leitura;
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
 
-    PRINT N''OK: '' + DB_NAME();
+    -- e sem as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views: a barreira fica
+    -- no próprio banco, mesmo que a consulta escreva o nome da coluna de outro jeito.
+    -- Mesma lista de COLUNAS_SENSIVEIS_PADRAO (sql_guard.py), em formato LIKE.
+    DECLARE @d nvarchar(max) = N'''', @n int = 0;
+    SELECT @d = @d + N''DENY SELECT ON '' + QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name) + N''('' + QUOTENAME(c.name)
+                   + N'') TO csagente_leitura;'', @n = @n + 1
+    FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+    WHERE o.type IN (N''U'', N''V'') AND o.is_ms_shipped = 0
+      AND EXISTS (SELECT 1 FROM (VALUES -- colunas sensíveis
+            (N''%cpf%''), (N''rg''), (N''%[_]rg''), (N''%email%''), (N''%e[_]mail%''), (N''%senha%''), (N''%fone%''),
+            (N''%celular%''), (N''%whatsapp%''), (N''%password%''), (N''%token%''), (N''%secret''), (N''%secretkey%''),
+            (N''%secret[_]key%''), (N''%chave[_]api%''),
+            (N''numerocartao''), (N''%numcartao%''), (N''%cartaonumero%''), (N''cvv''), (N''%autorizacaoapi%''),
+            (N''%nascimento%''), (N''%nomemae''), (N''%nomepai''), (N''%rendamensal%''), (N''%salario%'')
+          ) p(padrao) WHERE LOWER(c.name) LIKE p.padrao);
+    EXEC (@d);
+
+    PRINT N''OK: '' + DB_NAME() + N'' ('' + CAST(@n AS nvarchar(10)) + N'' colunas sensíveis protegidas)'';
 END;';
     BEGIN TRY
         EXEC (@sql);
@@ -157,11 +187,12 @@ DEALLOCATE bases;
 PRINT N'Concluído.';
 ---------------------------------------------------------------- fim do script
 
-Conferir (opcional), numa base do ERP: as duas linhas abaixo têm que dar erro de permissão.
+Conferir (opcional), numa base do ERP: as linhas abaixo têm que dar erro de permissão.
 
     EXECUTE AS LOGIN = 'csagente_leitura';
       SELECT TOP 1 * FROM dbo.Usuarios;
       UPDATE dbo.Empresas SET NomeEmpresa = NomeEmpresa WHERE 1 = 0;
+      SELECT TOP 1 SenhaSMTP FROM dbo.Empresas;
     REVERT;
 
 Se a instalação mostrar "Login failed for user 'csagente_login'" (ou 'csagente_leitura'):

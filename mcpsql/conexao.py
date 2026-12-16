@@ -89,8 +89,19 @@ def _nome_tabela(nome: str) -> str:
     return f"[{schema.replace(']', ']]')}].[{tabela.replace(']', ']]')}]"
 
 
-def problemas_conta_leitura(conn: pyodbc.Connection, tabelas_bloqueadas: Iterable[str]) -> Diagnostico:
-    """Confere no banco se a conta conectada é só de leitura e não lê as tabelas bloqueadas."""
+def padrao_like(padrao: str) -> str:
+    """Padrão de coluna sensível (fnmatch: * e ?) no formato do LIKE do SQL Server ('*_rg' → '%[_]rg')."""
+    return (padrao.lower().replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
+            .replace("*", "%").replace("?", "_"))
+
+
+def problemas_conta_leitura(conn: pyodbc.Connection, tabelas_bloqueadas: Iterable[str],
+                            colunas_sensiveis: Iterable[str] = ()) -> Diagnostico:
+    """Confere no banco se a conta conectada é só de leitura e não lê as tabelas bloqueadas.
+
+    Avisa (sem impedir o uso) quando a conta ainda lê colunas sensíveis: o script criar_logins_csagente.sql
+    nega essas colunas no próprio banco e precisa ser rodado de novo nas bases configuradas antes dele.
+    """
     cur = conn.cursor()
     graves: List[str] = []
     avisos: List[str] = []
@@ -135,6 +146,21 @@ def problemas_conta_leitura(conn: pyodbc.Connection, tabelas_bloqueadas: Iterabl
         ).fetchone()
         if existe == 1 and le == 1:
             graves.append(f"a conta consegue ler a tabela bloqueada {nome} (falta o DENY SELECT)")
+
+    padroes = sorted({padrao_like(p) for p in colunas_sensiveis})
+    if padroes:
+        condicao = " OR ".join("LOWER(c.name) LIKE ?" for _ in padroes)
+        abertas = cur.execute(
+            "SELECT TOP 3 QUOTENAME(OBJECT_SCHEMA_NAME(o.object_id)) + '.' + QUOTENAME(o.name) + '.' + c.name "
+            "FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id "
+            f"WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 AND ({condicao}) AND HAS_PERMS_BY_NAME("
+            "QUOTENAME(OBJECT_SCHEMA_NAME(o.object_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'SELECT', c.name, 'COLUMN') = 1",
+            padroes,
+        ).fetchall()
+        if abertas:
+            avisos.append("a conta ainda lê colunas sensíveis (ex.: " + ", ".join(r[0] for r in abertas)
+                          + "): rode de novo o script criar_logins_csagente.sql neste servidor, para o banco "
+                          "negar essas colunas")
 
     marcadores = ",".join("?" for _ in PROCEDURES_DIAGRAMA_SSMS)
     executa = cur.execute(

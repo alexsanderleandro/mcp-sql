@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, Iterable, Optional, Tuple
 
@@ -48,7 +49,11 @@ PALAVRAS_PROIBIDAS = frozenset({
 SCHEMAS_BLOQUEADOS = frozenset({"sys"})
 
 # Padrão de colunas de dados pessoais (sobrescrito por SQL_COLUNAS_SENSIVEIS; vazio desativa).
-COLUNAS_SENSIVEIS_PADRAO = "*cpf*,rg,*_rg,*email*,*e_mail*,*senha*,*fone*,*celular*,*whatsapp*,*password*,*token*,*secret*,*chave_api*,numerocartao,*numcartao*,cvv"
+COLUNAS_SENSIVEIS_PADRAO = (
+    "*cpf*,rg,*_rg,*email*,*e_mail*,*senha*,*fone*,*celular*,*whatsapp*,*password*,*token*,*secret,*secretkey*,"
+    "*secret_key*,*chave_api*,numerocartao,*numcartao*,*cartaonumero*,cvv,*autorizacaoapi*,*nascimento*,*nomemae,"
+    "*nomepai,*rendamensal*,*salario*"
+)
 
 # (schema, tabela) em minúsculas → (coluna de empresa, coluna é numérica)
 MapaEmpresa = Dict[Tuple[str, str], Tuple[str, bool]]
@@ -72,9 +77,28 @@ class RegrasConsulta:
     colunas_sensiveis: FrozenSet[str] = frozenset()  # padrões em minúsculas, aceitam * e ?
 
 
+def normalizar_nome(nome: Optional[str]) -> str:
+    """Nome de tabela, schema ou coluna como o SQL Server o compara nas colações do ERP (ex.: Latin1_General_CI_AI):
+    sem diferença de maiúsculas, acentos e largura das letras ('Ｓｅｎｈａ' e 'Sénha' valem 'senha'), sem colchetes
+    e sem os espaços das pontas ('[Tabela ]' é a mesma Tabela)."""
+    texto = unicodedata.normalize("NFKD", str(nome or ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return texto.strip().strip("[]").strip().casefold()
+
+
+def nome_aceito(nome: Optional[str]) -> bool:
+    """True se, depois de normalizado, o nome só tem caracteres ASCII visíveis (e espaço).
+
+    Outros caracteres podem ser ignorados ou equiparados pela colação do SQL Server (hífen invisível,
+    caracteres de formatação...) e deixar um nome protegido passar com outra grafia: são recusados.
+    """
+    return all(" " <= c <= "~" for c in normalizar_nome(nome))
+
+
 def coluna_sensivel(nome: str, padroes: Iterable[str]) -> bool:
-    """True se o nome da coluna casa com algum padrão (ex.: 'cpf', '*email*', '*fone*')."""
-    n = (nome or "").strip("[] ").lower()
+    """True se o nome da coluna casa com algum padrão (ex.: 'cpf', '*email*', '*fone*'), comparando como o
+    SQL Server compara (normalizar_nome)."""
+    n = normalizar_nome(nome)
     return any(fnmatch.fnmatchcase(n, p) for p in padroes)
 
 
@@ -93,7 +117,7 @@ def _verificar_colunas_sensiveis(arvore: exp.Expression, padroes: FrozenSet[str]
     for coluna in arvore.find_all(exp.Column):
         if coluna_sensivel(coluna.name, padroes):
             raise ConsultaRecusada(
-                f"A coluna '{coluna.name}' contém dados pessoais protegidos e não pode ser consultada."
+                f"A coluna '{coluna.name}' contém dados protegidos (pessoais ou senhas) e não pode ser consultada."
             )
 
 
@@ -142,6 +166,33 @@ def _filtro_empresa(coluna: str, codempresa: str, numerica: bool) -> exp.Express
     return exp.In(this=exp.column(coluna), expressions=literais)
 
 
+def _ctes_visiveis(arvore: exp.Expression, protegidas: Iterable[str]) -> Dict[int, FrozenSet[str]]:
+    """Para cada tabela citada (id do nó), os nomes de CTE que ela enxerga, pela regra do T-SQL.
+
+    O corpo de uma CTE só enxerga ela mesma (recursão) e as CTEs declaradas ANTES dela; um nome declarado
+    depois ainda é a tabela de verdade. Sem essa regra, 'WITH a AS (SELECT ... FROM Vendas), Vendas AS (...)'
+    leria a tabela Vendas sem o filtro de empresa. Recusa WITH fora do início da consulta e CTE com o nome de
+    uma tabela filtrada por empresa ou bloqueada.
+    """
+    blocos = list(arvore.find_all(exp.With))
+    if any(w.parent is not arvore for w in blocos):
+        raise ConsultaRecusada("WITH só é aceito no início da consulta.")
+    ctes = [c for w in blocos for c in w.expressions if isinstance(c, exp.CTE)]
+    nomes = [normalizar_nome(c.alias_or_name) for c in ctes]
+    protegidas = set(protegidas)
+    for cte, nome in zip(ctes, nomes):
+        if nome in protegidas:
+            raise ConsultaRecusada(
+                f"A CTE '{cte.alias_or_name}' tem o nome de uma tabela ou view do banco: use outro nome.")
+    todas = frozenset(nomes)
+    visiveis: Dict[int, FrozenSet[str]] = {id(t): todas for t in arvore.find_all(exp.Table)}
+    for i, cte in enumerate(ctes):
+        anteriores = frozenset(nomes[:i + 1])
+        for t in cte.this.find_all(exp.Table):
+            visiveis[id(t)] = anteriores
+    return visiveis
+
+
 def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
     """
     Valida e reescreve a consulta aplicando todas as garantias.
@@ -161,34 +212,45 @@ def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
     if any(isinstance(n, exp.Into) for n in arvore.walk()):
         raise ConsultaRecusada("SELECT ... INTO não é permitido.")
 
+    for identificador in arvore.find_all(exp.Identifier):
+        if not nome_aceito(identificador.name):
+            raise ConsultaRecusada(
+                f"O nome '{identificador.name}' tem caracteres não permitidos: use os nomes como aparecem em "
+                "descrever_tabela, sem caracteres especiais."
+            )
+
     if regras.colunas_sensiveis:
         _verificar_colunas_sensiveis(arvore, regras.colunas_sensiveis)
 
-    nomes_cte = {cte.alias_or_name.lower() for cte in arvore.find_all(exp.CTE)}
+    # Nomes normalizados como o SQL Server os compara: '[Tabela ]', 'Tabéla' e 'ＴＡＢＥＬＡ' são a mesma tabela.
+    mapa = {(normalizar_nome(s), normalizar_nome(t)): v for (s, t), v in regras.mapa_empresa.items()}
+    bloqueadas = {normalizar_nome(b) for b in regras.tabelas_bloqueadas}
+    globais = {normalizar_nome(g) for g in regras.tabelas_globais}
+    visiveis = _ctes_visiveis(arvore, {t for _, t in mapa} | bloqueadas)
 
     for tabela in list(arvore.find_all(exp.Table)):
         if not isinstance(tabela.this, exp.Identifier):
             raise ConsultaRecusada("Funções de tabela não são permitidas no FROM.")
 
-        nome = tabela.name.lower()
-        schema = (tabela.db or "").lower()
+        nome = normalizar_nome(tabela.name)
+        schema = normalizar_nome(tabela.db)
         if tabela.catalog or tabela.args.get("catalog"):
             raise ConsultaRecusada("Referências a outros bancos de dados não são permitidas.")
         if nome.startswith("#") or nome.startswith("@"):
             raise ConsultaRecusada("Tabelas temporárias e variáveis de tabela não são permitidas.")
-        if not schema and nome in nomes_cte:
-            continue  # referência a uma CTE da própria consulta
+        if not schema and nome in visiveis.get(id(tabela), ()):
+            continue  # referência a uma CTE da própria consulta, já definida neste ponto
         if schema in SCHEMAS_BLOQUEADOS:
             raise ConsultaRecusada(f"O schema '{schema}' não pode ser consultado.")
-        if nome in regras.tabelas_bloqueadas or f"{schema}.{nome}" in regras.tabelas_bloqueadas:
+        if nome in bloqueadas or f"{schema}.{nome}" in bloqueadas:
             raise ConsultaRecusada(f"A tabela '{tabela.name}' não pode ser consultada.")
         if schema == "information_schema":
             continue
 
-        chave = (schema or regras.schema_padrao.lower(), nome)
-        info = regras.mapa_empresa.get(chave)
+        chave = (schema or normalizar_nome(regras.schema_padrao), nome)
+        info = mapa.get(chave)
         if info is None:
-            if regras.modo_estrito and nome not in regras.tabelas_globais:
+            if regras.modo_estrito and nome not in globais:
                 raise ConsultaRecusada(
                     f"A tabela '{tabela.name}' não possui coluna de empresa e não está liberada para consulta."
                 )

@@ -4,12 +4,15 @@
    Cria duas contas, cada uma só com o mínimo necessário:
 
    csagente_login    usada SOMENTE na tela de login:
-                     EXECUTE em dbo.csspValidaSenha + leitura de dbo.Usuarios
-                     e dbo.Empresas. Não lê mais nada.
+                     EXECUTE em dbo.csspValidaSenha + leitura só das colunas
+                     de dbo.Usuarios e dbo.Empresas usadas na validação (sem
+                     as senhas). Não lê mais nada.
 
    csagente_leitura  usada pela IA para consultar:
                      leitura (db_datareader) de todas as tabelas, MENOS
-                     dbo.Usuarios. Não grava, não altera e não executa
+                     dbo.Usuarios e as colunas sensíveis (senhas, CPF,
+                     e-mail, telefone...), negadas por coluna em todas as
+                     tabelas e views. Não grava, não altera e não executa
                      procedures: o próprio banco recusa.
 
    Idioma padrão das duas contas: us_english (English). Necessário para o
@@ -101,15 +104,24 @@ BEGIN
     SET @sql = N'USE ' + QUOTENAME(@db) + N';
 IF OBJECT_ID(N''dbo.csspValidaSenha'', N''P'') IS NOT NULL
 BEGIN
-    -- conta do login: só a procedure e as tabelas lidas na validação
+    -- conta do login: só a procedure e as colunas lidas na validação (dbo.Usuarios guarda as senhas do ERP
+    -- e dbo.Empresas a senha do e-mail: a conta não lê essas colunas)
     IF USER_ID(N''csagente_login'') IS NULL CREATE USER csagente_login FOR LOGIN csagente_login;
     -- usuário órfão (login recriado ou base restaurada de outro servidor): religa ao login
     ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
                         WHERE dp.name = N''csagente_login'' AND sp.name = N''csagente_login'')
         ALTER USER csagente_login WITH LOGIN = csagente_login;
     GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
-    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Usuarios TO csagente_login;
-    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL GRANT SELECT ON dbo.Empresas TO csagente_login;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
+    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    DECLARE @g nvarchar(max) = N'''';
+    SELECT @g = @g + N''GRANT SELECT ON dbo.'' + QUOTENAME(t.name) + N''('' + QUOTENAME(c.name) + N'') TO csagente_login;''
+    FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+    WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
+          (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
+                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+       OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
+    EXEC (@g);
 
     -- conta da IA: leitura geral, sem a tabela de usuários
     IF USER_ID(N''csagente_leitura'') IS NULL CREATE USER csagente_leitura FOR LOGIN csagente_leitura;
@@ -119,7 +131,24 @@ BEGIN
     ALTER ROLE db_datareader ADD MEMBER csagente_leitura;
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
 
-    PRINT N''OK: '' + DB_NAME();
+    -- e sem as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views: a barreira fica
+    -- no próprio banco, mesmo que a consulta escreva o nome da coluna de outro jeito.
+    -- Mesma lista de COLUNAS_SENSIVEIS_PADRAO (sql_guard.py), em formato LIKE.
+    DECLARE @d nvarchar(max) = N'''', @n int = 0;
+    SELECT @d = @d + N''DENY SELECT ON '' + QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name) + N''('' + QUOTENAME(c.name)
+                   + N'') TO csagente_leitura;'', @n = @n + 1
+    FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+    WHERE o.type IN (N''U'', N''V'') AND o.is_ms_shipped = 0
+      AND EXISTS (SELECT 1 FROM (VALUES -- colunas sensíveis
+            (N''%cpf%''), (N''rg''), (N''%[_]rg''), (N''%email%''), (N''%e[_]mail%''), (N''%senha%''), (N''%fone%''),
+            (N''%celular%''), (N''%whatsapp%''), (N''%password%''), (N''%token%''), (N''%secret''), (N''%secretkey%''),
+            (N''%secret[_]key%''), (N''%chave[_]api%''),
+            (N''numerocartao''), (N''%numcartao%''), (N''%cartaonumero%''), (N''cvv''), (N''%autorizacaoapi%''),
+            (N''%nascimento%''), (N''%nomemae''), (N''%nomepai''), (N''%rendamensal%''), (N''%salario%'')
+          ) p(padrao) WHERE LOWER(c.name) LIKE p.padrao);
+    EXEC (@d);
+
+    PRINT N''OK: '' + DB_NAME() + N'' ('' + CAST(@n AS nvarchar(10)) + N'' colunas sensíveis protegidas)'';
 END;';
     BEGIN TRY
         EXEC (@sql);
@@ -140,6 +169,7 @@ PRINT N'Concluído.';
    EXECUTE AS LOGIN = 'csagente_leitura';
      SELECT TOP 1 * FROM dbo.Usuarios;      -- deve falhar (permissão negada)
      UPDATE dbo.Empresas SET NomeEmpresa = NomeEmpresa WHERE 1 = 0;  -- deve falhar
+     SELECT TOP 1 SenhaSMTP FROM dbo.Empresas;  -- deve falhar (coluna sensível)
    REVERT;
 
    Usuário órfão: o usuário existe na base mas não aparece no "Mapeamento

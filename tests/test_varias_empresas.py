@@ -169,7 +169,7 @@ def test_instrucoes_com_varias_empresas():
 def test_consulta_diz_que_filtrou_pelas_empresas(monkeypatch):
     """O campo `empresa` da resposta cita as empresas do filtro."""
     from mcpsql.conexao import Diagnostico
-    monkeypatch.setattr(servidor, "problemas_conta_leitura", lambda conn, t: Diagnostico((), ()))
+    monkeypatch.setattr(servidor, "problemas_conta_leitura", lambda conn, t, s=(): Diagnostico((), ()))
     f = servidor.Ferramentas(_cfg(), log=logging.getLogger("teste"), conectar_fn=lambda: _Banco(linhas=[("A", "x")]))
     saida = json.loads(f.consultar_sql("SELECT Nome FROM Clientes"))
     assert saida["empresa"].startswith("filtro das empresas 3,4 aplicado em: Clientes")

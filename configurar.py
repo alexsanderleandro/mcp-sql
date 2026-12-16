@@ -32,6 +32,7 @@ mas o MCP fica indisponível nos aplicativos de IA até ela ser resolvida (ver m
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import getpass
 import json
@@ -133,7 +134,8 @@ def _argumentos() -> argparse.Namespace:
     g.add_argument("--banco")
     g.add_argument("--cslogin", type=Path, default=Path(r"C:\CEOSoftware\CSLogin.xml"))
     g.add_argument("--driver", default="ODBC Driver 17 for SQL Server")
-    g.add_argument("--encrypt", default="no")
+    g.add_argument("--encrypt", default="yes",
+                   help="criptografia da conexão (yes, padrão; no só para servidor antigo sem TLS 1.2)")
     g.add_argument("--trust-server-certificate", default="yes")
     g = p.add_argument_group("contas SQL")
     g.add_argument("--auth-login", choices=("sql", "windows"), default="sql",
@@ -297,11 +299,18 @@ def _verificar_licenca(cfg: Configuracao, perfil: str) -> bool:
     return False
 
 
-def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List[str], timeout: int) -> None:
+def _erro_tls(e: pyodbc.Error) -> bool:
+    """True quando a falha de conexão é da criptografia (TLS/SSL), e não de senha ou rede."""
+    texto = str(e).lower()
+    return any(p in texto for p in ("ssl", "tls", "encryption", "criptograf", "certificate", "certificado"))
+
+
+def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List[str], timeout: int,
+                    sensiveis: List[str] = ()) -> None:
     """Conecta com a conta de leitura e encerra com erro se ela não for somente leitura."""
     try:
         with closing(conectar(conexao, usuario, senha, timeout)) as conn:
-            diag = problemas_conta_leitura(conn, bloqueadas)
+            diag = problemas_conta_leitura(conn, bloqueadas, sensiveis)
     except pyodbc.Error as e:
         _sair(f"Não foi possível conectar com a conta de leitura '{usuario}': {e}")
     for aviso in diag.avisos:
@@ -320,7 +329,7 @@ def _testar(caminho: Path, perfil: str) -> None:
     except ConfiguracaoInvalida as e:
         _sair(str(e))
     _conferir_conta(cfg.conexao, cfg.conexao.usuario, senha, cfg.regras.tabelas_bloqueadas,
-                    cfg.regras.timeout_segundos)
+                    cfg.regras.timeout_segundos, cfg.regras.colunas_sensiveis)
     print("OK: conexão feita e conta de leitura conferida (somente leitura, sem acesso às tabelas bloqueadas).")
     if not _verificar_licenca(cfg, perfil):
         sys.exit(2)
@@ -366,7 +375,18 @@ def main() -> None:
     try:
         conn_login = conectar(base, usuario_login, senha_login, 30, somente_leitura=False)
     except pyodbc.Error as e:
-        _sair(f"Não foi possível conectar para validar o login: {e}")
+        if base.encrypt == "no" or not _erro_tls(e):
+            _sair(f"Não foi possível conectar para validar o login: {e}")
+        # Servidor antigo sem TLS 1.2: só segue sem criptografia com a confirmação de quem instala.
+        print(f"\nO servidor não aceitou a conexão criptografada: {e}")
+        print("Sem criptografia, os dados das consultas e a senha do ERP passam em texto aberto pela rede.")
+        if input("Continuar SEM criptografia? (S/N): ").strip().upper() != "S":
+            _sair("Configuração cancelada. Atualize o SQL Server (TLS 1.2) ou rode de novo e aceite sem criptografia.")
+        base = dataclasses.replace(base, encrypt="no")
+        try:
+            conn_login = conectar(base, usuario_login, senha_login, 30, somente_leitura=False)
+        except pyodbc.Error as e2:
+            _sair(f"Não foi possível conectar para validar o login: {e2}")
 
     with closing(conn_login):
         perfil_txt = f"perfil {a.perfil}, " if a.perfil else ""
@@ -410,7 +430,8 @@ def main() -> None:
 
     # ---- conta de leitura (usada pela IA)
     senha_leitura = getpass.getpass(f"\nSenha da conta SQL de leitura '{a.usuario_leitura}': ")
-    _conferir_conta(base, a.usuario_leitura, senha_leitura, regras.tabelas_bloqueadas, regras.timeout_segundos)
+    _conferir_conta(base, a.usuario_leitura, senha_leitura, regras.tabelas_bloqueadas, regras.timeout_segundos,
+                    regras.colunas_sensiveis)
 
     cfg = Configuracao(
         conexao=Conexao(
