@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.16 rev. 1
+> Versão: 26.12.16 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -129,7 +129,7 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\instalar.ps1
    ```
-5. **Responder** quantos perfis serão instalados (Enter = 1; um por servidor/banco, ver "Vários servidores e bancos"), o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Com mais de um perfil, o formulário e as perguntas se repetem para cada um. Os detalhes estão em "O que o instalador faz".
+5. **Responder** quantos perfis serão instalados (Enter = 1; um por servidor/banco, ver "Vários servidores e bancos") e o nome de cada um (ex.: `matriz`), o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Com mais de um perfil, o formulário e as perguntas se repetem para cada um. Os detalhes estão em "O que o instalador faz".
 6. **Conferir** a conexão, as permissões e a licença:
 
    ```powershell
@@ -163,16 +163,15 @@ Outros comandos:
 
 | Para | Comando |
 |---|---|
-| Trocar empresa ou base | `.\instalar.ps1 -SomenteConfigurar` (abre o formulário de novo) |
-| Mais uma base (outro servidor/banco), depois da instalação | `.\instalar.ps1 -SomenteConfigurar -Perfil perfil2` (ver "Vários servidores e bancos") |
-| Trocar empresa ou base de um perfil | `.\instalar.ps1 -SomenteConfigurar -Perfil perfil2` |
+| Trocar empresa ou base de um perfil | `.\instalar.ps1 -SomenteConfigurar -Perfil matriz` (abre o formulário de novo; sem `-Perfil`, pergunta qual) |
+| Mais perfis, depois da instalação | `.\instalar.ps1` (mostra os perfis que já existem e pergunta quantos novos) ou `.\instalar.ps1 -SomenteConfigurar -Perfil <nome novo>` (ver "Vários servidores e bancos") |
 | Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
 | Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
-| Ver a configuração atual | `.\.venv\Scripts\python.exe configurar.py --mostrar` (de um perfil: `--mostrar --perfil perfil2`) |
-| Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar` (de um perfil: `--testar --perfil perfil2`) |
+| Ver a configuração de um perfil | `.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz` |
+| Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar --perfil matriz` |
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
@@ -194,19 +193,19 @@ Na escolha da empresa, o `configurar.py` mostra só as empresas que estão em `U
 
 Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores na rede, cada um com o seu banco, cada base vira um **perfil**. Todos os perfis ficam na mesma máquina e usam a mesma pasta do programa e o mesmo `.venv`. Cada um tem a sua configuração e aparece como um servidor MCP próprio em cada aplicativo de IA.
 
-**Na instalação:** logo no início, o instalador pergunta quantos perfis serão instalados (Enter = 1).
-- **Com 1 perfil:** a instalação segue como sempre.
-- **Com mais de 1:** ele pede o nome de cada perfil a partir do segundo, com até 24 letras minúsculas, números, `-` ou `_` (ex.: `perfil2`).
-- **Ordem:** o perfil 1 é o principal e é configurado primeiro. No final, o instalador configura os outros, um de cada vez, com o mesmo formulário (servidor e banco), o login do ERP, a empresa e a senha da conta de leitura daquele servidor.
+**Na instalação:** logo no início, o instalador pergunta quantos perfis serão instalados (Enter = 1) e o **nome de cada um**, mesmo quando é um só (até 24 letras minúsculas, números, `-` ou `_`, ex.: `matriz`, `filial-sp`). Cada perfil aparece nos aplicativos como `mcp-sql-ceosoftware-<nome>`.
+- **Ordem:** o 1º é configurado primeiro. No final, o instalador configura os outros, um de cada vez, com o mesmo formulário (servidor e banco), o login do ERP, a empresa e a senha da conta de leitura daquele servidor.
+- **Rodar de novo** (atualização ou mais perfis): o instalador mostra os perfis que já existem e **não os altera**. Ele pergunta quantos perfis **novos** instalar: 0 só atualiza o programa; com 2, por exemplo, pede os 2 nomes novos e configura só eles.
+- **Reconfigurar um perfil** (trocar empresa, base, senha ou aplicar uma regra nova, como o limite de resposta): `.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`. Sem `-Perfil`, ele pergunta qual.
 
-**Depois da instalação:** para acrescentar ou refazer um perfil, rode `.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`.
+| | Perfil `matriz` |
+|---|---|
+| Nome nos aplicativos | `mcp-sql-ceosoftware-matriz` |
+| Configuração | `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_matriz.json` |
+| Última validação da licença | `licenca_matriz.json` |
+| Servidor e banco do formulário | `C:\CEOSoftware\mcp-ceosoftware\instalacao_matriz.json` |
 
-| | Perfil principal | Perfil `perfil2` |
-|---|---|---|
-| Nome nos aplicativos | `mcp-sql-ceosoftware` | `mcp-sql-ceosoftware-perfil2` |
-| Configuração | `%LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json` | `...\config_perfil2.json` |
-| Última validação da licença | `licenca.json` | `licenca_perfil2.json` |
-| Servidor e banco do formulário | `C:\CEOSoftware\mcp-ceosoftware\instalacao.json` | `...\instalacao_perfil2.json` |
+**Instalações anteriores à 26.12.16 rev. 2** podem ter um perfil sem nome: `mcp-sql-ceosoftware`, com `config.json`, `licenca.json` e `instalacao.json`. Ele continua funcionando e aparece na lista como "sem nome". Para reconfigurá-lo, use `.\instalar.ps1 -SomenteConfigurar` sem `-Perfil`.
 
 **Pontos a saber:**
 - **Licença:** o `.key` precisa incluir o CNPJ da empresa escolhida em cada perfil. Pode ser um arquivo com vários CNPJs ou vários arquivos na pasta. O usuário do ERP precisa estar na licença e existir no banco de cada perfil.
@@ -214,7 +213,7 @@ Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores n
 - **Como a IA escolhe:** as instruções de cada servidor MCP citam o banco, o servidor e a empresa. Assim a IA sabe a qual perfil perguntar e pode consultar vários e juntar os resultados. Uma consulta SQL não cruza perfis.
 - **Tokens:** as instruções e as descrições das ferramentas entram uma vez por perfil em cada conversa.
 - **Auditoria:** o log de acesso é o mesmo arquivo do usuário. Cada linha traz o `banco`, e o `inicio` traz o `perfil`.
-- **Atualização:** o `instalar.ps1` sem `-Perfil` reconfigura só o perfil principal. Os outros mantêm a configuração e continuam funcionando, porque o programa é o mesmo. Para aplicar uma regra nova num deles (ex.: o limite de resposta), rode `-SomenteConfigurar -Perfil <nome>`.
+- **Atualização:** o programa é o mesmo para todos os perfis, então atualizá-lo vale para todos. As configurações não são refeitas: uma regra nova gravada na configuração (ex.: o limite de resposta) só vale num perfil depois de `-SomenteConfigurar -Perfil <nome>`.
 
 ### Servidor de terminais (TS) sem administrador
 
@@ -309,10 +308,10 @@ Rode na máquina, com o usuário que usava a IA:
 .\desinstalar.ps1                 # pede confirmação
 .\desinstalar.ps1 -RemoverLogs    # apaga também os logs de acesso do usuário
 .\desinstalar.ps1 -RemoverPasta   # apaga também a pasta de instalação
-.\desinstalar.ps1 -Perfil perfil2 # remove só o perfil perfil2 (o programa e os outros perfis ficam)
+.\desinstalar.ps1 -Perfil matriz  # remove só o perfil matriz (o programa e os outros perfis ficam)
 ```
 
-Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json` e os registros `mcp-sql-ceosoftware` e `mcp-sql-ceosoftware-<perfil>` nos aplicativos.
+Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json` e os registros `mcp-sql-ceosoftware-<perfil>` (e o `mcp-sql-ceosoftware` sem nome, de instalações antigas) nos aplicativos.
 
 Com `-Perfil`, remove só aquele perfil: o registro nos aplicativos, o `config_<perfil>.json` e o `licenca_<perfil>.json`. O `.venv`, a pasta e os logs ficam, porque os outros perfis continuam usando. `-Perfil` não combina com `-RemoverPasta`, `-RemoverLogs` nem `-TodosUsuarios`.
 
@@ -351,7 +350,7 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 - **Colunas das views principais:** ao abrir, o servidor lê do banco as colunas das views citadas no conhecimento do ERP e as põe nas instruções, para a IA consultá-las sem chamar o `descrever_tabela`. Só os nomes, sem as colunas sensíveis. Views com mais de 60 colunas (ex.: `cnsclientes`) aparecem só com a contagem. No banco de teste foram cerca de 2.300 caracteres a mais nas instruções, que vão para o cache, e a abertura levou cerca de 1,5 s a mais. Se o banco não responder ao abrir, as instruções saem sem a lista, e o log registra `colunas_instrucoes` com o erro.
 - **Números:** valores com fração saem com até 4 casas decimais, as mesmas dos tipos do ERP. Médias e divisões deixam de vir com 10 ou mais casas. Um valor muito pequeno fica com 4 algarismos significativos, para não virar zero.
 - **Cache de prompt:** as instruções e as descrições das ferramentas são fixas para cada usuário, sem data, hora ou contadores. Assim os aplicativos aproveitam o cache de prompt entre as chamadas.
-- **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até rodar o `configurar.py` de novo, o que o `instalar.ps1` faz numa atualização.
+- **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até o perfil ser reconfigurado (`.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`).
 - **Medição:** o log de acesso registra, em `caracteres`, o tamanho de cada resposta do `listar_tabelas`, do `descrever_tabela` e do `consultar_sql`. Para somar por ferramenta (num PowerShell de administrador, para ler os logs de todos os usuários):
 
   ```powershell

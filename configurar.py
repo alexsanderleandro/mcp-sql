@@ -124,7 +124,7 @@ def _argumentos() -> argparse.Namespace:
     """Argumentos de linha de comando."""
     p = argparse.ArgumentParser(description="Configura o mcp-sql nesta máquina (login do ERP).")
     p.add_argument("--perfil", default="",
-                   help="outra base para o mesmo usuário (ex.: perfil2): grava config_<perfil>.json")
+                   help="nome do perfil (ex.: matriz): grava config_<perfil>.json; sem ele, o perfil sem nome das instalações antigas")
     p.add_argument("--config", type=Path, default=None, help="arquivo de configuração (padrão: %%LOCALAPPDATA%%)")
     p.add_argument("--mostrar", action="store_true", help="mostra a configuração atual e sai")
     p.add_argument("--testar", action="store_true", help="testa a configuração atual e sai")

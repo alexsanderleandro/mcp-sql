@@ -1,24 +1,20 @@
 ﻿MCP SQL CEOSoftware - PASSO A PASSO DA INSTALACAO NO CLIENTE
 =============================================================
 
-Faça a instalação logado no Windows com o usuário que vai usar a IA.
-Não precisa de administrador.
-
-
-O QUE LEVAR
+Pacote
 -----------
 - mcp-sql-ceosoftware_<versão>.zip   (o programa)
 - Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key   (licença do cliente, gerada no CSLicenca)
 - Este arquivo
 
 
-ANTES DE COMEÇAR (confira)
+CONFERIR ANTES DE COMEÇAR
 --------------------------
 [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário
     (Codex e Antigravity também funcionam; ficam registrados mesmo se ainda não estiverem instalados)
 [ ] Nome do servidor SQL e do banco do ERP
     (vários servidores/bancos para o mesmo usuário: um perfil para cada um, ver PASSO 5;
-     tenha o servidor, o banco e as senhas de cada um, e um nome curto para cada perfil a mais, ex.: perfil2)
+     tenha o servidor, o banco e as senhas de cada um, e um nome curto para cada perfil, ex.: matriz)
 [ ] O servidor SQL aceita contas SQL (modo misto de autenticação; PASSO 0, item "Antes")
 [ ] As contas csagente_login e csagente_leitura existem no servidor SQL (PASSO 0, em cada servidor)
 [ ] Senha do csagente_login
@@ -29,8 +25,6 @@ ANTES DE COMEÇAR (confira)
 
 PASSO 0 - Criar as contas no SQL Server (uma vez por servidor SQL)
 ------------------------------------------------------------------
-Pule este passo se o servidor já tem as contas (por exemplo, o CSAgente já foi instalado nele:
-as contas são as mesmas).
 
 Quem roda: alguém com sysadmin no servidor (o sa, por exemplo), no SQL Server Management Studio.
 O que cria:
@@ -191,26 +185,17 @@ Se a instalação mostrar "Login failed for user 'csagente_login'" (ou 'csagente
   Muitas tentativas com a senha errada podem bloquear a conta ("account is currently locked
   out"): rodar o script de novo desbloqueia.
 
-Depois de uma atualização do ERP que recria a dbo.csspValidaSenha ou a dbo.Usuarios, as
-permissões dessas duas se perdem: rode o script de novo (com as mesmas senhas) ou o
-reaplicar_permissoes_pos_atualizacao.sql do repositório em cada base.
+
 
 
 PASSO 1 - Copiar os arquivos
 ----------------------------
 Copie o zip e o .key para a máquina, na pasta C:\CEOSoftware
-Nos comandos abaixo, troque C:\CEOSoftware\ e os nomes dos arquivos pelos reais.
 
 
-PASSO 2 - Extrair o zip para dentro do perfil do usuário
+
+PASSO 2 - Extrair o zip 
 --------------------------------------------------------
-Abra o PowerShell (sem ser como administrador) e rode:
-
-    Expand-Archive "C:\CEOSoftware\mcp-sql-ceosoftware_<versão>.zip" "$env:USERPROFILE\CEOSoftware" -Force
-    cd "$env:USERPROFILE\CEOSoftware\mcp-sql"
-
-(Ou clique com o botão direito no zip > Extrair tudo > %USERPROFILE%\CEOSoftware)
-A pasta final deve ser %USERPROFILE%\CEOSoftware\mcp-sql, com o instalar.ps1 dentro.
 
 
 PASSO 3 - Desbloquear os arquivos
@@ -235,8 +220,9 @@ Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o -Licenca:
 PASSO 5 - Responder o instalador
 --------------------------------
 1. "Quantos perfis serão instalados? [1]": um perfil para cada servidor/banco que o usuário vai consultar.
-   Enter = 1 (o normal). Com mais de 1, informe o nome de cada perfil a partir do 2º (ex.: perfil2, perfil3).
-   O perfil 1 é o principal. Todos ficam nesta máquina.
+   Enter = 1 (o normal). Depois, o nome de cada perfil, mesmo que seja um só (ex.: matriz, filial-sp).
+   Todos ficam nesta máquina. Se já houver perfis, eles não são alterados: o instalador pergunta
+   quantos perfis NOVOS instalar (0 = só atualizar o programa).
 2. Formulário: servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.
 3. No console:
    - senha do csagente_login (não é gravada)
@@ -248,8 +234,8 @@ PASSO 5 - Responder o instalador
    - senha do csagente_leitura
 4. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
 5. Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor e o banco dele.
-   Cada perfil aparece nos aplicativos como um servidor próprio: mcp-sql-ceosoftware (principal),
-   mcp-sql-ceosoftware-perfil2, mcp-sql-ceosoftware-perfil3...
+   Cada perfil aparece nos aplicativos como um servidor próprio: mcp-sql-ceosoftware-<nome>
+   (ex.: mcp-sql-ceosoftware-matriz).
 6. O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.
 
 
@@ -257,10 +243,10 @@ PASSO 6 - Conferir
 ------------------
 Dentro da pasta mcp-sql:
 
-    .\.venv\Scripts\python.exe configurar.py --testar
+    .\.venv\Scripts\python.exe configurar.py --testar --perfil <nome do perfil>
 
 Deve mostrar "OK: conexão feita..." e "Licença liberada: validade ...".
-Depois abra o aplicativo de IA e confira se o servidor mcp-sql-ceosoftware aparece com as ferramentas.
+Depois abra o aplicativo de IA e confira se o servidor mcp-sql-ceosoftware-<nome do perfil> aparece com as ferramentas.
 
 
 SE ALGO DER ERRADO
@@ -282,25 +268,25 @@ Copiar ou trocar a licença depois da instalação:
 
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\<arquivo novo>.key"
 
-Trocar empresa ou banco:
+Trocar empresa ou banco de um perfil (ou refazer o perfil):
 
-    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz
 
-Acrescentar um perfil (outro servidor/banco) ou refazer um perfil:
+Acrescentar perfis (outro servidor/banco): rode o instalador de novo e informe quantos perfis novos.
 
-    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil perfil2
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1
 
 Ver ou testar um perfil:
 
-    .\.venv\Scripts\python.exe configurar.py --testar --perfil perfil2
+    .\.venv\Scripts\python.exe configurar.py --testar --perfil matriz
 
 Remover só um perfil:
 
-    powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil perfil2
+    powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil matriz
 
 Ver a configuração e a última validação da licença:
 
-    .\.venv\Scripts\python.exe configurar.py --mostrar
+    .\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz
 
 Desinstalar:
 
@@ -309,8 +295,8 @@ Desinstalar:
 
 ONDE FICAM AS COISAS
 --------------------
-Programa:                  %USERPROFILE%\CEOSoftware\mcp-sql
-Configuração do usuário:   %LOCALAPPDATA%\CEOSoftware\mcp-sql\config.json
+Programa:                  C:\CEOSoftware\mcp-sql
+Configuração do usuário:   %LOCALAPPDATA%\CEOSoftware\mcp-sql\config_<perfil>.json
 Licença e logs de acesso:  C:\CEOSoftware\mcp-ceosoftware  (comum a todos os usuários da máquina)
 
-Mais detalhes no README.md.
+

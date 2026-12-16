@@ -27,7 +27,7 @@
     .\desinstalar.ps1 -RemoverPasta            # apaga tambem a pasta de instalacao
     .\desinstalar.ps1 -TodosUsuarios -Forcar   # como administrador: apaga a configuracao de todos os usuarios
     .\desinstalar.ps1 -NaoFecharClaude         # nao encerra o Claude Desktop no final
-    .\desinstalar.ps1 -Perfil perfil2          # remove so o perfil perfil2 (o programa e os outros perfis ficam)
+    .\desinstalar.ps1 -Perfil matriz           # remove so o perfil matriz (o programa e os outros perfis ficam)
 
   Perfis: sem -Perfil, remove todos os perfis do usuario (config.json e config_<perfil>.json, e os registros
   "mcp-sql-ceosoftware" e "mcp-sql-ceosoftware-<perfil>" nos aplicativos). Com -Perfil, so aquele perfil:
@@ -49,7 +49,7 @@ $ErrorActionPreference = "Stop"
 $regexPerfil = '^[a-z0-9][a-z0-9_-]{0,23}$'
 $Perfil = "$Perfil".Trim().ToLowerInvariant()
 if ($Perfil -and $Perfil -cnotmatch $regexPerfil) {
-    Write-Host "ERRO: -Perfil invalido (ex.: perfil2)." -ForegroundColor Red
+    Write-Host "ERRO: -Perfil invalido (ex.: matriz)." -ForegroundColor Red
     exit 1
 }
 if ($Perfil -and ($RemoverPasta -or $RemoverLogs -or $TodosUsuarios)) {

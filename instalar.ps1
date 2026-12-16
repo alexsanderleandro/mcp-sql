@@ -45,12 +45,15 @@
     .\instalar.ps1 -SemCodex -SemAntigravity    # registra so no Claude
     .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
     .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"  # copia a licenca
-    .\instalar.ps1 -SomenteConfigurar -Perfil perfil2   # mais uma base (outro servidor/banco) para o mesmo usuario
+    .\instalar.ps1 -SomenteConfigurar -Perfil matriz    # reconfigura (ou cria) o perfil "matriz"
 
-  Perfis: cada perfil e uma base a mais para o mesmo usuario do Windows (ex.: tres servidores, cada um com o
-  seu banco). Sem -Perfil, o perfil padrao de sempre. Com -Perfil <nome>: configuracao em config_<nome>.json,
-  base do formulario em instalacao_<nome>.json e registro nos aplicativos como "mcp-sql-ceosoftware-<nome>".
-  O programa (.venv) e o mesmo para todos os perfis; a licenca precisa incluir o CNPJ da empresa de cada base.
+  Perfis: cada perfil e uma base (servidor/banco) que o usuario do Windows consulta pela IA, com um nome dado
+  na instalacao, mesmo quando e um so (ex.: matriz). Configuracao em config_<nome>.json, base do formulario
+  em instalacao_<nome>.json e registro nos aplicativos como "mcp-sql-ceosoftware-<nome>". Rodar o instalador
+  de novo mostra os perfis que ja existem e nao os altera: pergunta so quantos perfis NOVOS instalar (0 = so
+  atualiza o programa). O programa (.venv) e o mesmo para todos; a licenca precisa incluir o CNPJ de cada base.
+  Instalacoes anteriores a 26.12.16 rev. 2 podem ter o perfil sem nome ("mcp-sql-ceosoftware", config.json):
+  ele continua valendo e e reconfigurado com -SomenteConfigurar sem -Perfil.
 #>
 param(
     [string]$Servidor,
@@ -74,15 +77,12 @@ Set-Location -LiteralPath $PSScriptRoot
 if ($VersaoPython -notmatch '^3\.\d+\.\d+$') { Write-Host "ERRO: -VersaoPython invalida (ex.: 3.13.14)." -ForegroundColor Red; exit 1 }
 # Perfil: mesma regra de mcpsql/configuracao.py (PERFIL_VALIDO)
 $Perfil = "$Perfil".Trim().ToLowerInvariant()
-if ($Perfil -and $Perfil -cnotmatch '^[a-z0-9][a-z0-9_-]{0,23}$') {
-    Write-Host "ERRO: -Perfil invalido. Use ate 24 letras minusculas, numeros, '-' ou '_' (ex.: perfil2)." -ForegroundColor Red
+if ($Perfil -and ($Perfil -cnotmatch '^[a-z0-9][a-z0-9_-]{0,23}$' -or $Perfil -eq "padrao")) {
+    Write-Host "ERRO: -Perfil invalido. Use ate 24 letras minusculas, numeros, '-' ou '_' (ex.: matriz)." -ForegroundColor Red
     exit 1
 }
-if ($Perfil -and -not $PSBoundParameters.ContainsKey("NomeServidorMcp")) { $NomeServidorMcp = "mcp-sql-ceosoftware-$Perfil" }
-$sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
-$nomePerfil = $(if ($Perfil) { $Perfil } else { "padrao" })
-$opcaoPerfil = $(if ($Perfil) { " -Perfil $Perfil" } else { "" })        # para as mensagens com comandos
-$opcaoPerfilPy = $(if ($Perfil) { " --perfil $Perfil" } else { "" })     # idem, para o configurar.py
+$nomeMcpBase = $NomeServidorMcp                 # prefixo do nome nos aplicativos: <base>-<perfil>
+$nomeMcpExplicito = $PSBoundParameters.ContainsKey("NomeServidorMcp") -and $Perfil
 # Python 3.12+ exige Windows 10 / Server 2016. Em Windows 8.1 / Server 2012 R2 (TS antigos) usa o 3.11,
 # ultima versao que roda neles e ainda atende as dependencias (mcp exige 3.10+)
 if (-not $PSBoundParameters.ContainsKey("VersaoPython") -and [Environment]::OSVersion.Version.Major -lt 10) {
@@ -91,8 +91,8 @@ if (-not $PSBoundParameters.ContainsKey("VersaoPython") -and [Environment]::OSVe
 
 $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $scriptServidor = Join-Path $PSScriptRoot "servidor_sql.py"
-# Argumentos do servidor nos aplicativos de IA: o perfil escolhe a configuracao (config_<perfil>.json)
-$argsServidor = @($scriptServidor) + $(if ($Perfil) { @("--perfil", $Perfil) } else { @() })
+# Pasta da configuracao deste usuario (config*.json): onde ficam os perfis ja configurados
+$pastaConfig = Join-Path $env:LOCALAPPDATA "CEOSoftware\mcp-sql"
 $cslogin = "C:\CEOSoftware\CSLogin.xml"
 # Pasta da CEOSoftware para o mcp, comum a todos os usuarios da maquina/TS:
 #   instalacao.json     servidor e banco informados pelo analista (sem senha), pre-preenche o formulario
@@ -101,9 +101,6 @@ $cslogin = "C:\CEOSoftware\CSLogin.xml"
 #   Logs\instalacoes.log         historico de instalacoes e desinstalacoes (os usuarios so acrescentam linhas)
 $pastaMcp = "C:\CEOSoftware\mcp-ceosoftware"
 $pastaLogs = Join-Path $pastaMcp "Logs"
-$arquivoInstalacao = Join-Path $pastaMcp "instalacao$sufixoPerfil.json"
-# Local usado ate a versao 26.12.14 rev. 1, e alternativa quando a pasta comum nao pode ser usada
-$arquivoInstalacaoLocal = Join-Path $PSScriptRoot "instalacao$sufixoPerfil.json"
 $arquivoHistorico = Join-Path $pastaLogs "instalacoes.log"
 # Historico: SYSTEM e Administradores com Controle total; Usuarios (e o dono, via OWNER RIGHTS) so acrescentam
 $aclHistorico = @("*S-1-5-18:(F)", "*S-1-5-32-544:(F)", "*S-1-5-32-545:(AD,RA,S)", "*S-1-3-4:(RA,S)")
@@ -114,8 +111,73 @@ $script:driver = ""
 $script:evento = $(if ($SomenteConfigurar) { "reconfiguracao" } else { "instalacao" })
 $usuarioWindows = "$env:USERDOMAIN\$env:USERNAME"
 
-# Nomes usados por versoes anteriores: removidos para nao ficar o mesmo servidor registrado duas vezes
-$nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $NomeServidorMcp -and -not $Perfil })
+function Set-Perfil([string]$p) {
+    <#
+    .SYNOPSIS
+    Define o perfil desta execucao e as variaveis que dependem dele (nome nos aplicativos, arquivos, opcoes).
+    .PARAMETER p
+    Nome do perfil; vazio = perfil sem nome das instalacoes anteriores a 26.12.16 rev. 2 (config.json).
+    #>
+    $script:Perfil = $p
+    $script:NomeServidorMcp = $(if ($p -and -not $nomeMcpExplicito) { "$nomeMcpBase-$p" } else { $nomeMcpBase })
+    $script:sufixoPerfil = $(if ($p) { "_$p" } else { "" })
+    $script:nomePerfil = $(if ($p) { $p } else { "padrao" })
+    $script:opcaoPerfil = $(if ($p) { " -Perfil $p" } else { "" })        # para as mensagens com comandos
+    $script:opcaoPerfilPy = $(if ($p) { " --perfil $p" } else { "" })     # idem, para o configurar.py
+    # Argumentos do servidor nos aplicativos de IA: o perfil escolhe a configuracao (config_<perfil>.json)
+    $script:argsServidor = @($scriptServidor) + $(if ($p) { @("--perfil", $p) } else { @() })
+    $script:arquivoInstalacao = Join-Path $pastaMcp "instalacao$($script:sufixoPerfil).json"
+    # Local usado ate a versao 26.12.14 rev. 1, e alternativa quando a pasta comum nao pode ser usada
+    $script:arquivoInstalacaoLocal = Join-Path $PSScriptRoot "instalacao$($script:sufixoPerfil).json"
+    # Nome usado pelo prototipo: removido para nao ficar o mesmo servidor registrado duas vezes
+    $script:nomesAntigos = @("sqlserver-ceosoftware" | Where-Object { $_ -ne $script:NomeServidorMcp })
+}
+
+function Get-PerfisExistentes {
+    <#
+    .SYNOPSIS
+    Perfis ja configurados por este usuario: nomes dos config_<nome>.json, e "" para o config.json sem nome.
+    #>
+    $lista = @()
+    if (Test-Path -LiteralPath (Join-Path $pastaConfig "config.json")) { $lista += "" }
+    $lista += @(Get-ChildItem -LiteralPath $pastaConfig -Filter "config_*.json" -File -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.BaseName.Substring(7) } | Where-Object { $_ -cmatch '^[a-z0-9][a-z0-9_-]{0,23}$' } |
+        Sort-Object)
+    return ,$lista
+}
+
+function Format-Perfil([string]$p) {
+    <#
+    .SYNOPSIS
+    'nome (mcp-sql-ceosoftware-nome)' para as mensagens; o perfil sem nome aparece como 'sem nome'.
+    #>
+    if ($p) { return "$p ($nomeMcpBase-$p)" }
+    return "sem nome ($nomeMcpBase)"
+}
+
+function Read-NomePerfil([string]$titulo, [string[]]$usados, [switch]$PermitirExistente) {
+    <#
+    .SYNOPSIS
+    Pede o nome de um perfil no console ate ser valido.
+    .PARAMETER usados
+    Nomes que nao podem ser repetidos (perfis ja existentes e os ja digitados nesta instalacao).
+    .PARAMETER PermitirExistente
+    Aceita um nome de `usados` (reconfigurar um perfil que ja existe).
+    #>
+    do {
+        $nome = (Read-Host $titulo).Trim().ToLowerInvariant()
+        $erro = $null
+        if ($nome -cnotmatch '^[a-z0-9][a-z0-9_-]{0,23}$') {
+            $erro = "Nome invalido: ate 24 letras minusculas, numeros, '-' ou '_', comecando com letra ou numero (ex.: matriz)."
+        } elseif ($nome -eq "padrao") { $erro = "'padrao' e reservado; escolha outro nome." }
+        elseif (-not $PermitirExistente -and $usados -contains $nome) { $erro = "Ja existe um perfil com esse nome." }
+        if ($erro) { Write-Host $erro -ForegroundColor Yellow }
+    } while ($erro)
+    Write-Host "  -> registrado nos aplicativos como '$nomeMcpBase-$nome'" -ForegroundColor DarkGray
+    return $nome
+}
+
+Set-Perfil $Perfil
 
 # Mesmas regras de mcpsql/configuracao.py (SERVIDOR_VALIDO e BANCO_VALIDO)
 $regexServidor = '^[\w.\-()]+(\\[\w.\-$]+)?(,\d{1,5})?$'
@@ -638,7 +700,6 @@ if (Test-Path -LiteralPath $arquivoVersao) {
 Write-Host "=== Instalacao do MCP SQL Server (somente leitura) - versao $versao ===" -ForegroundColor Cyan
 Write-Host "Pasta:   $PSScriptRoot"
 Write-Host "Usuario: $usuarioWindows (a configuracao vale so para este usuario do Windows)"
-Write-Host "Perfil:  $nomePerfil (servidor '$NomeServidorMcp' nos aplicativos de IA)"
 
 # Pasta comum (C:\CEOSoftware\mcp-ceosoftware): antes do formulario, que grava nela o instalacao.json
 $logsCentral = Initialize-PastaLogs
@@ -654,66 +715,91 @@ if ($Licenca -and -not (Copy-Licenca $Licenca)) {
     Exit-Instalacao "falha" "licenca nao copiada ($Licenca)"
 }
 
-# Quantos perfis (bases) este usuario vai consultar: o 1o e o principal (configurado agora); os demais sao
-# configurados no final, um de cada vez, pelo proprio instalador com -SomenteConfigurar -Perfil <nome>.
-# So na instalacao do perfil principal (sem -Perfil e sem -SomenteConfigurar).
+# Perfis: todo perfil novo recebe um nome (mesmo quando e um so), e o nome nos aplicativos e
+# "mcp-sql-ceosoftware-<nome>". Os perfis que ja existem nao sao alterados: o instalador pergunta so quantos
+# perfis NOVOS instalar (0 = so atualiza o programa). O 1o novo e configurado agora; os demais no final, um de
+# cada vez, pelo proprio instalador com -SomenteConfigurar -Perfil <nome>.
 $perfisExtras = @()
+$somentePrograma = $false
+$existentes = Get-PerfisExistentes
 if (-not $Perfil -and -not $SomenteConfigurar) {
     Write-Host ""
-    Write-Host "Perfis: cada perfil e um servidor/banco do ERP que este usuario vai consultar pela IA." -ForegroundColor Cyan
-    Write-Host "Ex.: 3 servidores na rede, cada um com o seu banco = 3 perfis. Todos ficam nesta maquina."
-    do {
-        $resposta = (Read-Host "Quantos perfis serao instalados? [1]").Trim()
-        if (-not $resposta) { $resposta = "1" }
-        $qtdPerfis = 0
-        $valido = [int]::TryParse($resposta, [ref]$qtdPerfis) -and $qtdPerfis -ge 1 -and $qtdPerfis -le 10
-        if (-not $valido) { Write-Host "Informe um numero de 1 a 10." -ForegroundColor Yellow }
-    } while (-not $valido)
-    if ($qtdPerfis -gt 1) {
-        Write-Host "Perfil 1: principal (registrado como '$NomeServidorMcp'), configurado agora."
-        Write-Host "Nome dos outros perfis: ate 24 letras minusculas, numeros, '-' ou '_' (ex.: perfil2)."
-        for ($i = 2; $i -le $qtdPerfis; $i++) {
-            do {
-                $nome = (Read-Host "Nome do perfil $i").Trim().ToLowerInvariant()
-                $erro = $null
-                if ($nome -cnotmatch '^[a-z0-9][a-z0-9_-]{0,23}$') { $erro = "Nome invalido (ex.: perfil$i)." }
-                elseif ($nome -eq "padrao") { $erro = "'padrao' e o nome do perfil principal; escolha outro." }
-                elseif ($perfisExtras -contains $nome) { $erro = "Esse nome ja foi usado." }
-                if ($erro) { Write-Host $erro -ForegroundColor Yellow }
-            } while ($erro)
-            $perfisExtras += $nome
-        }
-        Write-Host "Perfis: principal, $($perfisExtras -join ', '). Agora o principal; os outros no final." -ForegroundColor Green
+    Write-Host "Perfis: cada perfil e um servidor/banco do ERP que este usuario vai consultar pela IA, com um nome" -ForegroundColor Cyan
+    Write-Host "dado agora (ex.: matriz). Ex.: 3 servidores na rede, cada um com o seu banco = 3 perfis."
+    if ($existentes.Count -gt 0) {
+        Write-Host "Perfis ja configurados (nao serao alterados): $(($existentes | ForEach-Object { Format-Perfil $_ }) -join ', ')."
+        Write-Host "Para reconfigurar um deles: .\instalar.ps1 -SomenteConfigurar -Perfil <nome>" -ForegroundColor DarkGray
+        $pergunta, $padrao, $minimo = "Quantos perfis NOVOS serao instalados? [0 = so atualizar o programa]", 0, 0
+    } else {
+        $pergunta, $padrao, $minimo = "Quantos perfis serao instalados? [1]", 1, 1
     }
+    do {
+        $resposta = (Read-Host $pergunta).Trim()
+        $qtdPerfis = $padrao
+        $valido = (-not $resposta) -or ([int]::TryParse($resposta, [ref]$qtdPerfis) -and $qtdPerfis -ge $minimo -and $qtdPerfis -le 10)
+        if (-not $valido) { Write-Host "Informe um numero de $minimo a 10." -ForegroundColor Yellow }
+    } while (-not $valido)
+    if ($qtdPerfis -eq 0) {
+        $somentePrograma = $true
+        $nomePerfil = "nenhum (so o programa)"   # para o historico de instalacoes
+        Write-Host "Nenhum perfil novo: so o programa sera atualizado." -ForegroundColor Green
+    } else {
+        Write-Host "Nome de cada perfil: ate 24 letras minusculas, numeros, '-' ou '_' (ex.: matriz, filial-sp)."
+        $novos = @()
+        for ($i = 1; $i -le $qtdPerfis; $i++) {
+            $novos += Read-NomePerfil "Nome do perfil $i" (@($existentes) + $novos)
+        }
+        Set-Perfil $novos[0]
+        $perfisExtras = @($novos | Select-Object -Skip 1)
+        if ($perfisExtras.Count -gt 0) {
+            Write-Host "Perfis novos: $($novos -join ', '). Agora o '$($novos[0])'; os outros no final." -ForegroundColor Green
+        }
+    }
+} elseif (-not $Perfil -and -not ($existentes -contains "")) {
+    # -SomenteConfigurar sem -Perfil e sem o perfil sem nome antigo: pergunta qual perfil configurar
+    Write-Host ""
+    if ($existentes.Count -gt 0) {
+        Write-Host "Perfis deste usuario: $(($existentes | ForEach-Object { Format-Perfil $_ }) -join ', ')." -ForegroundColor Cyan
+        Write-Host "Informe um deles para reconfigurar, ou um nome novo para criar outro perfil."
+    }
+    Set-Perfil (Read-NomePerfil "Nome do perfil" $existentes -PermitirExistente)
+}
+if ($somentePrograma) {
+    Write-Host "Perfil:  nenhum novo (perfis mantidos: $(($existentes | ForEach-Object { Format-Perfil $_ }) -join ', '))"
+} else {
+    Write-Host "Perfil:  $(if ($Perfil) { $Perfil } else { 'sem nome' }) (servidor '$NomeServidorMcp' nos aplicativos de IA)"
 }
 
-# Servidor e banco: parametros, formulario ou (com -SemFormulario) escolha no console pelo configurar.py
-if ($Servidor -or $Banco) {
-    $erro = Test-Base $Servidor $Banco
-    if ($erro) { Write-Host "ERRO: $erro" -ForegroundColor Red; Exit-Instalacao "falha" "servidor/banco invalidos" }
-}
-if (($Servidor -and $Banco) -or $SemFormulario) {
-    $resposta = Read-Host "Este e o usuario que vai usar a IA nesta maquina? (S/N)"
-    if ($resposta -notmatch '^[sS]') {
-        Write-Host "Entre no Windows com o usuario correto e rode o instalador novamente." -ForegroundColor Yellow
-        Exit-Instalacao "cancelada" "usuario do Windows nao confirmado"
+# So atualizando o programa (nenhum perfil novo): sem formulario
+if (-not $somentePrograma) {
+    # Servidor e banco: parametros, formulario ou (com -SemFormulario) escolha no console pelo configurar.py
+    if ($Servidor -or $Banco) {
+        $erro = Test-Base $Servidor $Banco
+        if ($erro) { Write-Host "ERRO: $erro" -ForegroundColor Red; Exit-Instalacao "falha" "servidor/banco invalidos" }
     }
-} else {
-    $salva = Read-BaseSalva
-    $iniServidor = $(if ($Servidor) { $Servidor } elseif ($salva) { $salva.servidor } else { "" })
-    $iniBanco = $(if ($Banco) { $Banco } elseif ($salva) { $salva.banco } else { "" })
-    if (-not $salva -and -not $iniServidor) {
-        $basesCsLogin = @(Get-BasesCsLogin)
-        if ($basesCsLogin.Count -eq 1) { $iniServidor = $basesCsLogin[0].Servidor; $iniBanco = $basesCsLogin[0].Banco }
+    if (($Servidor -and $Banco) -or $SemFormulario) {
+        $resposta = Read-Host "Este e o usuario que vai usar a IA nesta maquina? (S/N)"
+        if ($resposta -notmatch '^[sS]') {
+            Write-Host "Entre no Windows com o usuario correto e rode o instalador novamente." -ForegroundColor Yellow
+            Exit-Instalacao "cancelada" "usuario do Windows nao confirmado"
+        }
+    } else {
+        $salva = Read-BaseSalva
+        $iniServidor = $(if ($Servidor) { $Servidor } elseif ($salva) { $salva.servidor } else { "" })
+        $iniBanco = $(if ($Banco) { $Banco } elseif ($salva) { $salva.banco } else { "" })
+        if (-not $salva -and -not $iniServidor) {
+            $basesCsLogin = @(Get-BasesCsLogin)
+            if ($basesCsLogin.Count -eq 1) { $iniServidor = $basesCsLogin[0].Servidor; $iniBanco = $basesCsLogin[0].Banco }
+        }
+        $escolha = Show-FormularioBase $iniServidor $iniBanco
+        if (-not $escolha) { Write-Host "Instalacao cancelada." -ForegroundColor Yellow; Exit-Instalacao "cancelada" "formulario cancelado" }
+        $Servidor = $escolha.Servidor
+        $Banco = $escolha.Banco
     }
-    $escolha = Show-FormularioBase $iniServidor $iniBanco
-    if (-not $escolha) { Write-Host "Instalacao cancelada." -ForegroundColor Yellow; Exit-Instalacao "cancelada" "formulario cancelado" }
-    $Servidor = $escolha.Servidor
-    $Banco = $escolha.Banco
-}
-if ($Servidor -and $Banco) {
-    Write-Host "Base: $Servidor - $Banco" -ForegroundColor Green
-    Save-Base $Servidor $Banco
+    if ($Servidor -and $Banco) {
+        Write-Host "Base: $Servidor - $Banco" -ForegroundColor Green
+        Save-Base $Servidor $Banco
+    }
 }
 
 function Stop-ClaudeDesktop {
@@ -985,7 +1071,6 @@ function Invoke-Nativo([string]$descricao, [scriptblock]$comando) {
 }
 
 # A pasta do programa nao pode ser a pasta de configuracao: a desinstalacao apagaria o programa junto
-$pastaConfig = Join-Path $env:LOCALAPPDATA "CEOSoftware\mcp-sql"
 $aqui = $PSScriptRoot.TrimEnd('\')
 if ($aqui -ieq $pastaConfig -or $aqui.StartsWith("$pastaConfig\", [StringComparison]::OrdinalIgnoreCase)) {
     Write-Host "ERRO: a pasta do programa nao pode ficar em $pastaConfig (e a pasta da configuracao)." -ForegroundColor Red
@@ -1077,106 +1162,109 @@ if ($keys.Count -gt 0) {
     $script:avisos++
 }
 
-# 5. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
-Write-Host "5. Configuracao (login do ERP e empresa)..." -ForegroundColor Cyan
-$argsConfig = @("configurar.py", "--driver", $driver)
-if ($Perfil) { $argsConfig += @("--perfil", $Perfil) }
-if ($Servidor) { $argsConfig += @("--servidor", $Servidor) }
-if ($Banco) { $argsConfig += @("--banco", $Banco) }
-if ($NaoExigirGerente) { $argsConfig += "--nao-exigir-gerente" }
-& $venvPython @argsConfig
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Configuracao nao concluida. Corrija o problema acima e rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Red
-    Exit-Instalacao "falha" "configurar.py nao concluido (login do ERP, empresa ou conta de leitura)"
-}
+# Passos 5 a 8 so para o perfil desta execucao (nenhum quando so atualiza o programa)
+if (-not $somentePrograma) {
+    # 5. Login do ERP, empresa e conta de leitura (gravados cifrados para este usuario)
+    Write-Host "5. Configuracao (login do ERP e empresa)..." -ForegroundColor Cyan
+    $argsConfig = @("configurar.py", "--driver", $driver)
+    if ($Perfil) { $argsConfig += @("--perfil", $Perfil) }
+    if ($Servidor) { $argsConfig += @("--servidor", $Servidor) }
+    if ($Banco) { $argsConfig += @("--banco", $Banco) }
+    if ($NaoExigirGerente) { $argsConfig += "--nao-exigir-gerente" }
+    & $venvPython @argsConfig
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Configuracao nao concluida. Corrija o problema acima e rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Red
+        Exit-Instalacao "falha" "configurar.py nao concluido (login do ERP, empresa ou conta de leitura)"
+    }
 
-# 6. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
-if (-not $SemClaudeCode) {
-    Write-Host "6. Registrando no Claude Code..." -ForegroundColor Cyan
-    $claude = Find-ClaudeCode
-    if ($claude) {
-        Write-Host "Claude Code: $($claude.Source)"
-        $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
-        foreach ($nome in @($NomeServidorMcp) + $nomesAntigos) {
-            & $claude.Source mcp remove $nome --scope user *> $null  # ok se nao existia
-        }
-        & $claude.Source mcp add --scope user $NomeServidorMcp -- $venvPython @argsServidor
-        $codigo = $LASTEXITCODE
-        $ErrorActionPreference = "Stop"
-        if ($codigo -eq 0) {
-            Write-Host "Claude Code configurado (servidor '$NomeServidorMcp', escopo do usuario)." -ForegroundColor Green
-            $script:aplicativos += "Claude Code"
+    # 6. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
+    if (-not $SemClaudeCode) {
+        Write-Host "6. Registrando no Claude Code..." -ForegroundColor Cyan
+        $claude = Find-ClaudeCode
+        if ($claude) {
+            Write-Host "Claude Code: $($claude.Source)"
+            $ErrorActionPreference = "Continue"  # no PS 5.1, stderr de comando nativo viraria excecao
+            foreach ($nome in @($NomeServidorMcp) + $nomesAntigos) {
+                & $claude.Source mcp remove $nome --scope user *> $null  # ok se nao existia
+            }
+            & $claude.Source mcp add --scope user $NomeServidorMcp -- $venvPython @argsServidor
+            $codigo = $LASTEXITCODE
+            $ErrorActionPreference = "Stop"
+            if ($codigo -eq 0) {
+                Write-Host "Claude Code configurado (servidor '$NomeServidorMcp', escopo do usuario)." -ForegroundColor Green
+                $script:aplicativos += "Claude Code"
+            } else {
+                Write-Host "AVISO: falha ao registrar no Claude Code. Rode manualmente:" -ForegroundColor Yellow
+                $script:avisos++
+                Write-Host "  claude mcp add --scope user $NomeServidorMcp -- `"$venvPython`" `"$scriptServidor`"$opcaoPerfilPy"
+            }
         } else {
-            Write-Host "AVISO: falha ao registrar no Claude Code. Rode manualmente:" -ForegroundColor Yellow
-            $script:avisos++
+            Write-Host "AVISO: Claude Code nao encontrado neste usuario. Depois de instala-lo, rode:" -ForegroundColor Yellow
             Write-Host "  claude mcp add --scope user $NomeServidorMcp -- `"$venvPython`" `"$scriptServidor`"$opcaoPerfilPy"
         }
-    } else {
-        Write-Host "AVISO: Claude Code nao encontrado neste usuario. Depois de instala-lo, rode:" -ForegroundColor Yellow
-        Write-Host "  claude mcp add --scope user $NomeServidorMcp -- `"$venvPython`" `"$scriptServidor`"$opcaoPerfilPy"
     }
-}
 
-# 7. Claude Desktop (se estiver instalado para este usuario)
-if (-not $SemClaudeDesktop) {
-    Write-Host "7. Verificando Claude Desktop..." -ForegroundColor Cyan
-    $caminhosPossiveis = @(
-        Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
-        "$env:APPDATA\Claude"
-    )
-    $configurado = $false
-    foreach ($pasta in $caminhosPossiveis) {
-        if (-not (Test-Path $pasta)) { continue }
-        $configFile = Join-Path $pasta "claude_desktop_config.json"
-        if (Test-Path $configFile) {
-            Copy-Item $configFile "$configFile.bak" -Force
-            $json = Get-Content $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        } else {
-            $json = [PSCustomObject]@{}
-        }
-        $servidorMcp = [PSCustomObject]@{ command = $venvPython; args = @($argsServidor) }
-        if (-not ($json.PSObject.Properties.Name -contains "mcpServers")) {
-            $json | Add-Member -MemberType NoteProperty -Name "mcpServers" -Value ([PSCustomObject]@{}) -Force
-        }
-        foreach ($nome in $nomesAntigos) {
-            if ($json.mcpServers.PSObject.Properties.Name -contains $nome) {
-                $json.mcpServers.PSObject.Properties.Remove($nome)
-                Write-Host "Registro antigo '$nome' removido do Claude Desktop." -ForegroundColor DarkGray
+    # 7. Claude Desktop (se estiver instalado para este usuario)
+    if (-not $SemClaudeDesktop) {
+        Write-Host "7. Verificando Claude Desktop..." -ForegroundColor Cyan
+        $caminhosPossiveis = @(
+            Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+            "$env:APPDATA\Claude"
+        )
+        $configurado = $false
+        foreach ($pasta in $caminhosPossiveis) {
+            if (-not (Test-Path $pasta)) { continue }
+            $configFile = Join-Path $pasta "claude_desktop_config.json"
+            if (Test-Path $configFile) {
+                Copy-Item $configFile "$configFile.bak" -Force
+                $json = Get-Content $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            } else {
+                $json = [PSCustomObject]@{}
             }
+            $servidorMcp = [PSCustomObject]@{ command = $venvPython; args = @($argsServidor) }
+            if (-not ($json.PSObject.Properties.Name -contains "mcpServers")) {
+                $json | Add-Member -MemberType NoteProperty -Name "mcpServers" -Value ([PSCustomObject]@{}) -Force
+            }
+            foreach ($nome in $nomesAntigos) {
+                if ($json.mcpServers.PSObject.Properties.Name -contains $nome) {
+                    $json.mcpServers.PSObject.Properties.Remove($nome)
+                    Write-Host "Registro antigo '$nome' removido do Claude Desktop." -ForegroundColor DarkGray
+                }
+            }
+            $json.mcpServers | Add-Member -MemberType NoteProperty -Name $NomeServidorMcp -Value $servidorMcp -Force
+            [System.IO.File]::WriteAllText($configFile, ($json | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+            Write-Host "Claude Desktop configurado em: $configFile (copia anterior em .bak)" -ForegroundColor Green
+            $configurado = $true
+            if ($script:aplicativos -notcontains "Claude Desktop") { $script:aplicativos += "Claude Desktop" }
         }
-        $json.mcpServers | Add-Member -MemberType NoteProperty -Name $NomeServidorMcp -Value $servidorMcp -Force
-        [System.IO.File]::WriteAllText($configFile, ($json | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
-        Write-Host "Claude Desktop configurado em: $configFile (copia anterior em .bak)" -ForegroundColor Green
-        $configurado = $true
-        if ($script:aplicativos -notcontains "Claude Desktop") { $script:aplicativos += "Claude Desktop" }
+        if (-not $configurado) {
+            Write-Host "Claude Desktop nao encontrado para este usuario (ok se so usar o Claude Code)." -ForegroundColor DarkGray
+        }
     }
-    if (-not $configurado) {
-        Write-Host "Claude Desktop nao encontrado para este usuario (ok se so usar o Claude Code)." -ForegroundColor DarkGray
-    }
-}
 
-# 8. OpenAI Codex (CLI, extensao de IDE e app: ~/.codex/config.toml) e Google Antigravity
-#    (~/.gemini/config/mcp_config.json). O registro e gravado mesmo sem o aplicativo instalado: fica
-#    pronto para quando o usuario conectar o provedor de sua preferencia. Nenhuma senha vai nesses arquivos.
-if (-not ($SemCodex -and $SemAntigravity)) {
-    Write-Host "8. Registrando no OpenAI Codex e no Google Antigravity..." -ForegroundColor Cyan
-    $argsClientes = @("-I", (Join-Path $PSScriptRoot "mcpsql\clientes.py"), "registrar",
-                      "--nome", $NomeServidorMcp, "--python", $venvPython, "--script", $scriptServidor)
-    if ($Perfil) { $argsClientes += @("--perfil", $Perfil) }
-    # PS 5.1 descarta argumento vazio de comando nativo: --antigos so vai quando houver nome antigo
-    if ($nomesAntigos.Count -gt 0) { $argsClientes += @("--antigos", ($nomesAntigos -join ",")) }
-    if ($SemCodex) { $argsClientes += "--sem-codex" }
-    if ($SemAntigravity) { $argsClientes += "--sem-antigravity" }
-    $ErrorActionPreference = "Continue"
-    & $venvPython @argsClientes
-    $codigo = $LASTEXITCODE
-    $ErrorActionPreference = "Stop"
-    if ($codigo -ne 0) {
-        Write-Host "AVISO: algum arquivo nao foi alterado (veja acima). Corrija-o e rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Yellow
-        $script:avisos++
+    # 8. OpenAI Codex (CLI, extensao de IDE e app: ~/.codex/config.toml) e Google Antigravity
+    #    (~/.gemini/config/mcp_config.json). O registro e gravado mesmo sem o aplicativo instalado: fica
+    #    pronto para quando o usuario conectar o provedor de sua preferencia. Nenhuma senha vai nesses arquivos.
+    if (-not ($SemCodex -and $SemAntigravity)) {
+        Write-Host "8. Registrando no OpenAI Codex e no Google Antigravity..." -ForegroundColor Cyan
+        $argsClientes = @("-I", (Join-Path $PSScriptRoot "mcpsql\clientes.py"), "registrar",
+                          "--nome", $NomeServidorMcp, "--python", $venvPython, "--script", $scriptServidor)
+        if ($Perfil) { $argsClientes += @("--perfil", $Perfil) }
+        # PS 5.1 descarta argumento vazio de comando nativo: --antigos so vai quando houver nome antigo
+        if ($nomesAntigos.Count -gt 0) { $argsClientes += @("--antigos", ($nomesAntigos -join ",")) }
+        if ($SemCodex) { $argsClientes += "--sem-codex" }
+        if ($SemAntigravity) { $argsClientes += "--sem-antigravity" }
+        $ErrorActionPreference = "Continue"
+        & $venvPython @argsClientes
+        $codigo = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        if ($codigo -ne 0) {
+            Write-Host "AVISO: algum arquivo nao foi alterado (veja acima). Corrija-o e rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Yellow
+            $script:avisos++
+        }
+        if (-not $SemCodex) { $script:aplicativos += "Codex" }
+        if (-not $SemAntigravity) { $script:aplicativos += "Antigravity" }
     }
-    if (-not $SemCodex) { $script:aplicativos += "Codex" }
-    if (-not $SemAntigravity) { $script:aplicativos += "Antigravity" }
 }
 
 # Perfis extras escolhidos no inicio: o proprio instalador, um de cada vez (formulario, login do ERP, empresa e
@@ -1217,26 +1305,24 @@ if (-not $SemClaudeDesktop -and -not $NaoFecharClaude) {
 
 Add-Historico $script:evento $(if ($script:avisos -gt 0) { "concluida_com_avisos" } else { "concluida" })
 Write-Host "=== Instalacao concluida ===" -ForegroundColor Green
-Write-Host "Servidor '$NomeServidorMcp' registrado. Conferir em cada aplicativo:"
-Write-Host "  Claude Code:     claude mcp list   (ou /mcp numa sessao nova)"
-Write-Host "  Claude Desktop:  abra de novo e confira o servidor na lista de conectores"
-Write-Host "  OpenAI Codex:    codex mcp list    (ou /mcp numa sessao nova; no app, reabra)"
-Write-Host "  Antigravity:     painel do agente > ... > MCP Servers > Manage MCP Servers (atualize ou reabra o app)"
-Write-Host "Sessoes ja abertas nao foram encerradas: o servidor aparece nas proximas."
-Write-Host "Logs de acesso:        $pastaLogs (ou %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs, se a pasta nao puder ser usada)"
-Write-Host "Trocar empresa/base:   .\instalar.ps1 -SomenteConfigurar$opcaoPerfil"
-Write-Host "Ver configuracao:      .\.venv\Scripts\python.exe configurar.py --mostrar$opcaoPerfilPy"
-Write-Host "Mais uma base:         .\instalar.ps1 -SomenteConfigurar -Perfil <nome>   (ex.: perfil2)"
-Write-Host "Desinstalar:           .\desinstalar.ps1   (todos os perfis; so este: .\desinstalar.ps1 -Perfil <nome>)"
-# Outros perfis deste usuario (cada um e reconfigurado com o proprio -Perfil)
-$outros = @()
-if (Test-Path -LiteralPath (Join-Path $pastaConfig "config.json")) { $outros += "padrao" }
-$outros += @(Get-ChildItem -LiteralPath $pastaConfig -Filter "config_*.json" -File -ErrorAction SilentlyContinue |
-    ForEach-Object { $_.BaseName.Substring(7) } | Where-Object { $_ -cmatch '^[a-z0-9][a-z0-9_-]{0,23}$' })
-$outros = @($outros | Where-Object { $_ -ne $nomePerfil -and $perfisExtras -notcontains $_ })
-if ($perfisExtras.Count -gt 0) {
-    Write-Host "Perfis desta instalacao: $nomePerfil ('$NomeServidorMcp') e $(($perfisExtras | ForEach-Object { "$_ ('mcp-sql-ceosoftware-$_')" }) -join ', ')."
+# Perfis desta execucao (o desta execucao e os extras) e os que ja existiam (nao alterados)
+$destaVez = @($(if (-not $somentePrograma) { $Perfil }) + $perfisExtras)
+$todos = Get-PerfisExistentes
+$outros = @($todos | Where-Object { $destaVez -notcontains $_ })
+if ($destaVez.Count -gt 0) {
+    Write-Host "Perfis configurados agora: $(($destaVez | ForEach-Object { Format-Perfil $_ }) -join ', ')."
 }
 if ($outros.Count -gt 0) {
-    Write-Host "Outros perfis deste usuario: $($outros -join ', ') (nao foram alterados)." -ForegroundColor DarkGray
+    Write-Host "Perfis que ja existiam (nao alterados): $(($outros | ForEach-Object { Format-Perfil $_ }) -join ', ')." -ForegroundColor DarkGray
 }
+Write-Host "Conferir os servidores em cada aplicativo:"
+Write-Host "  Claude Code:     claude mcp list   (ou /mcp numa sessao nova)"
+Write-Host "  Claude Desktop:  abra de novo e confira os servidores na lista de conectores"
+Write-Host "  OpenAI Codex:    codex mcp list    (ou /mcp numa sessao nova; no app, reabra)"
+Write-Host "  Antigravity:     painel do agente > ... > MCP Servers > Manage MCP Servers (atualize ou reabra o app)"
+Write-Host "Sessoes ja abertas nao foram encerradas: os servidores aparecem nas proximas."
+Write-Host "Logs de acesso:        $pastaLogs (ou %LOCALAPPDATA%\CEOSoftware\mcp-sql\logs, se a pasta nao puder ser usada)"
+Write-Host "Trocar empresa/base:   .\instalar.ps1 -SomenteConfigurar -Perfil <nome>"
+Write-Host "Ver configuracao:      .\.venv\Scripts\python.exe configurar.py --mostrar --perfil <nome>"
+Write-Host "Mais um perfil:        .\instalar.ps1   (informe quantos perfis novos)  ou  .\instalar.ps1 -SomenteConfigurar -Perfil <nome novo>"
+Write-Host "Desinstalar:           .\desinstalar.ps1   (todos os perfis; so um: .\desinstalar.ps1 -Perfil <nome>)"
