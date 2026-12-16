@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.15 rev. 4
+> Versão: 26.12.16 rev. 1
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -183,7 +183,7 @@ Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma 
 
 ### Várias empresas na mesma base
 
-Na escolha da empresa, o `configurar.py` mostra só as empresas que estão em `Usuarios.EmpresasAutorizado` do usuário do ERP que fez o login. Dá para escolher uma (`1`), várias (`1,3`) ou todas (`T`).
+Na escolha da empresa, o `configurar.py` mostra só as empresas que estão em `Usuarios.EmpresasAutorizado` do usuário do ERP que fez o login. Quando o campo tem só vírgula (`,`), o padrão do ERP para "todas as empresas", aparecem todas as empresas da base; vazio ou NULL não libera nenhuma. Dá para escolher uma (`1`), várias (`1,3`) ou todas (`T`).
 
 - **Consultas:** com várias empresas, o filtro passa a ser `CodEmpresa IN (...)` em toda tabela e view que tem a coluna de empresa. Os resultados trazem as empresas juntas, e as instruções orientam a IA a agrupar por `CodEmpresa` quando a pergunta for por empresa.
 - **Licença:** ela precisa incluir o CNPJ de **cada** empresa escolhida. Se uma delas não estiver liberada (fora do `.key`, vencida ou com o usuário fora da licença), o MCP recusa tudo e a mensagem cita a empresa. Para usar só as licenciadas, rode o `configurar.py` de novo e escolha só elas.

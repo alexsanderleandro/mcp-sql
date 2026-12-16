@@ -1,1 +1,1 @@
-VERSION = "26.12.15 rev. 4"
+VERSION = "26.12.16 rev. 1"

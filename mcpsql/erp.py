@@ -3,7 +3,8 @@ Login do ERP (padrão CEOSoftware), usado só pelo configurar.py
 ==============================================================
 Adaptado de CSAgente/common/authentication.py (verify_user e list_companies), com as mesmas
 regras: senha validada pela dbo.csspValidaSenha, usuário ativo, (opcional) gerente, e a empresa
-precisa estar em EmpresasAutorizado.
+precisa estar em EmpresasAutorizado. No ERP, EmpresasAutorizado só com vírgula(s) (",") quer dizer
+todas as empresas da base; vazio ou NULL, nenhuma.
 
 A conexão usada aqui é a da conta de login (csagente_login ou Windows), cuja senha é digitada
 na hora e nunca gravada. O servidor MCP não usa este módulo.
@@ -35,6 +36,14 @@ class UsuarioErp:
     codigo: int
     nome: str
     empresas_autorizadas: Set[str]
+    todas_empresas: bool = False  # EmpresasAutorizado = "," (padrão do ERP para todas as empresas)
+
+
+def todas_autorizadas(empresas_autorizado: Optional[str]) -> bool:
+    """True quando EmpresasAutorizado tem só vírgula(s), sem nenhum código: o ERP grava "," para o usuário
+    que acessa todas as empresas da base. Vazio ou NULL não libera nada."""
+    texto = str(empresas_autorizado or "").strip()
+    return bool(texto) and not texto.replace(",", "").strip()
 
 
 def codigos_autorizados(empresas_autorizado: Optional[str]) -> Set[str]:
@@ -76,6 +85,7 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
         codigo=int(row[0]) if row[0] is not None else 0,
         nome=str(row[1] or usuario),
         empresas_autorizadas=codigos_autorizados(row[4]),
+        todas_empresas=todas_autorizadas(row[4]),
     )
 
 
@@ -95,8 +105,10 @@ def listar_empresas(conn: pyodbc.Connection, somente_ativas: bool = False) -> Li
 
 def empresas_do_usuario(conn: pyodbc.Connection, usuario: UsuarioErp,
                         somente_ativas: bool = False) -> List[Tuple[str, str]]:
-    """Empresas da base que estão em EmpresasAutorizado do usuário. LoginNegado se nenhuma."""
-    empresas = [(c, n) for c, n in listar_empresas(conn, somente_ativas) if c in usuario.empresas_autorizadas]
+    """Empresas da base que estão em EmpresasAutorizado do usuário (todas, quando o campo é ","). LoginNegado
+    se nenhuma."""
+    empresas = [(c, n) for c, n in listar_empresas(conn, somente_ativas)
+                if usuario.todas_empresas or c in usuario.empresas_autorizadas]
     if not empresas:
         raise LoginNegado("Usuário sem empresas autorizadas nesta base.")
     return sorted(empresas, key=lambda e: (e[1].casefold(), e[0]))

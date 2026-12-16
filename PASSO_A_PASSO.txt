@@ -242,7 +242,8 @@ PASSO 5 - Responder o instalador
    - senha do csagente_login (não é gravada)
    - usuário e senha do ERP
    - empresa(s): o número de uma (ex.: 1), vários separados por vírgula (ex.: 1,3) ou T para todas.
-     Só aparecem as empresas autorizadas para o usuário no ERP. Com várias, a licença precisa
+     Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o
+     EmpresasAutorizado dele é só uma vírgula). Com várias, a licença precisa
      incluir o CNPJ de cada uma; se faltar uma, o MCP fica indisponível para todas.
    - senha do csagente_leitura
 4. No final, a licença é validada na CSAPI. Deve aparecer "Licença liberada".
