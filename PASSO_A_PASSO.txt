@@ -19,6 +19,7 @@ ANTES DE COMEÇAR (confira)
 [ ] Nome do servidor SQL e do banco do ERP
     (vários servidores/bancos para o mesmo usuário: um perfil para cada um, ver PASSO 5;
      tenha o servidor, o banco e as senhas de cada um, e um nome curto para cada perfil a mais, ex.: perfil2)
+[ ] O servidor SQL aceita contas SQL (modo misto de autenticação; PASSO 0, item "Antes")
 [ ] As contas csagente_login e csagente_leitura existem no servidor SQL (PASSO 0, em cada servidor)
 [ ] Senha do csagente_login
 [ ] Senha do csagente_leitura
@@ -37,6 +38,24 @@ O que cria:
                     dbo.Usuarios e dbo.Empresas. A senha é pedida na instalação e não é gravada.
   csagente_leitura  usada pela IA: lê todas as tabelas (db_datareader), MENOS dbo.Usuarios.
                     Não grava nem altera nada. A senha fica cifrada na máquina do usuário.
+
+Antes: o servidor precisa aceitar contas SQL (modo misto de autenticação)
+  As duas contas são contas SQL (usuário e senha do SQL Server). Se o servidor aceitar só a
+  autenticação do Windows, ele recusa as duas com qualquer senha, e a instalação mostra
+  "Login failed for user 'csagente_login'. (18456)". Confira no Management Studio:
+
+    SELECT SERVERPROPERTY('IsIntegratedSecurityOnly') AS somente_windows;
+
+  0 = modo misto (certo, pode seguir). 1 = só Windows: mude antes de continuar:
+    a. Botão direito no servidor > Propriedades > Segurança > marque
+       "Modo de Autenticação do SQL Server e do Windows" > OK.
+       (ou em T-SQL:
+        EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer',
+             N'LoginMode', REG_DWORD, 2; )
+    b. Reinicie o serviço do SQL Server: a mudança só vale depois disso. O reinício derruba as
+       conexões do ERP por alguns segundos: faça num horário sem uso.
+  O modo misto não muda nada para quem já entra com o usuário do Windows: só passa a aceitar
+  também as contas SQL.
 
 Como rodar:
   1. Copie o script abaixo (de "USE master;" até "PRINT N'Concluído.';") para uma consulta nova.
@@ -150,6 +169,27 @@ Conferir (opcional), numa base do ERP: as duas linhas abaixo têm que dar erro d
       SELECT TOP 1 * FROM dbo.Usuarios;
       UPDATE dbo.Empresas SET NomeEmpresa = NomeEmpresa WHERE 1 = 0;
     REVERT;
+
+Se a instalação mostrar "Login failed for user 'csagente_login'" (ou 'csagente_leitura'):
+  o motivo exato fica no log do SQL Server. Rode, no servidor que deu o erro:
+
+    EXEC xp_readerrorlog 0, 1, N'csagente_login';      -- ou N'csagente_leitura'
+
+  Leia o "Reason" (ou o "State") da linha mais recente:
+    Server is configured for Integrated authentication only (State 58)
+                                   servidor só com autenticação do Windows: veja "Antes" acima
+    Password did not match (State 8)
+                                   senha errada: confira o teclado da sessão do usuário (layout,
+                                   Caps Lock; digite a senha no Bloco de Notas para ver) ou
+                                   redefina a senha rodando o script de novo
+    Could not find a login (State 5)
+                                   a conta não existe neste servidor: rode o script nele
+    Login is disabled (State 7)    conta desativada: ALTER LOGIN csagente_login ENABLE;
+    password must be changed (State 18)
+                                   rode o script de novo (ele redefine a senha)
+  A conta é SQL: o usuário do Windows de quem instala não influi no login dela.
+  Muitas tentativas com a senha errada podem bloquear a conta ("account is currently locked
+  out"): rodar o script de novo desbloqueia.
 
 Depois de uma atualização do ERP que recria a dbo.csspValidaSenha ou a dbo.Usuarios, as
 permissões dessas duas se perdem: rode o script de novo (com as mesmas senhas) ou o
