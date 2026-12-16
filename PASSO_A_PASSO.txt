@@ -264,6 +264,10 @@ Licença recusada (no PASSO 5, no --testar ou na ferramenta situacao_licenca do 
     sem_conexao              a máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado
                              até o fim do dia; no dia seguinte precisa validar de novo.
 
+Corrigiu a licença e o aplicativo de IA continua só com a situacao_licenca:
+    saia do aplicativo por completo (no Claude Desktop: ícone perto do relógio > Sair),
+    abra de novo e comece uma conversa nova.
+
 Copiar ou trocar a licença depois da instalação:
 
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\<arquivo novo>.key"
