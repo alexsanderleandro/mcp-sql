@@ -1,0 +1,95 @@
+ACESSO REMOTO AO MCP SQL - PARTE 1: COMPUTADOR DO ESCRITÓRIO
+============================================================
+
+O computador do escritório roda as consultas; o celular só envia as perguntas e mostra as respostas.
+Faça uma vez por computador, com o usuário do Windows que tem o MCP instalado.
+
+
+ANTES DE COMEÇAR
+----------------
+[ ] MCP SQL instalado e funcionando no Claude Desktop ou no Claude Code deste usuário
+[ ] Conta Claude com plano Pro, Max, Team ou Enterprise (chave de API não serve)
+    Team/Enterprise: o administrador liga "Remote Control" em claude.ai/admin-settings/claude-code
+[ ] Claude Code instalado (o do VS Code serve)
+
+
+PASSO 1 - Deixar o comando claude disponível no PowerShell (uma vez)
+--------------------------------------------------------------------
+Num PowerShell NORMAL (não "Executar como administrador"):
+
+    [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path","User") + ";$env:USERPROFILE\.local\bin", "User")
+
+Não mostra nada. Feche o PowerShell, abra outro e confira:
+
+    claude --version
+
+Deve mostrar a versão do Claude Code (ex.: 2.1.347 (Claude Code)).
+Se pedir login: rode "claude", digite /login e entre com a conta do claude.ai.
+
+
+PASSO 2 - Conferir os perfis do MCP no Claude Code
+--------------------------------------------------
+
+    claude mcp list
+
+Cada perfil deve aparecer como mcp-sql-ceosoftware-<perfil> ... Connected.
+
+
+PASSO 3 - Criar uma pasta só para as sessões remotas (uma vez)
+--------------------------------------------------------------
+As sessões abertas pelo celular podem ler e alterar os arquivos da pasta onde o comando roda.
+Use uma pasta vazia, nunca a pasta do usuário (C:\Users\<usuário>):
+
+    New-Item -ItemType Directory -Force C:\CEOSoftware\consultas | Out-Null
+
+
+PASSO 4 - Impedir a suspensão do computador (uma vez)
+-----------------------------------------------------
+Configurações > Sistema > Energia > Suspensão: "Nunca" (pelo menos ligado na tomada).
+Computador suspenso ou desligado = sessão fora do ar.
+
+
+PASSO 5 - Ligar o acesso remoto (cada vez que for sair do escritório)
+---------------------------------------------------------------------
+Num PowerShell NORMAL (não administrador), digitando ou colando o comando UMA vez só:
+
+    cd C:\CEOSoftware\consultas
+    claude remote-control --name "ERP escritorio"
+
+Responda "y" em:
+  Trust C:\CEOSoftware\consultas? [y/N]
+  Enable Remote Control? (y/n)        (só na primeira vez)
+
+Deve aparecer "Connected" e o nome "ERP escritorio".
+DEIXE A JANELA ABERTA. Tecla espaço mostra o QR code para o celular.
+
+
+Atalho: o arquivo ligar_acesso_remoto.cmd faz este passo com clique duplo (confere se a janela não está
+como administrador, acha o Claude Code e cria a pasta). Guarde-o FORA de C:\CEOSoftware\consultas,
+por exemplo na Área de Trabalho.
+
+
+DESLIGAR
+--------
+Ctrl+C na janela do PowerShell.
+
+
+SE ALGO DER ERRADO
+------------------
+"claude não é reconhecido"         refaça o passo 1 e abra um PowerShell NOVO
+"Unknown argument: claude"         o comando foi colado duas vezes na mesma linha: cole uma vez só
+Janela com "Administrador" no título
+                                   feche e abra um PowerShell normal (as sessões teriam direitos
+                                   de administrador no computador)
+Sessão sumiu do celular            a internet do escritório caiu por mais de ~10 minutos, o
+                                   computador suspendeu ou a janela foi fechada: rode o passo 5 de novo
+Perfil do MCP sem "Connected"      teste o perfil:
+                                   C:\CEOSoftware\mcp-sql\.venv\Scripts\python.exe C:\CEOSoftware\mcp-sql\configurar.py --testar --perfil <perfil>
+
+
+BOM SABER
+---------
+- As consultas, a licença e as senhas do banco ficam no computador do escritório. Ele só faz
+  conexões de saída; nenhuma porta fica aberta para a internet.
+- Enquanto a sessão está conectada, a conversa (com os resultados das consultas) fica nos
+  servidores da Anthropic, como no Claude Desktop.
