@@ -1,0 +1,112 @@
+MCP SQL PELO CELULAR - CLAUDE, CODEX (CHATGPT) E ANTIGRAVITY
+============================================================
+
+Como funciona: o aplicativo de IA continua rodando no computador do escritório, onde o MCP está
+instalado. O celular só manda as perguntas e mostra as respostas. A licença, as senhas e o acesso
+ao banco não saem do computador.
+
+Vale para os três:
+- O computador precisa ficar LIGADO, sem suspender, com a internet funcionando e o aplicativo aberto.
+  Em Configurações > Sistema > Energia, deixe "Suspender" em "Nunca" quando estiver conectado na tomada.
+- O celular e o computador usam a MESMA conta do provedor.
+- Pergunte citando o perfil do MCP. Os perfis têm a mesma descrição, e sem o nome a IA pode
+  consultar o banco errado. Exemplo:
+
+      Usando o MCP do perfil ceosft-serv2, quais RDMs foram abertas hoje?
+
+- Aprove no celular o uso das ferramentas do MCP quando a IA pedir.
+- A conversa, com os resultados das consultas, fica nos servidores do provedor, como no computador.
+- Não use as opções que rodam "na nuvem" (Remote Agents do Antigravity, tarefas na nuvem do Codex,
+  chat comum do ChatGPT ou do claude.ai): lá o MCP do escritório não existe e a IA responde que não
+  consegue acessar o banco.
+
+
+1. CLAUDE (Claude Code + app Claude)                                         testado: funciona
+---------------------------------------------------------------------------------------------
+
+No computador (uma vez):
+  1. Num PowerShell normal (não administrador), coloque o Claude Code no PATH e abra outro PowerShell:
+
+       [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path","User") + ";$env:USERPROFILE\.local\bin", "User")
+
+  2. Confira os perfis do MCP:  claude mcp list   (devem aparecer como "Connected")
+  3. Copie o ligar_acesso_remoto.cmd para a Área de Trabalho (fora de C:\CEOSoftware\consultas).
+
+Toda vez que for sair do escritório:
+  4. Clique duas vezes no ligar_acesso_remoto.cmd (sem "Executar como administrador").
+     Na primeira vez, responda "y" às perguntas. Deve aparecer "Connected".
+     DEIXE A JANELA ABERTA. Para desligar: Ctrl+C na janela.
+
+No celular:
+  5. Instale o app Claude e entre com a mesma conta.
+  6. Toque em Code e escolha "ERP escritorio" (ícone de computador com ponto verde).
+     Se não aparecer: tecle espaço na janela do computador e leia o QR code.
+
+Detalhes: REMOTO_desktop.txt e REMOTO_celular.txt.
+
+
+2. CODEX (ChatGPT)                                                           testado: funciona
+---------------------------------------------------------------------------------------------
+
+No computador (uma vez):
+  1. Abra o Codex Desktop (ou o app ChatGPT para desktop) com a sua conta.
+  2. Em Configurações > Conexões, escolha "Control this Mac or PC" (ou "Set up Codex mobile") e
+     aprove o acesso remoto. Aparece um QR code. Os nomes dos menus mudam com as versões.
+
+No celular (uma vez):
+  3. Instale o app ChatGPT (Play Store ou App Store) e entre com a mesma conta e o mesmo workspace.
+  4. Leia o QR code PELO APP ChatGPT e aprove a conexão até o fim.
+     ATENÇÃO: pelo navegador do celular o pareamento não termina, e o computador fica esperando.
+  5. Confira no computador: o celular aparece na lista de dispositivos conectados.
+
+Para usar:
+  6. Deixe o Codex Desktop aberto no computador.
+  7. No app ChatGPT, abra o Codex (ou "Remote"), escolha o computador (ex.: CEOSOFT-008) e pergunte.
+
+Se o pareamento falhar no Android mesmo pelo app:
+  - feche o Codex Desktop por completo (inclusive o ícone perto do relógio) e force a parada do app
+    ChatGPT no celular; abra os dois e gere um QR code novo;
+  - se a tela do computador tiver as abas Android e iOS, leia o QR code da aba iOS.
+
+
+3. ANTIGRAVITY (Google)                                                      ainda não testado
+---------------------------------------------------------------------------------------------
+
+No computador (uma vez):
+  1. Abra o Antigravity e vá em Configurações (Ctrl + ,) > Application.
+  2. Ligue "Enable Remote Control" e dê um nome à máquina (ex.: ERP escritorio).
+  Vale para conta Google pessoal, Gemini Team e Google Workspace (se o administrador liberar).
+  Não vale para Gemini Enterprise no Google Cloud.
+
+No celular:
+  3. Não há app próprio: abra antigravity.google.com no navegador e entre com a mesma conta Google.
+  4. Escolha a máquina (barra de cima) e o projeto, e pergunte.
+  5. Opcional: no menu do navegador, "Adicionar à tela inicial", para abrir como app e receber avisos.
+
+No primeiro uso, faça uma consulta e confirme que a resposta trouxe dados do ERP: a documentação do
+Google não diz se a sessão remota carrega os MCP do computador.
+
+
+PRIMEIRO TESTE (QUALQUER PROVEDOR)
+----------------------------------
+Pergunte pelo celular, citando um perfil:
+
+    Usando o MCP do perfil ceosoft-008, quantas vendas houve neste mês?
+
+Se a resposta trouxer números do ERP, está funcionando. Para confirmar que a consulta rodou no
+computador, veja o log C:\CEOSoftware\mcp-ceosoftware\Logs\mcp-sql_<usuário do Windows>.log: cada
+consulta aparece com o aplicativo que a fez (ex.: codex-mcp-client, antigravity-client).
+
+
+SE ALGO DER ERRADO
+------------------
+A IA diz que não consegue acessar o banco
+                                   a conversa não está rodando no computador: confira se escolheu o
+                                   computador (e não um ambiente na nuvem) e se o aplicativo está
+                                   aberto nele
+Não encontrou dados que existem    a IA consultou outro perfil: repita a pergunta citando o perfil certo
+O computador não aparece no celular
+                                   mesma conta nos dois? computador ligado, sem suspender, com o
+                                   aplicativo aberto? (no Claude, a janela mostra "Connected")
+"MCP indisponível" por licença     peça "mostre a situação da licença" (ferramenta situacao_licenca)
+                                   e veja o motivo
