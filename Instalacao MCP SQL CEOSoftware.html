@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP SQL CEOSoftware - Instalação no cliente</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2933; --muted:#616e7c; --line:#e1e5ea;
+    --accent:#1d5fd1; --accent-soft:#e8f0fd; --ok:#1a7f4b; --ok-soft:#e6f5ec;
+    --warn:#a15c00; --warn-soft:#fff4e0; --err:#b42318; --err-soft:#fdecea;
+    --code:#0f1b2d; --code-ink:#e6edf7;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:70px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header.top{background:#12233f;color:#fff;padding:28px 20px 24px}
+  header.top .in{max-width:900px;margin:0 auto}
+  header.top h1{margin:0 0 6px;font-size:1.6rem}
+  header.top p{margin:0;color:#b9c7dc}
+  nav{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line)}
+  nav .in{max-width:900px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 12px}
+  nav a{white-space:nowrap;text-decoration:none;color:var(--ink);font-size:.88rem;padding:6px 11px;border-radius:999px;background:var(--bg)}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  main{max-width:900px;margin:0 auto;padding:22px 16px 80px}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 22px 18px;margin:0 0 18px}
+  .step-head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+  .num{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700}
+  .num.z{background:#5b3fd1}
+  h2{margin:0;font-size:1.25rem}
+  h3{margin:20px 0 8px;font-size:1.02rem}
+  p{margin:8px 0}
+  ul,ol{padding-left:22px;margin:8px 0}
+  li{margin:4px 0}
+  .muted{color:var(--muted)}
+  .box{border-radius:10px;padding:12px 14px;margin:12px 0;border:1px solid}
+  .box.info{background:var(--accent-soft);border-color:#c5d8f7}
+  .box.warn{background:var(--warn-soft);border-color:#f2d9a8}
+  .box.ok{background:var(--ok-soft);border-color:#bfe3cd}
+  .box b.t{display:block;margin-bottom:2px}
+  code{font-family:Consolas,"SF Mono",Menlo,monospace;font-size:.88em;background:#eef1f5;padding:1px 6px;border-radius:5px}
+  .cmd{position:relative;margin:10px 0}
+  .cmd pre{margin:0;background:var(--code);color:var(--code-ink);border-radius:10px;padding:14px 84px 14px 14px;overflow-x:auto;font:.86rem/1.5 Consolas,"SF Mono",Menlo,monospace;white-space:pre}
+  .cmd pre.wrap{white-space:pre-wrap;word-break:break-all}
+  .copy{position:absolute;top:8px;right:8px;border:0;background:#2b4066;color:#fff;border-radius:7px;padding:5px 11px;font-size:.78rem;cursor:pointer}
+  .copy:hover{background:#3a5589}
+  .copy.done{background:var(--ok)}
+  .check{list-style:none;padding:0;margin:8px 0}
+  .check li{margin:0;border-bottom:1px solid var(--line)}
+  .check li:last-child{border:0}
+  .check label{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;cursor:pointer}
+  .check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--ok)}
+  .check input:checked + span{color:var(--muted);text-decoration:line-through}
+  .check small{display:block;color:var(--muted);text-decoration:none}
+  details{border:1px solid var(--line);border-radius:10px;margin:10px 0;background:#fcfcfd}
+  details>summary{cursor:pointer;padding:11px 14px;font-weight:600;list-style:none}
+  details>summary::before{content:"▸ ";color:var(--accent)}
+  details[open]>summary::before{content:"▾ "}
+  details>.body{padding:0 14px 12px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.93rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--bg);font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  td:first-child{white-space:nowrap}
+  .mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:12px 0}
+  .mini div{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fcfcfd}
+  .mini b{display:block;margin-bottom:4px}
+  .tag{display:inline-block;font-size:.72rem;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;vertical-align:middle}
+  @media print{nav,.copy{display:none}body{background:#fff}section.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="in">
+    <h1>MCP SQL CEOSoftware</h1>
+    <p>Passo a passo da instalação no cliente</p>
+  </div>
+</header>
+
+<nav><div class="in">
+  <a href="#pacote">Pacote</a>
+  <a href="#conferir">Conferir</a>
+  <a href="#p0">Passo 0</a>
+  <a href="#p1">1</a>
+  <a href="#p2">2</a>
+  <a href="#p3">3</a>
+  <a href="#p4">4</a>
+  <a href="#p5">5</a>
+  <a href="#p6">6</a>
+  <a href="#erros">Se algo der errado</a>
+  <a href="#onde">Onde ficam as coisas</a>
+</div></nav>
+
+<main>
+
+<section class="card" id="pacote">
+  <h2>Pacote</h2>
+  <ul>
+    <li><code>mcp-sql-ceosoftware_&lt;versão&gt;.zip</code> — o programa</li>
+    <li><code>Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key</code> — licença do cliente, gerada no CSLicenca</li>
+    <li>Este arquivo</li>
+  </ul>
+</section>
+
+<section class="card" id="conferir">
+  <h2>Conferir antes de começar</h2>
+  <p class="muted">Clique para marcar o que já está pronto.</p>
+  <ul class="check">
+    <li><label><input type="checkbox"><span>Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário
+      <small>Codex e Antigravity também funcionam; ficam registrados mesmo se ainda não estiverem instalados.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Nome do servidor SQL e do banco do ERP
+      <small>Vários servidores/bancos para o mesmo usuário: um perfil para cada um (ver Passo 5). Tenha o servidor, o banco e as senhas de cada um, e um nome curto para cada perfil, ex.: matriz.</small></span></label></li>
+    <li><label><input type="checkbox"><span>O servidor SQL aceita contas SQL (modo misto de autenticação)
+      <small>Ver Passo 0, item "Antes".</small></span></label></li>
+    <li><label><input type="checkbox"><span>As contas <code>csagente_login</code> e <code>csagente_leitura</code> existem no servidor SQL
+      <small>Ver Passo 0, em cada servidor.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Senha do <code>csagente_login</code></span></label></li>
+    <li><label><input type="checkbox"><span>Senha do <code>csagente_leitura</code></span></label></li>
+    <li><label><input type="checkbox"><span>Usuário e senha do ERP <small>Usuário ativo e gerente, incluído na licença.</small></span></label></li>
+    <li><label><input type="checkbox"><span>A máquina acessa o SQL Server e a internet
+      <small>Validação da licença e download do Python e das dependências.</small></span></label></li>
+  </ul>
+</section>
+
+<section class="card" id="p0">
+  <div class="step-head"><div class="num z">0</div><h2>Criar as contas no SQL Server <span class="tag">uma vez por servidor SQL</span></h2></div>
+  <p><b>Quem roda:</b> alguém com <code>sysadmin</code> no servidor (o <code>sa</code>, por exemplo), no SQL Server Management Studio.</p>
+
+  <div class="mini">
+    <div><b>csagente_login</b>Usada só para validar o login do ERP: executa a <code>dbo.csspValidaSenha</code> e lê só as colunas de <code>dbo.Usuarios</code> e <code>dbo.Empresas</code> usadas na validação (não lê as senhas). A senha é pedida na instalação e <b>não é gravada</b>.</div>
+    <div><b>csagente_leitura</b>Usada pela IA: lê todas as tabelas (<code>db_datareader</code>), <b>menos</b> <code>dbo.Usuarios</code> e as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views. Não grava nem altera nada. A senha fica cifrada na máquina do usuário.</div>
+  </div>
+
+  <h3>Antes: o servidor precisa aceitar contas SQL (modo misto)</h3>
+  <p>As duas contas são contas SQL (usuário e senha do SQL Server). Se o servidor aceitar só a autenticação do Windows, ele recusa as duas com qualquer senha, e a instalação mostra <code>Login failed for user 'csagente_login'. (18456)</code>. Confira no Management Studio:</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>SELECT SERVERPROPERTY('IsIntegratedSecurityOnly') AS somente_windows;</pre></div>
+  <p><b>0</b> = modo misto (certo, pode seguir). &nbsp; <b>1</b> = só Windows: mude antes de continuar.</p>
+
+  <details>
+    <summary>Como mudar para modo misto (se deu 1)</summary>
+    <div class="body">
+      <ol>
+        <li>Botão direito no servidor &gt; Propriedades &gt; Segurança &gt; marque <b>"Modo de Autenticação do SQL Server e do Windows"</b> &gt; OK.<br>
+          Ou em T-SQL:
+          <div class="cmd"><button class="copy">Copiar</button><pre>EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer',
+     N'LoginMode', REG_DWORD, 2;</pre></div>
+        </li>
+        <li><b>Reinicie o serviço do SQL Server</b>: a mudança só vale depois disso.</li>
+      </ol>
+      <div class="box warn"><b class="t">Atenção</b>O reinício derruba as conexões do ERP por alguns segundos: faça num horário sem uso.</div>
+      <p class="muted">O modo misto não muda nada para quem já entra com o usuário do Windows: só passa a aceitar também as contas SQL.</p>
+    </div>
+  </details>
+
+  <h3>Como rodar</h3>
+  <ol>
+    <li>Copie o script abaixo (de <code>USE master;</code> até <code>PRINT N'Concluído.';</code>) para uma consulta nova.</li>
+    <li>Troque os dois <code>TROQUE-AQUI</code> por <b>senhas fortes e diferentes entre si</b>. Guarde as duas: a instalação pede as duas senhas.</li>
+    <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (N colunas sensíveis protegidas)</code> para cada base do ERP e <code>Concluído.</code> no final.</li>
+  </ol>
+  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo).</div>
+
+  <details open>
+    <summary>Script SQL (clique para recolher)</summary>
+    <div class="body">
+<div class="cmd"><button class="copy">Copiar script</button><pre>USE master;
+SET NOCOUNT ON;
+
+DECLARE @SenhaLogin   nvarchar(128) = N'TROQUE-AQUI';
+DECLARE @SenhaLeitura nvarchar(128) = N'TROQUE-AQUI';
+
+IF @SenhaLogin IN (N'', N'trocar') OR @SenhaLeitura IN (N'', N'trocar')
+   OR @SenhaLogin LIKE N'TROQUE-%' OR @SenhaLeitura LIKE N'TROQUE-%'
+   OR @SenhaLogin LIKE N'Trocar%' OR @SenhaLeitura LIKE N'Trocar%'
+   OR @SenhaLogin = @SenhaLeitura
+BEGIN
+    RAISERROR(N'Defina as senhas no início do script antes de executar.', 16, 1);
+    RETURN;
+END;
+
+DECLARE @sql nvarchar(max);
+
+-- logins do servidor (idioma us_english: necessário para abrir a conexão)
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'csagente_login')
+BEGIN
+    SET @sql = N'CREATE LOGIN csagente_login WITH PASSWORD = ' + QUOTENAME(@SenhaLogin, '''')
+             + N', CHECK_POLICY = ON, DEFAULT_DATABASE = master, DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_login criado.';
+END
+ELSE
+BEGIN
+    SET @sql = N'ALTER LOGIN csagente_login WITH PASSWORD = ' + QUOTENAME(@SenhaLogin, '''')
+             + N', DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_login já existia: senha e idioma (us_english) atualizados.';
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'csagente_leitura')
+BEGIN
+    SET @sql = N'CREATE LOGIN csagente_leitura WITH PASSWORD = ' + QUOTENAME(@SenhaLeitura, '''')
+             + N', CHECK_POLICY = ON, DEFAULT_DATABASE = master, DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_leitura criado.';
+END
+ELSE
+BEGIN
+    SET @sql = N'ALTER LOGIN csagente_leitura WITH PASSWORD = ' + QUOTENAME(@SenhaLeitura, '''')
+             + N', DEFAULT_LANGUAGE = us_english;';
+    EXEC (@sql);
+    PRINT N'Login csagente_leitura já existia: senha e idioma (us_english) atualizados.';
+END;
+
+-- permissões em cada base do ERP (as que têm a dbo.csspValidaSenha)
+DECLARE @db sysname;
+DECLARE bases CURSOR LOCAL FAST_FORWARD FOR
+    SELECT name FROM sys.databases
+    WHERE database_id &gt; 4 AND state_desc = N'ONLINE' AND is_read_only = 0
+    ORDER BY name;
+
+OPEN bases;
+FETCH NEXT FROM bases INTO @db;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @sql = N'USE ' + QUOTENAME(@db) + N';
+IF OBJECT_ID(N''dbo.csspValidaSenha'', N''P'') IS NOT NULL
+BEGIN
+    -- conta do login: só a procedure e as colunas lidas na validação (dbo.Usuarios guarda as senhas do ERP
+    -- e dbo.Empresas a senha do e-mail: a conta não lê essas colunas)
+    IF USER_ID(N''csagente_login'') IS NULL CREATE USER csagente_login FOR LOGIN csagente_login;
+    -- usuário órfão (login recriado ou base restaurada de outro servidor): religa ao login
+    ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                        WHERE dp.name = N''csagente_login'' AND sp.name = N''csagente_login'')
+        ALTER USER csagente_login WITH LOGIN = csagente_login;
+    GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
+    IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    DECLARE @g nvarchar(max) = N'''';
+    SELECT @g = @g + N''GRANT SELECT ON dbo.'' + QUOTENAME(t.name) + N''('' + QUOTENAME(c.name) + N'') TO csagente_login;''
+    FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+    WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
+          (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
+                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+       OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
+    EXEC (@g);
+
+    -- conta da IA: leitura geral, sem a tabela de usuários
+    IF USER_ID(N''csagente_leitura'') IS NULL CREATE USER csagente_leitura FOR LOGIN csagente_leitura;
+    ELSE IF NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                        WHERE dp.name = N''csagente_leitura'' AND sp.name = N''csagente_leitura'')
+        ALTER USER csagente_leitura WITH LOGIN = csagente_leitura;
+    ALTER ROLE db_datareader ADD MEMBER csagente_leitura;
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
+
+    -- e sem as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views: a barreira fica
+    -- no próprio banco, mesmo que a consulta escreva o nome da coluna de outro jeito.
+    -- Mesma lista de COLUNAS_SENSIVEIS_PADRAO (sql_guard.py), em formato LIKE.
+    DECLARE @d nvarchar(max) = N'''', @n int = 0;
+    SELECT @d = @d + N''DENY SELECT ON '' + QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name) + N''('' + QUOTENAME(c.name)
+                   + N'') TO csagente_leitura;'', @n = @n + 1
+    FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+    WHERE o.type IN (N''U'', N''V'') AND o.is_ms_shipped = 0
+      AND EXISTS (SELECT 1 FROM (VALUES -- colunas sensíveis
+            (N''%cpf%''), (N''rg''), (N''%[_]rg''), (N''%email%''), (N''%e[_]mail%''), (N''%senha%''), (N''%fone%''),
+            (N''%celular%''), (N''%whatsapp%''), (N''%password%''), (N''%token%''), (N''%secret''), (N''%secretkey%''),
+            (N''%secret[_]key%''), (N''%chave[_]api%''),
+            (N''numerocartao''), (N''%numcartao%''), (N''%cartaonumero%''), (N''cvv''), (N''%autorizacaoapi%''),
+            (N''%nascimento%''), (N''%nomemae''), (N''%nomepai''), (N''%rendamensal%''), (N''%salario%'')
+          ) p(padrao) WHERE LOWER(c.name) LIKE p.padrao);
+    EXEC (@d);
+
+    PRINT N''OK: '' + DB_NAME() + N'' ('' + CAST(@n AS nvarchar(10)) + N'' colunas sensíveis protegidas)'';
+END;';
+    BEGIN TRY
+        EXEC (@sql);
+    END TRY
+    BEGIN CATCH
+        PRINT N'ERRO em ' + @db + N': ' + ERROR_MESSAGE();
+    END CATCH;
+    FETCH NEXT FROM bases INTO @db;
+END;
+CLOSE bases;
+DEALLOCATE bases;
+
+PRINT N'Concluído.';</pre></div>
+    </div>
+  </details>
+
+  <h3>Conferir (opcional)</h3>
+  <p>Numa base do ERP: as linhas de consulta abaixo <b>têm que dar erro de permissão</b>.</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>EXECUTE AS LOGIN = 'csagente_leitura';
+  SELECT TOP 1 * FROM dbo.Usuarios;
+  UPDATE dbo.Empresas SET NomeEmpresa = NomeEmpresa WHERE 1 = 0;
+  SELECT TOP 1 SenhaSMTP FROM dbo.Empresas;
+REVERT;</pre></div>
+
+  <details>
+    <summary>Deu "Login failed for user 'csagente_login'" (ou 'csagente_leitura')?</summary>
+    <div class="body">
+      <p>O motivo exato fica no log do SQL Server. Rode, no servidor que deu o erro:</p>
+      <div class="cmd"><button class="copy">Copiar</button><pre>EXEC xp_readerrorlog 0, 1, N'csagente_login';      -- ou N'csagente_leitura'</pre></div>
+      <p>Leia o <b>"Reason"</b> (ou o <b>"State"</b>) da linha mais recente:</p>
+      <table>
+        <tr><th>Mensagem</th><th>O que fazer</th></tr>
+        <tr><td>Server is configured for Integrated authentication only <small>(State 58)</small></td><td>Servidor só com autenticação do Windows: veja "Antes" acima.</td></tr>
+        <tr><td>Password did not match <small>(State 8)</small></td><td>Senha errada: confira o teclado da sessão do usuário (layout, Caps Lock; digite a senha no Bloco de Notas para ver) ou redefina a senha rodando o script de novo.</td></tr>
+        <tr><td>Could not find a login <small>(State 5)</small></td><td>A conta não existe neste servidor: rode o script nele.</td></tr>
+        <tr><td>Login is disabled <small>(State 7)</small></td><td>Conta desativada: <code>ALTER LOGIN csagente_login ENABLE;</code></td></tr>
+        <tr><td>password must be changed <small>(State 18)</small></td><td>Rode o script de novo (ele redefine a senha).</td></tr>
+      </table>
+      <ul class="muted">
+        <li>A conta é SQL: o usuário do Windows de quem instala não influi no login dela.</li>
+        <li>Muitas tentativas com a senha errada podem bloquear a conta ("account is currently locked out"): rodar o script de novo desbloqueia.</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section class="card" id="p1">
+  <div class="step-head"><div class="num">1</div><h2>Copiar os arquivos</h2></div>
+  <p>Copie o <b>zip</b> e o <b>.key</b> para a máquina, na pasta:</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>C:\CEOSoftware</pre></div>
+</section>
+
+<section class="card" id="p2">
+  <div class="step-head"><div class="num">2</div><h2>Extrair o zip</h2></div>
+  <p>Extraia o zip dentro de <code>C:\CEOSoftware</code>, de forma que o programa fique em <code>C:\CEOSoftware\mcp-sql</code>.</p>
+</section>
+
+<section class="card" id="p3">
+  <div class="step-head"><div class="num">3</div><h2>Desbloquear os arquivos</h2></div>
+  <p>Arquivos vindos de outra máquina, pendrive ou download costumam vir bloqueados pelo Windows. Dentro da pasta <code>mcp-sql</code>, rode no PowerShell:</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>Get-ChildItem -Recurse | Unblock-File</pre></div>
+</section>
+
+<section class="card" id="p4">
+  <div class="step-head"><div class="num">4</div><h2>Instalar, já copiando a licença</h2></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key"</pre></div>
+  <div class="box info"><b class="t">Servidor de terminais (TS)</b>
+    A licença só precisa ser copiada <b>uma vez</b> para a máquina. Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o <code>-Licenca</code>:
+    <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</pre></div>
+  </div>
+</section>
+
+<section class="card" id="p5">
+  <div class="step-head"><div class="num">5</div><h2>Responder o instalador</h2></div>
+  <ol>
+    <li><b>"Quantos perfis serão instalados? [1]"</b> — um perfil para cada servidor/banco que o usuário vai consultar. <b>Enter = 1</b> (o normal). Depois, o nome de cada perfil, mesmo que seja um só (ex.: <code>matriz</code>, <code>filial-sp</code>). Todos ficam nesta máquina.
+      <br><span class="muted">Se já houver perfis, eles não são alterados: o instalador pergunta quantos perfis NOVOS instalar (0 = só atualizar o programa).</span></li>
+    <li><b>Formulário:</b> servidor SQL e banco, e a confirmação de que o Windows está com o usuário certo.</li>
+    <li><b>No console:</b>
+      <ul>
+        <li>senha do <code>csagente_login</code> (não é gravada)</li>
+        <li>usuário e senha do ERP (do usuário daquele banco: pode ser outro em cada perfil)</li>
+        <li>empresa(s): o número de uma (ex.: <code>1</code>), vários separados por vírgula (ex.: <code>1,3</code>) ou <code>T</code> para todas.<br>
+          <span class="muted">Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o EmpresasAutorizado dele é só uma vírgula).</span></li>
+        <li>senha do <code>csagente_leitura</code></li>
+      </ul>
+      <div class="box warn"><b class="t">Várias empresas</b>A licença precisa incluir o CNPJ de cada uma. Se faltar uma, o MCP fica indisponível para todas.</div>
+      <div class="box info"><b class="t">Senhas</b>Cada caractere aparece como <code>*</code>. Senha recusada pelo servidor é pedida de novo (até 3 vezes). Se a configuração do perfil não terminar, o instalador pergunta <b>"Tentar a configuracao deste perfil de novo? (S/N)"</b>: com <b>S</b>, refaz só aquele perfil.</div>
+      <div class="box warn"><b class="t">"ATENÇÃO: o SQL Server ... aceita só a autenticação do Windows"</b>O modo misto está desligado e as contas SQL serão recusadas com qualquer senha: veja o <a href="#p0">Passo 0</a>, item "Antes". A instalação continua, mas o perfil só funciona depois da mudança. <span class="muted">O aviso só aparece quando o usuário do Windows de quem instala tem acesso ao SQL Server.</span></div>
+    </li>
+    <li>No final, a licença é validada na CSAPI. Deve aparecer <b>"Licença liberada"</b>.</li>
+    <li>Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor, o banco e o usuário do ERP dele. Cada perfil aparece nos aplicativos como um servidor próprio: <code>mcp-sql-ceosoftware-&lt;nome&gt;</code> (ex.: <code>mcp-sql-ceosoftware-matriz</code>).</li>
+    <li>O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.</li>
+  </ol>
+</section>
+
+<section class="card" id="p6">
+  <div class="step-head"><div class="num">6</div><h2>Conferir</h2></div>
+  <p>Dentro da pasta <code>mcp-sql</code>:</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --testar --perfil &lt;nome do perfil&gt;</pre></div>
+  <div class="box ok"><b class="t">Resultado esperado</b>
+    Deve mostrar <code>OK: conexão feita...</code> e <code>Licença liberada: validade ...</code>.</div>
+  <p>Depois abra o aplicativo de IA e confira se o servidor <code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code> aparece com as ferramentas.</p>
+</section>
+
+<section class="card" id="erros">
+  <h2>Se algo der errado</h2>
+
+  <h3>Os scripts não rodam ("não está assinado", "execução de scripts desabilitada")</h3>
+  <p>Refaça o <a href="#p3">passo 3</a> e rode o instalador com <code>powershell -ExecutionPolicy Bypass -File</code>, como no <a href="#p4">passo 4</a>.</p>
+
+  <h3>Licença recusada</h3>
+  <p class="muted">No Passo 5, no <code>--testar</code> ou na ferramenta <code>situacao_licenca</code> do app.</p>
+  <table>
+    <tr><th>Código</th><th>O que fazer</th></tr>
+    <tr><td><code>licenca_expirada</code></td><td>Peça a renovação e copie o .key novo (comando abaixo).</td></tr>
+    <tr><td><code>usuario_nao_autorizado</code></td><td>O usuário do ERP não está na licença: peça para incluí-lo.</td></tr>
+    <tr><td><code>token_invalido</code></td><td>.key antigo, alterado ou não cadastrado: peça a licença atualizada.</td></tr>
+    <tr><td><code>licenca_desativada</code></td><td>Fale com a CEOSoftware.</td></tr>
+    <tr><td><code>cnpj_nao_licenciado</code></td><td>O CNPJ de uma empresa escolhida não está em nenhum .key da pasta.</td></tr>
+    <tr><td><code>sem_arquivo</code></td><td>Não há .key em <code>C:\CEOSoftware\mcp-ceosoftware</code>: copie a licença (comando abaixo).</td></tr>
+    <tr><td><code>sem_conexao</code></td><td>A máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado até o fim do dia; no dia seguinte precisa validar de novo.</td></tr>
+  </table>
+
+  <h3>Comandos úteis</h3>
+
+  <p><b>Copiar ou trocar a licença depois da instalação</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\&lt;arquivo novo&gt;.key"</pre></div>
+
+  <p><b>Trocar empresa ou banco de um perfil (ou refazer o perfil)</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz</pre></div>
+
+  <p><b>Acrescentar perfis (outro servidor/banco)</b> — rode o instalador de novo e informe quantos perfis novos:</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</pre></div>
+
+  <p><b>Ver ou testar um perfil</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --testar --perfil matriz</pre></div>
+
+  <p><b>Ver a configuração e a última validação da licença</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz</pre></div>
+
+  <p><b>Remover só um perfil</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil matriz</pre></div>
+
+  <p><b>Desinstalar</b></p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1</pre></div>
+</section>
+
+<section class="card" id="onde">
+  <h2>Onde ficam as coisas</h2>
+  <table>
+    <tr><th>O quê</th><th>Onde</th></tr>
+    <tr><td>Programa</td><td><code>C:\CEOSoftware\mcp-sql</code></td></tr>
+    <tr><td>Configuração do usuário</td><td><code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_&lt;perfil&gt;.json</code></td></tr>
+    <tr><td>Licença e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
+  </table>
+</section>
+
+</main>
+
+<script>
+document.querySelectorAll('.copy').forEach(function(b){
+  b.addEventListener('click', function(){
+    var pre = b.parentElement.querySelector('pre');
+    var txt = pre.innerText;
+    function ok(){ var o=b.textContent; b.textContent='Copiado!'; b.classList.add('done');
+      setTimeout(function(){ b.textContent=o; b.classList.remove('done'); },1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(ok, fallback);
+    } else fallback();
+    function fallback(){
+      var r=document.createRange(); r.selectNodeContents(pre);
+      var s=getSelection(); s.removeAllRanges(); s.addRange(r);
+      try{ document.execCommand('copy'); ok(); }catch(e){}
+    }
+  });
+});
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """Brechas encontradas no pente fino de segurança (16/12/2026): nomes escritos de outro jeito que o SQL Server
 entende como o mesmo objeto, e CTEs que escondiam uma tabela do filtro de empresa."""
 
+import html
 import re
 from pathlib import Path
 
@@ -108,18 +109,18 @@ def test_padrao_like(padrao, like):
     assert padrao_like(padrao) == like
 
 
-@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "PASSO_A_PASSO.txt"])
+@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "Instalacao MCP SQL CEOSoftware.html"])
 def test_script_sql_nega_as_mesmas_colunas_do_validador(arquivo):
-    """O DENY por coluna do script e o bloqueio do validador usam a mesma lista."""
-    texto = (RAIZ / arquivo).read_text(encoding="utf-8")
+    """O DENY por coluna do script e o bloqueio do validador usam a mesma lista (também no passo a passo)."""
+    texto = html.unescape((RAIZ / arquivo).read_text(encoding="utf-8"))
     bloco = texto[texto.index("-- colunas sensíveis"):texto.index(") p(padrao)")]
     no_script = set(re.findall(r"N''([^']+)''", bloco))
     assert no_script == {padrao_like(p) for p in SENSIVEIS}
 
 
-@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "PASSO_A_PASSO.txt"])
+@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "Instalacao MCP SQL CEOSoftware.html"])
 def test_script_sql_nao_da_leitura_da_tabela_inteira_de_usuarios(arquivo):
-    texto = (RAIZ / arquivo).read_text(encoding="utf-8")
+    texto = html.unescape((RAIZ / arquivo).read_text(encoding="utf-8"))
     assert "GRANT SELECT ON dbo.Usuarios TO" not in texto
     assert "GRANT SELECT ON dbo.Empresas TO" not in texto
     assert "REVOKE SELECT ON dbo.Usuarios TO csagente_login" in texto

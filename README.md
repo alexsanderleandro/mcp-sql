@@ -89,12 +89,12 @@ Ficam fora do instalador os próprios **aplicativos de IA**. O Claude Code e o C
 
 ### Passo a passo
 
-O mesmo roteiro vai no `PASSO_A_PASSO.txt`, dentro do pacote (ver "Pacote de entrega"), para o analista seguir na máquina do cliente.
+O mesmo roteiro vai no `Instalacao MCP SQL CEOSoftware.html`, dentro do pacote (ver "Pacote de entrega"), para o analista seguir na máquina do cliente.
 
 **O que levar:**
 - o pacote `mcp-sql-ceosoftware_<versão>.zip`;
 - a licença do cliente, `Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key`, gerada no CSLicenca;
-- o `PASSO_A_PASSO.txt`.
+- o `Instalacao MCP SQL CEOSoftware.html`.
 
 **Antes de começar, confira:**
 - [ ] Claude Code ou Claude Desktop instalado e aberto uma vez com o usuário. O Codex e o Antigravity ficam registrados mesmo se ainda não estiverem instalados.
@@ -405,12 +405,12 @@ O pacote que vai para o cliente leva só o que roda na máquina dele: sem testes
 ```powershell
 $versao = (Select-String version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value -replace ' rev\. ', '_rev'
 New-Item -ItemType Directory -Force dist | Out-Null
-git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md PASSO_A_PASSO.txt configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
-Copy-Item PASSO_A_PASSO.txt dist\
+git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
+Copy-Item "Instalacao MCP SQL CEOSoftware.html" dist\
 ```
 
 - **Pasta `dist\`:** fica fora do Git (`.gitignore`).
-- **Para o cliente:** entregue o zip e o `PASSO_A_PASSO.txt` junto com a licença dele, gerada no CSLicenca.
+- **Para o cliente:** entregue o zip e o `Instalacao MCP SQL CEOSoftware.html` junto com a licença dele, gerada no CSLicenca.
 - **Para o DBA, à parte:** os scripts SQL (`criar_logins_csagente.sql` e `reaplicar_permissoes_pos_atualizacao.sql`).
 - **Versão do pacote:** o `git archive` usa o que está commitado, não a pasta de trabalho. Por isso o zip sai igual ao commit, mesmo com alterações pendentes.
 
