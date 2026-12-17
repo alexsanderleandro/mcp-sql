@@ -13,8 +13,8 @@ Para usar, são necessárias duas coisas, contratadas separadamente:
 
 1. LICENÇA DO MCP SQL (CEOSOFTWARE)
 -----------------------------------
-- É calculada por usuário e por CNPJ: cada usuário do ERP que vai usar, multiplicado pelas empresas
-  (CNPJs) que ele vai consultar. Exemplo: 2 usuários consultando 3 CNPJs = 6 licenças.
+- É calculada somando os usuários e os CNPJs: cada usuário do ERP que vai usar conta uma, e cada
+  empresa (CNPJ) liberada conta uma. Exemplo: 2 usuários e 3 CNPJs = 5 licenças.
 - A licença é conferida pela internet uma vez por dia. Sem a renovação, o MCP para de responder.
 
 
