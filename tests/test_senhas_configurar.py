@@ -98,3 +98,58 @@ def test_conta_de_leitura_senha_recusada_volta_falso(monkeypatch):
                                       senha_recusada_volta=True) is False
     with pytest.raises(SystemExit):
         configurar._conferir_conta(_base(), "csagente_leitura", "errada", [], 30)
+
+
+def test_alerta_quando_o_servidor_aceita_so_windows(monkeypatch, capsys):
+    monkeypatch.setattr(configurar, "_somente_windows", lambda base: True)
+    assert configurar._alertar_modo_autenticacao(_base()) is True
+    assert "modo misto desligado" in capsys.readouterr().out
+
+
+def test_sem_alerta_no_modo_misto_ou_sem_como_saber(monkeypatch, capsys):
+    for valor in (False, None):
+        monkeypatch.setattr(configurar, "_somente_windows", lambda base, v=valor: v)
+        assert configurar._alertar_modo_autenticacao(_base()) is False
+    assert capsys.readouterr().out == ""
+
+
+def test_somente_windows_sem_acesso_do_usuario_devolve_none(monkeypatch):
+    def conectar(*a, **kw):
+        raise pyodbc.Error("28000", "[28000] Login failed for user 'DOMINIO\\\\usuario'. (18456)")
+
+    monkeypatch.setattr(configurar, "conectar", conectar)
+    assert configurar._somente_windows(_base()) is None
+
+
+def test_somente_windows_consulta_o_master(monkeypatch):
+    usadas = []
+
+    class Conn:
+        def cursor(self):
+            return self
+
+        def execute(self, sql):
+            assert "IsIntegratedSecurityOnly" in sql
+            return self
+
+        def fetchone(self):
+            return (1,)
+
+        def close(self):
+            pass
+
+    def conectar(base, usuario, senha, timeout, somente_leitura=True):
+        usadas.append((base.banco, usuario))
+        return Conn()
+
+    monkeypatch.setattr(configurar, "conectar", conectar)
+    assert configurar._somente_windows(_base()) is True
+    assert usadas == [("master", None)]
+
+
+def test_dica_do_modo_misto_depois_das_tentativas(monkeypatch, capsys):
+    monkeypatch.setattr(configurar, "_ler_senha", lambda texto: "x")
+    monkeypatch.setattr(configurar, "conectar", lambda *a, **kw: (_ for _ in ()).throw(_falha_login()))
+    with pytest.raises(SystemExit):
+        configurar._conectar_login(_base(), "csagente_login", somente_windows=True)
+    assert "ligue o modo misto" in capsys.readouterr().err

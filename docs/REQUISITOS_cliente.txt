@@ -1,0 +1,92 @@
+MCP SQL CEOSoftware - O QUE É PRECISO PARA USAR
+================================================
+
+O MCP SQL CEOSoftware permite fazer perguntas sobre os dados do ERP em linguagem natural, num
+aplicativo de inteligência artificial (IA), por exemplo: "qual o total de vendas deste mês?" ou
+"quais clientes compraram mais no trimestre?". A IA consulta o banco do ERP somente para leitura:
+ela não altera nenhum dado, e cada usuário só vê as empresas que tem liberadas no ERP.
+
+Para usar, são necessárias duas coisas, contratadas separadamente:
+  1. A licença do MCP SQL, com a CEOSoftware.
+  2. Uma conta num aplicativo de IA, contratada pelo cliente direto com o fornecedor.
+
+
+1. LICENÇA DO MCP SQL (CEOSOFTWARE)
+-----------------------------------
+- É calculada por usuário e por CNPJ: cada usuário do ERP que vai usar, multiplicado pelas empresas
+  (CNPJs) que ele vai consultar. Exemplo: 2 usuários consultando 3 CNPJs = 6 licenças.
+- A licença é conferida pela internet uma vez por dia. Sem a renovação, o MCP para de responder.
+
+
+2. CONTA NUM APLICATIVO DE IA
+-----------------------------
+O MCP funciona com três aplicativos. Basta um deles:
+
+    Aplicativo                    Fornecedor    Plano recomendado    Para uso intenso
+    ----------------------------  ------------  -------------------  --------------------------
+    Claude Desktop ou Claude Code Anthropic     Claude Pro           Claude Max
+    Codex                         OpenAI        ChatGPT Plus         ChatGPT Pro
+    Antigravity                   Google        Google AI Pro        Google AI Ultra
+
+Recomendamos um PLANO PAGO:
+- Cada pergunta ao banco faz várias consultas: a IA procura as tabelas certas, lê a estrutura delas
+  e depois busca os dados. Isso consome bem mais do que uma conversa comum.
+- Os planos gratuitos têm limites baixos: o usuário costuma atingir o limite em poucas perguntas e
+  precisa esperar horas (às vezes dias) para continuar.
+- Os planos de entrada (Claude Pro, ChatGPT Plus, Google AI Pro) atendem o uso normal do dia a dia.
+  Quem usa o tempo todo, ou faz análises longas, deve considerar os planos maiores.
+- Empresas com vários usuários podem preferir os planos para equipes (Claude Team, ChatGPT Business,
+  Google Workspace), que dão controle centralizado das contas e da cobrança.
+
+Os valores e os limites de cada plano são definidos pelos fornecedores e mudam com frequência.
+Consulte antes de contratar:
+    Claude:      claude.com/pricing
+    ChatGPT:     chatgpt.com/pricing
+    Google AI:   one.google.com
+
+Cada usuário deve ter a SUA conta. Não compartilhe a mesma conta entre pessoas.
+
+
+3. COMPUTADOR DE CADA USUÁRIO
+-----------------------------
+- Windows 10 ou 11, com o usuário do Windows de quem vai usar a IA (o MCP é configurado para esse usuário).
+- Acesso ao servidor SQL do ERP pela rede da empresa (o mesmo acesso que o ERP já usa).
+- Acesso à internet (para a IA e para a conferência diária da licença).
+- O aplicativo de IA escolhido instalado e com a conta do usuário conectada.
+- Servidor de terminais (TS/RDS) também funciona: cada usuário configura o seu acesso.
+
+
+4. SERVIDOR SQL (EQUIPE DE TI DO CLIENTE)
+-----------------------------------------
+- Antes da instalação, a CEOSoftware cria no servidor SQL duas contas de acesso próprias do MCP,
+  sem permissão para alterar dados e sem acesso às senhas e aos dados sensíveis do ERP.
+- Para isso, é preciso alguém com acesso de administrador ao SQL Server durante a instalação.
+- O servidor precisa aceitar contas SQL (modo misto de autenticação). Se hoje ele aceitar só usuários
+  do Windows, a mudança exige reiniciar o serviço do SQL Server, num horário sem uso do ERP.
+
+
+5. USO PELO CELULAR (OPCIONAL)
+------------------------------
+Dá para fazer as perguntas pelo celular quando o usuário estiver fora da empresa:
+- O computador do usuário fica ligado na empresa, com o aplicativo de IA aberto. O celular só
+  envia as perguntas e mostra as respostas.
+- O celular usa o app do mesmo fornecedor, com a mesma conta (no Antigravity, pelo navegador).
+- No Claude, o acesso pelo celular exige plano pago (Pro, Max, Team ou Enterprise).
+
+
+6. PRIVACIDADE
+--------------
+- O acesso ao banco, as senhas e a licença ficam no computador da empresa.
+- As perguntas e os resultados das consultas passam pelo fornecedor da IA, como qualquer conversa
+  com ela. CPF, CNPJ, e-mail e telefone chegam à IA mascarados.
+- Recomendamos conferir, nas configurações de privacidade da conta de IA, se as conversas podem ser
+  usadas para treinar os modelos do fornecedor, e desligar essa opção. Os planos para equipes
+  costumam vir com essa opção desligada.
+
+
+ANTES DA INSTALAÇÃO, PROVIDENCIE
+--------------------------------
+[ ] Licença do MCP SQL contratada com a CEOSoftware (usuários e CNPJs)
+[ ] Conta de IA (de preferência paga) para cada usuário, com o aplicativo instalado no computador dele
+[ ] Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas que ela vai consultar
+[ ] Alguém da TI com acesso de administrador ao SQL Server no dia da instalação

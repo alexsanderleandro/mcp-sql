@@ -362,7 +362,37 @@ def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List
     return True
 
 
-def _conectar_login(base: Conexao, usuario_login: Optional[str]) -> Tuple[pyodbc.Connection, Conexao]:
+def _somente_windows(base: Conexao) -> Optional[bool]:
+    """O servidor aceita só a autenticação do Windows? True = sim; False = modo misto; None = não deu para saber.
+
+    Conecta no master com o usuário do Windows de quem instala, só para ler SERVERPROPERTY: as contas SQL
+    não servem para isso, porque é justamente elas que o servidor recusa quando o modo misto está desligado.
+    Sem acesso desse usuário ao SQL Server, não há como saber (None).
+    """
+    try:
+        teste = dataclasses.replace(base, banco="master", timeout_conexao=10)
+        with closing(conectar(teste, None, None, 10)) as conn:
+            valor = conn.cursor().execute(
+                "SELECT CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS int)").fetchone()[0]
+    except (pyodbc.Error, ValueError, TypeError):
+        return None
+    return None if valor is None else bool(valor)
+
+
+def _alertar_modo_autenticacao(base: Conexao) -> bool:
+    """Avisa (sem interromper) quando o servidor aceita só a autenticação do Windows. Devolve True se avisou."""
+    if not _somente_windows(base):
+        return False
+    print(f"\nATENÇÃO: o SQL Server {base.servidor} aceita só a autenticação do Windows (modo misto desligado).")
+    print("As contas csagente_login e csagente_leitura são contas SQL: o servidor vai recusá-las com qualquer senha.")
+    print("Peça ao administrador do SQL Server para ligar o modo misto e reiniciar o serviço (PASSO 0 do passo a")
+    print("passo, item \"Antes\"). A instalação continua; se as contas forem recusadas, configure este perfil")
+    print("de novo depois da mudança.\n")
+    return True
+
+
+def _conectar_login(base: Conexao, usuario_login: Optional[str],
+                    somente_windows: bool = False) -> Tuple[pyodbc.Connection, Conexao]:
     """Abre a conexão da conta de login, pedindo de novo a senha recusada (até TENTATIVAS_SENHA vezes).
 
     Devolve a conexão e a base (sem criptografia, se quem instala aceitou seguir sem ela).
@@ -388,8 +418,12 @@ def _conectar_login(base: Conexao, usuario_login: Optional[str]) -> Tuple[pyodbc
                 print(f"O servidor recusou a conta '{usuario_login}'. Confira a senha e digite de novo "
                       f"(tentativa {tentativa + 1} de {TENTATIVAS_SENHA}).")
                 continue
-            dica = ("\nSe a senha estiver certa, veja o motivo no log do SQL Server (PASSO 0 do passo a passo: "
-                    "modo de autenticação e xp_readerrorlog).") if usuario_login and _erro_login(e) else ""
+            dica = ""
+            if usuario_login and _erro_login(e):
+                dica = ("\nO servidor aceita só a autenticação do Windows: ligue o modo misto (PASSO 0, item "
+                        "\"Antes\") e configure de novo." if somente_windows else
+                        "\nSe a senha estiver certa, veja o motivo no log do SQL Server (PASSO 0 do passo a passo: "
+                        "modo de autenticação e xp_readerrorlog).")
             _sair(f"Não foi possível conectar para validar o login: {e}{dica}")
     raise AssertionError("inalcançável")
 
@@ -440,7 +474,8 @@ def main() -> None:
         _sair(str(e))
 
     # ---- login do ERP
-    conn_login, base = _conectar_login(base, a.usuario_login if a.auth_login == "sql" else None)
+    somente_windows = _alertar_modo_autenticacao(base) if a.auth_login == "sql" else False
+    conn_login, base = _conectar_login(base, a.usuario_login if a.auth_login == "sql" else None, somente_windows)
 
     with closing(conn_login):
         perfil_txt = f"perfil {a.perfil}, " if a.perfil else ""
