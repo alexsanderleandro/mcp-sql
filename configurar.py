@@ -71,6 +71,40 @@ def _sair(msg: str, codigo: int = 1) -> None:
     sys.exit(codigo)
 
 
+def _ler_senha(texto: str) -> str:
+    """Lê uma senha mostrando um * por caractere (Backspace apaga). Fora de um console, usa o getpass."""
+    if sys.platform != "win32" or not sys.stdin.isatty():
+        return getpass.getpass(texto)
+    import msvcrt
+    print(texto, end="", flush=True)
+    chars: List[str] = []
+    while True:
+        c = msvcrt.getwch()
+        if c in ("\r", "\n"):
+            print()
+            return "".join(chars)
+        if c == "\x03":  # Ctrl+C
+            print()
+            raise KeyboardInterrupt
+        if c in ("\x08", "\x7f"):  # Backspace
+            if chars:
+                chars.pop()
+                print("\b \b", end="", flush=True)
+            continue
+        if c in ("\x00", "\xe0"):  # setas, F1...: descarta o segundo código da tecla
+            msvcrt.getwch()
+            continue
+        if c < " ":
+            continue
+        chars.append(c)
+        print("*", end="", flush=True)
+
+
+def _erro_login(e: pyodbc.Error) -> bool:
+    """True quando o servidor recusou a conta ou a senha (erro 18456, SQLSTATE 28000)."""
+    return "18456" in str(e) or (bool(e.args) and e.args[0] == "28000")
+
+
 def _perguntar(texto: str, padrao: str = "") -> str:
     """input() com valor padrão."""
     resposta = input(f"{texto}{f' [{padrao}]' if padrao else ''}: ").strip()
@@ -306,12 +340,18 @@ def _erro_tls(e: pyodbc.Error) -> bool:
 
 
 def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List[str], timeout: int,
-                    sensiveis: List[str] = ()) -> None:
-    """Conecta com a conta de leitura e encerra com erro se ela não for somente leitura."""
+                    sensiveis: List[str] = (), senha_recusada_volta: bool = False) -> bool:
+    """Conecta com a conta de leitura e encerra com erro se ela não for somente leitura.
+
+    Com senha_recusada_volta, a senha recusada pelo servidor devolve False (para pedir de novo)
+    em vez de encerrar.
+    """
     try:
         with closing(conectar(conexao, usuario, senha, timeout)) as conn:
             diag = problemas_conta_leitura(conn, bloqueadas, sensiveis)
     except pyodbc.Error as e:
+        if senha_recusada_volta and _erro_login(e):
+            return False
         _sair(f"Não foi possível conectar com a conta de leitura '{usuario}': {e}")
     for aviso in diag.avisos:
         print(f"AVISO: {aviso}")
@@ -319,6 +359,39 @@ def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List
         _sair("A conta de leitura NÃO é somente leitura, configuração recusada:\n  - "
               + "\n  - ".join(diag.graves)
               + "\nRode o script criar_logins_csagente.sql (como sysadmin) e use a conta csagente_leitura.")
+    return True
+
+
+def _conectar_login(base: Conexao, usuario_login: Optional[str]) -> Tuple[pyodbc.Connection, Conexao]:
+    """Abre a conexão da conta de login, pedindo de novo a senha recusada (até TENTATIVAS_SENHA vezes).
+
+    Devolve a conexão e a base (sem criptografia, se quem instala aceitou seguir sem ela).
+    """
+    for tentativa in range(1, TENTATIVAS_SENHA + 1):
+        senha = _ler_senha(f"Senha da conta SQL '{usuario_login}' (não será gravada): ") if usuario_login else None
+        try:
+            try:
+                return conectar(base, usuario_login, senha, 30, somente_leitura=False), base
+            except pyodbc.Error as e:
+                if base.encrypt == "no" or not _erro_tls(e):
+                    raise
+                # Servidor antigo sem TLS 1.2: só segue sem criptografia com a confirmação de quem instala.
+                print(f"\nO servidor não aceitou a conexão criptografada: {e}")
+                print("Sem criptografia, os dados das consultas e a senha do ERP passam em texto aberto pela rede.")
+                if input("Continuar SEM criptografia? (S/N): ").strip().upper() != "S":
+                    _sair("Configuração cancelada. Atualize o SQL Server (TLS 1.2) ou rode de novo e aceite "
+                          "sem criptografia.")
+                base = dataclasses.replace(base, encrypt="no")
+                return conectar(base, usuario_login, senha, 30, somente_leitura=False), base
+        except pyodbc.Error as e:
+            if usuario_login and _erro_login(e) and tentativa < TENTATIVAS_SENHA:
+                print(f"O servidor recusou a conta '{usuario_login}'. Confira a senha e digite de novo "
+                      f"(tentativa {tentativa + 1} de {TENTATIVAS_SENHA}).")
+                continue
+            dica = ("\nSe a senha estiver certa, veja o motivo no log do SQL Server (PASSO 0 do passo a passo: "
+                    "modo de autenticação e xp_readerrorlog).") if usuario_login and _erro_login(e) else ""
+            _sair(f"Não foi possível conectar para validar o login: {e}{dica}")
+    raise AssertionError("inalcançável")
 
 
 def _testar(caminho: Path, perfil: str) -> None:
@@ -367,41 +440,25 @@ def main() -> None:
         _sair(str(e))
 
     # ---- login do ERP
-    if a.auth_login == "sql":
-        senha_login = getpass.getpass(f"Senha da conta SQL '{a.usuario_login}' (não será gravada): ")
-        usuario_login: Optional[str] = a.usuario_login
-    else:
-        senha_login, usuario_login = None, None
-    try:
-        conn_login = conectar(base, usuario_login, senha_login, 30, somente_leitura=False)
-    except pyodbc.Error as e:
-        if base.encrypt == "no" or not _erro_tls(e):
-            _sair(f"Não foi possível conectar para validar o login: {e}")
-        # Servidor antigo sem TLS 1.2: só segue sem criptografia com a confirmação de quem instala.
-        print(f"\nO servidor não aceitou a conexão criptografada: {e}")
-        print("Sem criptografia, os dados das consultas e a senha do ERP passam em texto aberto pela rede.")
-        if input("Continuar SEM criptografia? (S/N): ").strip().upper() != "S":
-            _sair("Configuração cancelada. Atualize o SQL Server (TLS 1.2) ou rode de novo e aceite sem criptografia.")
-        base = dataclasses.replace(base, encrypt="no")
-        try:
-            conn_login = conectar(base, usuario_login, senha_login, 30, somente_leitura=False)
-        except pyodbc.Error as e2:
-            _sair(f"Não foi possível conectar para validar o login: {e2}")
+    conn_login, base = _conectar_login(base, a.usuario_login if a.auth_login == "sql" else None)
 
     with closing(conn_login):
         perfil_txt = f"perfil {a.perfil}, " if a.perfil else ""
         print(f"\nLogin do ERP ({perfil_txt}banco {base.banco} em {base.servidor}): "
               "o usuário pode ser diferente em cada perfil.")
-        usuario_erp = _perguntar("Usuário do ERP")
+        usuario_erp = ""
         usuario = None
         for tentativa in range(1, TENTATIVAS_SENHA + 1):
-            senha_erp = getpass.getpass("Senha do ERP: ")
+            usuario_erp = _perguntar("Usuário do ERP", usuario_erp)
+            senha_erp = _ler_senha("Senha do ERP: ")
             try:
                 usuario = erp.validar_usuario(conn_login, usuario_erp, senha_erp,
                                               exigir_gerente=not a.nao_exigir_gerente)
                 break
             except erp.LoginInvalido:
-                print("Usuário ou senha inválidos." + (" Tente novamente." if tentativa < TENTATIVAS_SENHA else ""))
+                print("Usuário ou senha inválidos."
+                      + (f" Digite de novo (tentativa {tentativa + 1} de {TENTATIVAS_SENHA}; Enter mantém o usuário)."
+                         if tentativa < TENTATIVAS_SENHA else ""))
             except erp.LoginNegado as e:
                 _sair(f"Acesso negado: {e}")
             except pyodbc.Error as e:
@@ -416,7 +473,6 @@ def main() -> None:
             _sair(str(e))
         except pyodbc.Error as e:
             _sair(f"Falha ao listar empresas: {e}")
-    senha_login = ""
 
     # Só as empresas de EmpresasAutorizado do usuário (erp.empresas_do_usuario) podem ser escolhidas.
     if len(empresas) == 1:
@@ -429,9 +485,15 @@ def main() -> None:
     nome_empresa = SEPARADOR_NOMES.join(n for _, n in escolhidas)
 
     # ---- conta de leitura (usada pela IA)
-    senha_leitura = getpass.getpass(f"\nSenha da conta SQL de leitura '{a.usuario_leitura}': ")
-    _conferir_conta(base, a.usuario_leitura, senha_leitura, regras.tabelas_bloqueadas, regras.timeout_segundos,
-                    regras.colunas_sensiveis)
+    print()
+    for tentativa in range(1, TENTATIVAS_SENHA + 1):
+        senha_leitura = _ler_senha(f"Senha da conta SQL de leitura '{a.usuario_leitura}': ")
+        if _conferir_conta(base, a.usuario_leitura, senha_leitura, regras.tabelas_bloqueadas,
+                           regras.timeout_segundos, regras.colunas_sensiveis,
+                           senha_recusada_volta=tentativa < TENTATIVAS_SENHA):
+            break
+        print(f"O servidor recusou a conta '{a.usuario_leitura}'. Confira a senha e digite de novo "
+              f"(tentativa {tentativa + 1} de {TENTATIVAS_SENHA}).")
 
     cfg = Configuracao(
         conexao=Conexao(

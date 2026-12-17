@@ -1171,10 +1171,16 @@ if (-not $somentePrograma) {
     if ($Servidor) { $argsConfig += @("--servidor", $Servidor) }
     if ($Banco) { $argsConfig += @("--banco", $Banco) }
     if ($NaoExigirGerente) { $argsConfig += "--nao-exigir-gerente" }
-    & $venvPython @argsConfig
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Configuracao nao concluida. Corrija o problema acima e rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Red
-        Exit-Instalacao "falha" "configurar.py nao concluido (login do ERP, empresa ou conta de leitura)"
+    # Senha errada ou outra falha: repete so a configuracao deste perfil, sem refazer a instalacao.
+    while ($true) {
+        & $venvPython @argsConfig
+        if ($LASTEXITCODE -eq 0) { break }
+        Write-Host "Configuracao nao concluida (veja a mensagem acima)." -ForegroundColor Red
+        $resposta = (Read-Host "Tentar a configuracao deste perfil de novo? (S/N)").Trim().ToUpperInvariant()
+        if ($resposta -ne "S") {
+            Write-Host "Para configurar depois, rode: .\instalar.ps1 -SomenteConfigurar$opcaoPerfil" -ForegroundColor Red
+            Exit-Instalacao "falha" "configurar.py nao concluido (login do ERP, empresa ou conta de leitura)"
+        }
     }
 
     # 6. Claude Code (escopo do usuario: disponivel em qualquer pasta). Nenhuma senha vai para o ~/.claude.json.
