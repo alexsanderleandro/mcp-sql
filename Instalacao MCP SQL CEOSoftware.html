@@ -358,12 +358,12 @@ REVERT;</pre></div>
           <span class="muted">Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o EmpresasAutorizado dele é só uma vírgula).</span></li>
         <li>senha do <code>csagente_leitura</code></li>
       </ul>
-      <div class="box warn"><b class="t">Várias empresas</b>A licença precisa incluir o CNPJ de cada uma. Se faltar uma, o MCP fica indisponível para todas.</div>
+      <div class="box warn"><b class="t">Várias empresas</b>A licença precisa incluir o CNPJ de cada uma. Se faltar uma, o MCP fica indisponível para todas. No uso, quando a pergunta não disser a empresa, a IA pergunta ao usuário qual ou quais considerar (ou todas) antes de consultar.</div>
       <div class="box info"><b class="t">Senhas</b>Cada caractere aparece como <code>*</code>. Senha recusada pelo servidor é pedida de novo (até 3 vezes). Se a configuração do perfil não terminar, o instalador pergunta <b>"Tentar a configuracao deste perfil de novo? (S/N)"</b>: com <b>S</b>, refaz só aquele perfil.</div>
       <div class="box warn"><b class="t">"ATENÇÃO: o SQL Server ... aceita só a autenticação do Windows"</b>O modo misto está desligado e as contas SQL serão recusadas com qualquer senha: veja o <a href="#p0">Passo 0</a>, item "Antes". A instalação continua, mas o perfil só funciona depois da mudança. <span class="muted">O aviso só aparece quando o usuário do Windows de quem instala tem acesso ao SQL Server.</span></div>
     </li>
     <li>No final, a licença é validada na CSAPI. Deve aparecer <b>"Licença liberada"</b>.</li>
-    <li>Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor, o banco e o usuário do ERP dele. Cada perfil aparece nos aplicativos como um servidor próprio: <code>mcp-sql-ceosoftware-&lt;nome&gt;</code> (ex.: <code>mcp-sql-ceosoftware-matriz</code>).</li>
+    <li>Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor, o banco e o usuário do ERP dele. Cada perfil aparece nos aplicativos como um servidor próprio: <code>mcp-sql-ceosoftware-&lt;nome&gt;</code> (ex.: <code>mcp-sql-ceosoftware-matriz</code>). No uso, o mesmo código de empresa em bancos diferentes é outra empresa: quando a pergunta não disser o servidor/banco e a empresa, a IA pergunta ao usuário qual analisar e não mistura os resultados dos perfis.</li>
     <li>O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.</li>
   </ol>
 </section>

@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.18 rev. 3
+> Versão: 26.12.18 rev. 4
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -188,7 +188,7 @@ Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma 
 
 Na escolha da empresa, o `configurar.py` mostra só as empresas que estão em `Usuarios.EmpresasAutorizado` do usuário do ERP que fez o login. Quando o campo tem só vírgula (`,`), o padrão do ERP para "todas as empresas", aparecem todas as empresas da base; vazio ou NULL não libera nenhuma. Dá para escolher uma (`1`), várias (`1,3`) ou todas (`T`).
 
-- **Consultas:** com várias empresas, o filtro passa a ser `CodEmpresa IN (...)` em toda tabela e view que tem a coluna de empresa. Os resultados trazem as empresas juntas, e as instruções orientam a IA a agrupar por `CodEmpresa` quando a pergunta for por empresa.
+- **Consultas:** com várias empresas, o filtro passa a ser `CodEmpresa IN (...)` em toda tabela e view que tem a coluna de empresa. Quando a pergunta envolve tabela ou view com `CodEmpresa` e não diz quais empresas considerar, as instruções mandam a IA **perguntar ao usuário qual ou quais** (ou todas) antes de consultar, filtrar por `CodEmpresa` no SQL e manter a escolha nas próximas perguntas da conversa. Cadastros sem `CodEmpresa` não precisam da pergunta. Com mais de uma empresa escolhida, a IA agrupa por `CodEmpresa` quando a pergunta for por empresa.
 - **Licença:** ela precisa incluir o CNPJ de **cada** empresa escolhida. Se uma delas não estiver liberada (fora do `.key`, vencida ou com o usuário fora da licença), o MCP recusa tudo e a mensagem cita a empresa. Para usar só as licenciadas, rode o `configurar.py` de novo e escolha só elas.
 - **Registro da última validação:** um por CNPJ (`licenca.json` e `licenca.empresa<código>.json`), para a tolerância sem internet valer para todas no mesmo dia.
 - **Empresas em bases diferentes:** aí são perfis (ver abaixo).
@@ -214,7 +214,7 @@ Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores n
 **Pontos a saber:**
 - **Licença:** o `.key` precisa incluir o CNPJ da empresa escolhida em cada perfil. Pode ser um arquivo com vários CNPJs ou vários arquivos na pasta. O usuário do ERP precisa estar na licença e existir no banco de cada perfil.
 - **Contas SQL:** o PASSO 0 (`criar_logins_csagente.sql`) precisa ter sido rodado em cada servidor SQL.
-- **Como a IA escolhe:** as instruções de cada servidor MCP citam o banco, o servidor e a empresa. Assim a IA sabe a qual perfil perguntar e pode consultar vários e juntar os resultados. Uma consulta SQL não cruza perfis.
+- **Como a IA escolhe:** as instruções de cada servidor MCP citam o perfil, o banco, o servidor e a empresa, e avisam que o usuário tem outros perfis. O mesmo `CodEmpresa` em bancos diferentes é outra empresa: se a pergunta não disser qual servidor/banco e qual empresa analisar, a IA **pergunta ao usuário** antes de consultar, mantém a escolha na conversa e não soma nem junta resultados de perfis diferentes sem o usuário pedir (ao comparar, mostra cada um com servidor, banco e empresa). Com mais de um perfil, cada resultado de `consultar_sql` e `exportar_consulta` traz o campo `origem` (servidor, banco e empresas). Uma consulta SQL não cruza perfis. Os outros perfis são lidos dos nomes dos arquivos de configuração ao abrir o aplicativo de IA: depois de incluir ou excluir um perfil, reabra o aplicativo.
 - **Tokens:** as instruções e as descrições das ferramentas entram uma vez por perfil em cada conversa.
 - **Auditoria:** o log de acesso é o mesmo arquivo do usuário. Cada linha traz o `banco`, e o `inicio` traz o `perfil`.
 - **Atualização:** o programa é o mesmo para todos os perfis, então atualizá-lo vale para todos. As configurações não são refeitas: uma regra nova gravada na configuração (ex.: o limite de resposta) só vale num perfil depois de `-SomenteConfigurar -Perfil <nome>`.

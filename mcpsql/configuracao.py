@@ -79,6 +79,17 @@ def sufixo_perfil(perfil: Optional[str]) -> str:
     return f"_{nome}" if nome else ""
 
 
+def perfis_configurados(pasta: Optional[Path] = None) -> List[str]:
+    """Perfis deste usuário do Windows, pelos nomes dos arquivos ("" = config.json, o perfil sem nome)."""
+    pasta = pasta or pasta_padrao()
+    nomes = [""] if (pasta / "config.json").exists() else []
+    for arquivo in sorted(pasta.glob("config_*.json")):
+        nome = arquivo.stem[len("config_"):]
+        if PERFIL_VALIDO.match(nome):
+            nomes.append(nome)
+    return nomes
+
+
 def caminho_padrao(perfil: Optional[str] = None) -> Path:
     """Arquivo de configuração: config.json (perfil padrão) ou config_<perfil>.json."""
     return pasta_padrao() / f"config{sufixo_perfil(perfil)}.json"

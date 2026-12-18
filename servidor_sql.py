@@ -73,7 +73,12 @@ except (configuracao.ConfiguracaoInvalida, ValueError) as e:
 
 USO = (uso.ControleUso(uso.caminho_uso(PERFIL), CFG.regras.limite_linhas_dia, CFG.regras.limite_consultas_minuto)
        if CFG is not None else None)
-FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG, uso=USO)
+# Outros perfis deste usuário (outros servidores/bancos): a IA precisa saber para não misturar os dados.
+try:
+    OUTROS_PERFIS = [p for p in configuracao.perfis_configurados() if p != PERFIL] if ARGS.config is None else []
+except OSError:
+    OUTROS_PERFIS = []
+FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG, uso=USO, varios_perfis=bool(OUTROS_PERFIS))
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
 CONSULTA_LICENCA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
@@ -183,7 +188,7 @@ class ServidorLicenciado(MCPServer):
 # Colunas das views principais, lidas do banco ao iniciar (evita o descrever_tabela delas em cada conversa).
 COLUNAS_INSTRUCOES = FERRAMENTAS.colunas_views_principais()
 mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION,
-                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES))
+                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES, PERFIL, OUTROS_PERFIS))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

@@ -292,12 +292,7 @@ def _escolher_base(a: argparse.Namespace) -> Tuple[str, str]:
 
 def _outros_perfis(perfil: str) -> List[str]:
     """Perfis configurados para este usuário do Windows, menos o atual ('padrão' = config.json)."""
-    pasta = configuracao.pasta_padrao()
-    nomes = ["padrão"] if (pasta / "config.json").exists() else []
-    for arquivo in sorted(pasta.glob("config_*.json")):
-        nome = arquivo.stem[len("config_"):]
-        if configuracao.PERFIL_VALIDO.match(nome):
-            nomes.append(nome)
+    nomes = [n or "padrão" for n in configuracao.perfis_configurados()]
     return [n for n in nomes if n != (perfil or "padrão")]
 
 

@@ -5,6 +5,19 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.18 rev. 4 — 18/12/2026
+
+**Incluído**
+- Perfil com várias empresas: quando a pergunta envolve tabela ou view com `CodEmpresa` e não diz quais empresas considerar, as instruções mandam a IA perguntar ao usuário qual ou quais (ou todas) antes de consultar, filtrar por `CodEmpresa` no SQL e manter a escolha na conversa. Cadastros sem `CodEmpresa` não precisam da pergunta.
+- Usuário com vários perfis (servidores/bancos distintos): as instruções de cada perfil citam os outros e avisam que o mesmo `CodEmpresa` em bancos diferentes é outra empresa. Sem servidor/banco e empresa na pergunta, a IA pergunta ao usuário; não soma nem junta resultados de perfis diferentes sem ele pedir.
+- Com vários perfis, as respostas de `consultar_sql` e `exportar_consulta` trazem o campo `origem` (servidor, banco e empresas).
+
+**Modificado**
+- Nova função `configuracao.perfis_configurados()`, usada pelo servidor e pelo `configurar.py`.
+
+**Documentação**
+- README ("Várias empresas na mesma base" e "Vários servidores e bancos") e passo a passo (HTML, Passo 5).
+
 ## 26.12.18 rev. 3 — 18/12/2026
 
 **Incluído**

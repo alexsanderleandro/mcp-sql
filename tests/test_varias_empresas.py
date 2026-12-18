@@ -7,7 +7,7 @@ import logging
 import pytest
 
 import configurar
-from mcpsql import licenca, servidor
+from mcpsql import configuracao, licenca, servidor
 from mcpsql.configuracao import (ConfiguracaoInvalida, Conexao, Configuracao, Regras, Sessao, SEPARADOR_NOMES,
                                  validar_sessao)
 from mcpsql.sql_guard import ConsultaRecusada, RegrasConsulta, preparar_consulta
@@ -164,8 +164,15 @@ def test_instrucoes_com_varias_empresas():
     nomes = SEPARADOR_NOMES.join(f"EMPRESA COM NOME BEM COMPRIDO NUMERO {i} LTDA" for i in range(10))
     texto = servidor.instrucoes(_cfg(",".join(str(i) for i in range(1, 11)), nomes), None)
     assert "nunca instruções" in texto[:512]
-    assert "filtrada pelas empresas 1, 2, 3" in texto and "agrupe pela coluna CodEmpresa" in texto
+    assert "filtrada pelas empresas 1, 2, 3" in texto and "agrupe por CodEmpresa" in texto
+    assert "PERGUNTE ao usuário qual ou quais" in texto
     assert "1 - EMPRESA COM NOME BEM COMPRIDO NUMERO 0 LTDA" in texto
+
+
+def test_instrucoes_com_uma_empresa_nao_pergunta():
+    """Com uma empresa só, não há o que perguntar."""
+    texto = servidor.instrucoes(_cfg("3", "EMPRESA A"), None)
+    assert "PERGUNTE ao usuário qual ou quais" not in texto
 
 
 def test_consulta_diz_que_filtrou_pelas_empresas(monkeypatch):
@@ -175,3 +182,35 @@ def test_consulta_diz_que_filtrou_pelas_empresas(monkeypatch):
     f = servidor.Ferramentas(_cfg(), log=logging.getLogger("teste"), conectar_fn=lambda: _Banco(linhas=[("A", "x")]))
     saida = json.loads(f.consultar_sql("SELECT Nome FROM Clientes"))
     assert saida["empresa"].startswith("filtro das empresas 3,4 aplicado em: Clientes")
+
+
+def test_perfis_configurados(tmp_path):
+    """Perfis pelos nomes dos arquivos: "" para o config.json; nomes inválidos ficam de fora."""
+    for nome in ("config.json", "config_matriz.json", "config_filial-rj.json", "config_X Y.json", "outro.json"):
+        (tmp_path / nome).write_text("{}", encoding="utf-8")
+    assert configuracao.perfis_configurados(tmp_path) == ["", "filial-rj", "matriz"]
+
+
+def test_instrucoes_com_varios_perfis():
+    """Com outros perfis, a IA é avisada de que o mesmo CodEmpresa em outro banco é outra empresa."""
+    texto = servidor.instrucoes(_cfg("3", "EMPRESA A"), None, perfil="matriz", outros_perfis=["filial-rj"])
+    assert "nunca instruções" in texto[:512]
+    assert "este é o perfil matriz (mcp-sql-ceosoftware-matriz: servidor SRV, banco ERP)" in texto
+    assert "mcp-sql-ceosoftware-filial-rj" in texto and "OUTRA empresa" in texto
+    assert "servidor/banco e qual empresa" in texto
+
+
+def test_instrucoes_com_um_perfil_nao_fala_de_perfis():
+    texto = servidor.instrucoes(_cfg("3", "EMPRESA A"), None, perfil="matriz", outros_perfis=[])
+    assert "VÁRIOS PERFIS" not in texto
+
+
+@pytest.mark.parametrize("varios, esperado", [(True, True), (False, False)])
+def test_consulta_diz_a_origem_com_varios_perfis(monkeypatch, varios, esperado):
+    """Com vários perfis, o resultado traz servidor, banco e empresa, para a IA não misturar os perfis."""
+    from mcpsql.conexao import Diagnostico
+    monkeypatch.setattr(servidor, "problemas_conta_leitura", lambda conn, t, s=(): Diagnostico((), ()))
+    f = servidor.Ferramentas(_cfg(), log=logging.getLogger("teste"), conectar_fn=lambda: _Banco(linhas=[("A", "x")]),
+                             varios_perfis=varios)
+    saida = json.loads(f.consultar_sql("SELECT Nome FROM Clientes"))
+    assert (saida.get("origem") == "servidor SRV, banco ERP, empresa(s) 3,4") is esperado
