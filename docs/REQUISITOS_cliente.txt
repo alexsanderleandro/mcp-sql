@@ -4,7 +4,8 @@ MCP SQL CEOSoftware - O QUE É PRECISO PARA USAR
 O MCP SQL CEOSoftware permite fazer perguntas sobre os dados do ERP em linguagem natural, num
 aplicativo de inteligência artificial (IA), por exemplo: "qual o total de vendas deste mês?" ou
 "quais clientes compraram mais no trimestre?". A IA consulta o banco do ERP somente para leitura:
-ela não altera nenhum dado, e cada usuário só vê as empresas que tem liberadas no ERP.
+ela não altera nenhum dado, e cada usuário só vê as empresas e as áreas (financeiro, vendas,
+compras, cadastros...) que tem liberadas no menu do ERP.
 
 Para usar, são necessárias duas coisas, contratadas separadamente:
   1. A licença do MCP SQL, com a CEOSoftware.
@@ -86,6 +87,9 @@ própria IA explica na conversa quando são atingidos:
 - Até 20.000 linhas por dia na conversa (as planilhas não contam) e 30 consultas por minuto. A
   contagem volta a zero à meia-noite.
 - Os limites podem ser ajustados pela CEOSoftware, por usuário.
+- A IA só consulta as áreas que o usuário acessa no menu do ERP. Se ele pedir um assunto que não
+  acessa (ex.: contas a receber), a IA explica que a área não está liberada. A liberação é feita no
+  próprio ERP e vale em até 10 minutos.
 
 
 7. PRIVACIDADE
@@ -104,5 +108,6 @@ ANTES DA INSTALAÇÃO, PROVIDENCIE
 --------------------------------
 [ ] Licença do MCP SQL contratada com a CEOSoftware (usuários e CNPJs)
 [ ] Conta de IA (de preferência paga) para cada usuário, com o aplicativo instalado no computador dele
-[ ] Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas que ela vai consultar
+[ ] Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas e as rotinas do menu
+    que ela vai consultar
 [ ] Alguém da TI com acesso de administrador ao SQL Server no dia da instalação

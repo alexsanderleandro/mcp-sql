@@ -50,7 +50,7 @@ from typing import List, Optional, Tuple
 
 import pyodbc
 
-from mcpsql import cofre, configuracao, erp, licenca, uso
+from mcpsql import cofre, configuracao, erp, licenca, permissoes, uso
 from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
 from mcpsql.configuracao import (
     BANCO_VALIDO, SEPARADOR_NOMES, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
@@ -337,6 +337,25 @@ def _mostrar(caminho: Path, perfil: str) -> None:
               "para validar agora: configurar.py --testar")
     else:
         print("Última validação: nenhuma (para validar agora: configurar.py --testar)")
+    _mostrar_permissoes(cfg)
+
+
+def _mostrar_permissoes(cfg: Configuracao) -> None:
+    """Áreas do ERP sem permissão para o usuário (rotinas do menu), que a IA não consulta."""
+    try:
+        p = Ferramentas(cfg).permissoes_erp()
+    except Exception as e:  # noqa: BLE001 - só informativo
+        print(f"Permissões ERP:   não conferidas ({e})")
+        return
+    if p.estado == permissoes.DESLIGADO:
+        print(f"Permissões ERP:   não se aplicam ({p.detalhe}): nenhuma área bloqueada")
+    elif p.estado == permissoes.FALHA:
+        print(f"Permissões ERP:   AVISO: {p.detalhe}. Até conseguir ler, a IA não consulta nenhuma área do ERP.")
+    else:
+        print("Permissões ERP:   áreas sem permissão no menu do ERP (a IA não consulta): "
+              + ("; ".join(p.bloqueadas) or "nenhuma"))
+        if p.detalhe:
+            print(f"                  AVISO: {p.detalhe}")
 
 
 def _verificar_licenca(cfg: Configuracao, perfil: str) -> bool:
@@ -462,6 +481,7 @@ def _testar(caminho: Path, perfil: str) -> None:
     _conferir_conta(cfg.conexao, cfg.conexao.usuario, senha, cfg.regras.tabelas_bloqueadas,
                     cfg.regras.timeout_segundos, cfg.regras.colunas_sensiveis)
     print("OK: conexão feita e conta de leitura conferida (somente leitura, sem acesso às tabelas bloqueadas).")
+    _mostrar_permissoes(cfg)
     if not _verificar_licenca(cfg, perfil):
         sys.exit(2)
 
@@ -642,6 +662,7 @@ def main() -> None:
         _sair(f"Não foi possível gravar a configuração: {e}")
     print(f"\nConfiguração gravada em {destino}")
     print(f"Empresa(s) {cfg.sessao.descricao_empresas()} | usuário do ERP {usuario.nome}")
+    _mostrar_permissoes(cfg)
     _verificar_licenca(cfg, a.perfil)
 
 

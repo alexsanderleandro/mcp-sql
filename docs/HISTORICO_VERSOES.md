@@ -5,6 +5,25 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.18 rev. 5 — 18/12/2026
+
+**Incluído**
+- Permissões do menu do ERP: a IA só consulta as áreas que o usuário do ERP do perfil acessa no menu (`MenuEstrutura`). Uma área fica bloqueada quando nenhuma rotina dela está liberada para o usuário, em qualquer sistema. Botões de tela, painéis e relatórios que juntam duas áreas não liberam área nenhuma.
+- Dicionário `mcpsql/areas_erp.json` com 24 áreas em grupos (Financeiro, Comercial, Compras, Estoque, Fiscal, Contabilidade, Pessoal e as subáreas de Cadastros), com as rotinas que liberam cada área e as tabelas e views que ela protege. Tabelas de apoio e públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas.
+- Objetos de área bloqueada: recusados no `consultar_sql` e no `exportar_consulta` (também em join, subconsulta e CTE), omitidos do `listar_tabelas` (com o aviso das áreas omitidas) e do `descrever_tabela`, e citados nas instruções para a IA explicar ao usuário.
+- Permissões lidas do banco a cada 10 minutos (liberação no ERP vale sem reabrir o aplicativo). Banco sem `MenuEstrutura`: nada bloqueado. Erro ao ler: vale a última leitura; sem nenhuma leitura, todas as áreas ficam bloqueadas.
+- Linha "Permissões ERP" no `configurar.py --mostrar`, no `--testar` e no fim da instalação; campo `permissoes_erp` na `situacao_licenca`; eventos `permissoes` na auditoria.
+- `ferramentas/gerar_dicionario_areas.py` (uso interno, fora do pacote): confere o dicionário contra um banco e gera `docs/DICIONARIO_AREAS.md`.
+
+**Corrigido**
+- Filtro de empresa: a tabela filtrada deixou de virar `(SELECT * FROM tabela WHERE CodEmpresa = ...)`. O `*` fazia o SQL Server recusar toda consulta às views com colunas sensíveis negadas à conta de leitura (ex.: `CnsaReceber`, "permission was denied on the column"). O filtro agora entra no `WHERE` (tabela do `FROM`) ou no `ON` do próprio join, qualificado pelo alias, com a condição original entre parênteses. `RIGHT`/`FULL JOIN`, `PIVOT` e join aninhado continuam com a subconsulta filtrada.
+
+**Documentação**
+- Guia HTML: seção "Permissões do ERP" (o que explicar ao usuário, como ver as áreas bloqueadas, aviso de falha), resultado esperado do Passo 6 e tópico em "Se algo der errado".
+- README: camada 4a em "Segurança em camadas". Requisitos do cliente: áreas do menu do ERP.
+
+---
+
 ## 26.12.18 rev. 4 — 18/12/2026
 
 **Incluído**

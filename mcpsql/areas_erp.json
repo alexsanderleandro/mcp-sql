@@ -1,0 +1,203 @@
+{
+  "_sobre": "Áreas do ERP e o que a IA pode ler em cada uma, organizadas em grupos (Financeiro, Comercial, Cadastros...). Só entram rotinas de menu, consulta e relatório de UMA área: botões de dentro das telas (CRGravar, NFSNovo...), painéis (plTotaisReceber...) e relatórios que juntam duas áreas (mnuRelMensalPagarReceber...) não liberam área nenhuma. Uma área fica BLOQUEADA para o usuário quando nenhuma das suas rotinas está liberada para ele na MenuEstrutura (LiberadoSN = 1 em qualquer NomeSistema). Área cujas rotinas não existem no banco não é aplicada. 'rotinas' e 'objetos' aceitam * e ? e não diferenciam maiúsculas. Um objeto em duas áreas fica bloqueado se qualquer uma delas estiver bloqueada. Tabelas de apoio (empresas, unidades, tipos e motivos, regiões, feriados, CEP) e tabelas públicas (NCM, CNAE, TIPI, NBS, IBPT) ficam fora do bloqueio. Dicionário legível e conferência contra o banco: docs/DICIONARIO_AREAS.md (gerado por ferramentas/gerar_dicionario_areas.py).",
+  "versao": 2,
+  "areas": {
+    "contas_receber": {
+      "grupo": "Financeiro",
+      "descricao": "Contas a receber",
+      "rotinas": ["mnuContasReceber", "mnuCnsContasReceber", "mnuCReceber*", "mnuRelCR*", "mnuRelContasReceber",
+                  "mnuBoletimRecebimento", "mnuRelExtratoMovimentoCliente", "mnuGerarAReceber", "mnuImportarContasReceber"],
+      "objetos": ["*receber*", "BoletimRecebimento*", "CnsBoletimRecebimento*", "Cobrancas*"]
+    },
+    "contas_pagar": {
+      "grupo": "Financeiro",
+      "descricao": "Contas a pagar",
+      "rotinas": ["mnuContasPagar", "mnuCnsContasPagar", "mnuCPagar*", "mnuRelCP*", "mnuRelContasPagar", "mnuRelFretePagar",
+                  "mnuEmissaoChequeColetiva"],
+      "objetos": ["*pagar*", "ChequesEmitidos", "ReciboDespesa*", "CnsDespesasFixa"]
+    },
+    "caixa_bancos": {
+      "grupo": "Financeiro",
+      "descricao": "Caixa e bancos",
+      "rotinas": ["mnuCnsCaixaBanco", "mnuMovimentoCaixa", "mnuMovimentoBanco", "mnuMovimentoFinanceiro",
+                  "mnuRelExtratoBancario", "mnuRelDemonstrativoCaixa", "mnuDadosConciliacaoBancaria",
+                  "mnuExcluirMovimentoCaixaBanco", "mnuConciliacaoCartao"],
+      "objetos": ["*caixabanco*", "*ConciliacaoBancaria*", "CnsDemonstrativoCaixa", "TransacaoCartao*"]
+    },
+    "cobranca": {
+      "grupo": "Financeiro",
+      "descricao": "Cobrança bancária e boletos",
+      "rotinas": ["mnuBoletoBancario", "mnuGerarRemessa", "mnuLerRetorno", "mnuGerarDuplicatas", "mnuCancelarDuplicatasGeradas",
+                  "mnuGerenciamentoBoletos", "mnuCobrancaBancaria", "mnuArquivoPagFor", "mnuGerenciamentoProtesto24h"],
+      "objetos": ["*Boleto*", "*CNAB*", "*Protesto*"]
+    },
+    "cheques": {
+      "grupo": "Financeiro",
+      "descricao": "Cheques",
+      "rotinas": ["mnuChequesRecebidos*", "mnuCnsChequesRecebidos", "mnuRelChequesRecebidos", "mnuRelCopiaCheque",
+                  "mnuExportarChequesRecebidos", "mnuEmissaoChequeColetiva"],
+      "objetos": ["*Cheque*"]
+    },
+    "resultado_financeiro": {
+      "grupo": "Financeiro",
+      "descricao": "Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos)",
+      "rotinas": ["mnuMontagemDRE", "mnuRelDemonstrativo*", "mnuCnsAnaliseFinanceira", "mnuCnsFinanceiras", "mnuClasseFinanceira",
+                  "mnuRelFinanceiros", "mnuFluxoDeCaixa*", "mnuRelFluxoDeCaixa", "mnuRelDespesas"],
+      "objetos": ["*ClasseFinanceira*", "CnsDemonstrativo*", "*DistribFinanceira*"]
+    },
+    "vendas": {
+      "grupo": "Comercial",
+      "descricao": "Vendas, pedidos, orçamentos e notas de saída",
+      "rotinas": ["mnuNotaSaida*", "mnuCnsNotaSaida", "mnuCNSNotaSaida*", "mnuCnsNotasFiscais", "mnuRelNotasSaida",
+                  "mnuRelVenda*", "mnuRelVendedor*", "fRelVenda*", "fRelVendedor*", "mnuRelCliente*Venda*",
+                  "mnuRelClientesAnaliseDeVendas", "mnuRelClientesNotasFiscais", "mnuRelClientePorProduto",
+                  "mnuRelSinteticoVendas", "mnuRelPosicaoVendas", "mnuRelResumoMensalVendas", "mnuRelAcompanhamentoDiarioVenda",
+                  "mnuRelPercentualDeVendas", "mnuRelProdutoPorRegiao", "mnuRelProdutosNaoVendidos", "mnuRelComparativoCustoVenda",
+                  "mnuRelEntregaFutura", "mnuRelDevolucaoNotaSaida", "mnuRelDevolucaoProdutoSaida", "mnuExtratoVendaCliente",
+                  "mnuCnsMediaVendas", "mnuConsultaVendedorVendas", "mnuCnsPedidos*", "mnuRelEspelhoPedido",
+                  "mnuTotalizacaoPedidos", "mnuOrcamento*", "mnuCnsOrcamentos*", "mnuRelOrcamentos*", "mnuFaturarOrcamentos",
+                  "mnuAgruparOrcamentos", "mnuFaturamento", "mnuDevolucaoVenda", "mnuRelatorioComercial", "mnuRelSaidas"],
+      "objetos": ["NotaSaida*", "CnsNotaSaida*", "CnsVenda*", "Venda*", "DevolucaoVenda*", "CnsDevolucaoVenda*", "CnsPedidos*",
+                  "PedidoVendaExcluido", "Orcamento*", "CnsOrcamento*", "CupomTemporario*", "CupomItemCancelado",
+                  "CnsNFCe*", "TicketVenda*", "PropostaVenda*"]
+    },
+    "comissoes": {
+      "grupo": "Comercial",
+      "descricao": "Comissões",
+      "rotinas": ["mnuRelComissao*", "mnuCalculoComissaoVendedor", "mnuComissao*", "mnuDescontoAcrescimoComissao",
+                  "mnuTipoDescontoAcrescimoComissao", "mnuVendedorComissaoProduto"],
+      "objetos": ["*Comissao*"]
+    },
+    "compras": {
+      "grupo": "Compras",
+      "descricao": "Compras e notas de entrada",
+      "rotinas": ["mnuNotaEntrada*", "mnuCnsNotaEntrada", "mnuCNSNotaEntrada*", "mnuCompras*", "mnuCnsCompras*",
+                  "mnuRelCompras*", "mnuRelNotasEntrada", "mnuRelEntradas", "mnuAutorizacaoCompra", "mnuDevolucaoCompra*",
+                  "mnuRelDevolucaoCompra", "mnuRelFaltasCompra", "mnuRelSugestaoDeCompra", "mnuRelConferenciaEntrada",
+                  "mnuRelDivergenciasPedidoNota", "mnuManifestacaoDestinatario*", "mnuImportarXMLNFe", "mnuGerarNFNotaEntrada"],
+      "objetos": ["NotaEntrada*", "CnsNotaEntrada*", "*Compra", "*Compra0*", "PedidoCompra*", "CnsPedidoCompra*",
+                  "CotacaoCompra*", "RequisicaoCompra*", "ConferenciaPedidoCompra*", "CnsCompras*", "CnsRelSinteticoCompras*",
+                  "*ManifestacaoDestinatario*"]
+    },
+    "estoque": {
+      "grupo": "Estoque",
+      "descricao": "Estoque e inventário",
+      "rotinas": ["mnuMovimentoEstoque", "mnuContagemFisica*", "mnuGrpContagemFisica", "mnuRelCE*", "mnuCnsProdutosEstoque",
+                  "mnuCnsProdutosMovimento", "mnuCnsProdutosLotes", "mnuEstoque", "mnuInventario", "mnuGravarInventario",
+                  "mnuInventarioGravado", "mnuRegistroInventario", "mnuRelEstoque", "mnuRelRelEstoque", "mnuRelControleEstoque",
+                  "mnuAjustarMovimentoEstoque", "mnuZerarEstoque", "mnuRecalculoEstoque", "mnuImportarMovimentoEstoque",
+                  "mnuTotalizacaoEstoque", "mnuCalculoEstoqueMinimoMaximo", "mnuRelReposicaoEstoqueLoja"],
+      "objetos": ["*MovimentoEstoque*", "ProdutosEstoque*", "ContagemFisica*", "CnsContagemFisica*", "*Inventario*",
+                  "CnsDemonstrativoEstoque", "CnsEstoquePorSerieLote", "*ProdutosLocalEstoque*"]
+    },
+    "fiscal": {
+      "grupo": "Fiscal",
+      "descricao": "Livros e apuração fiscal",
+      "rotinas": ["mnuRegistro*", "mnuRelApuracao*", "mnuApuracaoDIFAL", "mnuGIA*", "mnuLivro*", "mnuRelResumoEntradas",
+                  "mnuRelResumoSaidas", "mnuRelResumoICMSAliquota", "mnuGerarArquivoSintegra", "mnuEmissaoDA*", "mnuGuias",
+                  "mnuGNRE", "mnuRelEntradaGNRE", "mnuGerarArquivoGNRE", "mnuGerarDECLAN", "mnuGerarDAPI"],
+      "objetos": ["Apuracao*", "AjusteApuracao*", "AjusteICMS*", "AjusteIPI*", "RegistroICM*", "RegistroIPI*", "RegistroPIS*",
+                  "RegistroSPED*", "SPED*", "InventarioSPED"]
+    },
+    "contabilidade": {
+      "grupo": "Contabilidade",
+      "descricao": "Contabilidade",
+      "rotinas": ["mnuContab*", "mnuUtilIntegracaoContabil", "mnuRelCPTituloCTB", "mnuRelCRDuplicatasCTB"],
+      "objetos": ["LancamentosContab*", "ContabLayout*", "ConfiguracaoContabil", "CnsLancamentos", "LancamentosNM"]
+    },
+    "pessoal": {
+      "grupo": "Pessoal",
+      "descricao": "Pessoal",
+      "rotinas": ["mnuPessoal", "mnuCnsPessoal", "mnuRelPessoal", "mnuRelReciboPagamento*"],
+      "objetos": ["Pessoal", "QuadroHorarioPessoal", "ProducaoFuncionario*", "FuncaoFuncionario"]
+    },
+    "clientes": {
+      "grupo": "Cadastros",
+      "descricao": "Clientes e fornecedores (cadastro)",
+      "rotinas": ["mnuClientes*", "mnuCnsClientes*", "mnuCnsListagemClientes", "mnuInformacaoCliente", "mnuInformacoesClientes",
+                  "mnuGestaoCliente", "mnuUtilGerClientes", "mnuRelClientes*", "mnuRelTotalizacaoClientes",
+                  "mnuRelAniversariantes", "mnuRelEtiquetaFichaCliente", "mnuFornecedores*", "mnuCnsFornecedores"],
+      "objetos": ["Clientes*", "CnsClientes*", "ClienteVendedor"]
+    },
+    "cad_fornecedor_produto": {
+      "grupo": "Cadastros",
+      "descricao": "Produtos por fornecedor",
+      "rotinas": ["mnuFornecedorProduto", "mnuFornecedores*", "mnuCnsFornecedores"],
+      "objetos": ["FornecedorProduto*", "CnsFornecedorProduto*", "ProdutosFornecedorUnidade"]
+    },
+    "cad_produtos": {
+      "grupo": "Cadastros",
+      "descricao": "Produtos (cadastro de mercadorias)",
+      "rotinas": ["mnuProdutos", "mnuProdutosCadastro", "mnuProdutosAtivo", "mnuProdutosCodigosEquivalentes",
+                  "mnuProdutosLoteAlteracao", "mnuProdutosPesoUnidade", "mnuProdutosVariacaoPeso", "mnuCnsProdutos",
+                  "mnuCnsProdutosDetalhada", "mnuCnsProdutosIndividual", "mnuCnsProdutosLista", "mnuListaProdutos",
+                  "mnuRelListaProdutos", "mnuAlteracaoColetivaProdutos", "mnuMarcaProduto", "mnuModeloProduto",
+                  "mnuGrupoEstoque", "mnuPrincipioAtivo", "mnuFichaTecnicaProdutos", "mnuAdicionaisProdutos",
+                  "mnuMensagemProduto", "mnuTrocaGrupoProduto", "mnuUtilGerProdutos", "mnuTipoProduto"],
+      "objetos": ["Produtos", "ProdutosAnexos", "ProdutosCamposUsuario", "ProdutosCodigosAdicionais", "ProdutosComplemento",
+                  "ProdutosEquivalentes", "ProdutosFichaTecnica", "ProdutosLista", "ProdutosLote", "ProdutosMarcas",
+                  "ProdutosModelos", "ProdutosVersoes", "CnsProdutos", "CnsProdutos_1", "CnsProdutosCodigosAdicionais",
+                  "CnsProdutosComplemento", "CnsProdutosEquivalentes*", "CnsProdutosFichaTecnica", "CnsProdutosGrade*",
+                  "CnsProdutosLista", "CnsProdutosLote", "CnsProdutosSerie", "CnsProdutosSituacao", "CnsCodigosAdicionais",
+                  "MarcaProduto", "ModeloProduto", "CategoriaProduto", "ClassificacaoProduto", "SetorProduto",
+                  "ComponenteProduto", "GrupoEstoque", "PrincipioAtivo", "MensagensProduto"]
+    },
+    "cad_precos": {
+      "grupo": "Cadastros",
+      "descricao": "Tabelas de preço, preços e custos",
+      "rotinas": ["mnuTabelaPrecos*", "mnuTabelaEspecial*", "mnuCnsProdutosTabelas", "mnuReajustePreco", "mnuCalculoPrecoVenda",
+                  "mnuManutencaoPrecoCustoVenda", "mnuRelPrecosAlterados", "mnuDespesaCalculoPreco", "mnuReajusteCusto*",
+                  "mnuCalculoCustoReposicao", "mnuCalcularCustoReposicaoNFS", "mnuProdutosCustos", "mnuRelCustoMedio"],
+      "objetos": ["TabelaPrecos*", "CnsTabelaPrecos*", "TabelaEspecial*", "CnsTabelaEspecial*", "ProdutosCalculoPreco",
+                  "ProdutosHistoricoPrecos", "DespesaCalculoPreco", "CnsCustoInsumo", "RelCusto*"]
+    },
+    "cad_vendedores": {
+      "grupo": "Cadastros",
+      "descricao": "Vendedores e compradores",
+      "rotinas": ["mnuVendedores*", "mnuCnsVendedores", "mnuTipoVendedor"],
+      "objetos": ["Vendedores*", "CnsVendedores*", "VendedorAutorizacaoDesconto", "VendedorProdutosPalm", "TipoVendedor"]
+    },
+    "cad_pagamento": {
+      "grupo": "Cadastros",
+      "descricao": "Condições e formas de pagamento",
+      "rotinas": ["mnuCondicaoPagamento", "mnuFormaPagamento", "mnuAdministradoraCartao", "mnuAdministradorasCartao"],
+      "objetos": ["CondicaoPagamento*", "FormaPagamento", "AdministradorasCartao*"]
+    },
+    "cad_financeiros": {
+      "grupo": "Cadastros",
+      "descricao": "Portadores, contas, centros de custo, índices e moedas",
+      "rotinas": ["mnuPortadores", "mnuCnsPortadores", "mnuCaixaBanco", "mnuCentroCusto", "mnuIndiceFinanceiro",
+                  "mnuMoeda", "mnuMoedaCotacao", "mnuCotacaoDolar"],
+      "objetos": ["Portadores*", "CentroCusto*", "IndiceFinanceiro*", "Moedas*", "CotacaoDolar"]
+    },
+    "cad_fiscais": {
+      "grupo": "Cadastros",
+      "descricao": "Cadastros fiscais (naturezas de operação, tributação, séries)",
+      "rotinas": ["mnuNaturezaOperacao", "mnuTabelaImpostos", "mnuTributacaoICMS", "mnuOperacoesFiscais", "mnuSerieNotaFiscal",
+                  "mnuTipoTributacao", "mnuCSOSN"],
+      "objetos": ["NaturezaOperacao*", "CnsNaturezaOperacao", "TabelaImpostos", "TabelaICM*", "CnsTabelaICM", "TipoTributacao",
+                  "CnsRNTipoTributacao", "FinalidadeTributacao", "SerieNotaFiscal*", "CSOSN"]
+    },
+    "cad_transportadores": {
+      "grupo": "Cadastros",
+      "descricao": "Transportadores e motoristas",
+      "rotinas": ["mnuTransportadores", "mnuCnsTransportadores", "mnuRelTransportadores", "mnuMotoristaAjudante",
+                  "mnuCnsMotoristaAjudante"],
+      "objetos": ["Transportadores", "CnsTransportadores", "RegistroTransportador"]
+    },
+    "cad_veiculos": {
+      "grupo": "Cadastros",
+      "descricao": "Veículos",
+      "rotinas": ["mnuVeiculos*", "mnuCadVeiculos", "mnuEspecificacoesVeiculo", "mnuRelVeiculos*", "mnuRelEstoqueVeiculos"],
+      "objetos": ["Veiculos", "CnsVeiculos", "*Veiculo", "CnsCoresVeiculos", "CnsEspecieVeiculos", "CnsTipoVeiculos",
+                  "CnsQuadroVendasVeiculos"]
+    },
+    "cad_contratos": {
+      "grupo": "Cadastros",
+      "descricao": "Contratos",
+      "rotinas": ["mnuContratos", "mnuContratosReajuste", "mnuCnsContratos", "mnuTipoContrato", "mnuGerarFaturamentoContrato",
+                  "mnuRelContratoCompraVenda"],
+      "objetos": ["Contrato*", "CnsContrato*", "CnsGerenciamentoContrato*", "TipoContrato*", "MotivoCancelamentoContrato"]
+    }
+  }
+}

@@ -117,7 +117,7 @@ def test_conta_com_permissao_de_escrita_bloqueia_tudo(monkeypatch):
     f = _ferramentas(banco)
     saida = json.loads(f.consultar_sql("SELECT Nome FROM Clientes"))
     assert "db_owner" in saida["erro"]
-    assert not any("FROM (SELECT" in s for s in banco.executados)  # a consulta nunca foi executada
+    assert not any("CodEmpresa = 7" in s for s in banco.executados)  # a consulta nunca foi executada
 
 
 def test_consulta_e_filtrada_por_empresa_e_mascarada(conta_ok):
@@ -198,7 +198,7 @@ def test_erro_do_banco_e_mascarado(conta_ok, monkeypatch):
         """Banco falso que falha na consulta de dados com um documento na mensagem de erro."""
         def responder(self, sql):
             """Levanta erro do pyodbc com CPF na mensagem para a consulta já reescrita."""
-            if "FROM (SELECT" in sql:
+            if "Clientes.CodEmpresa = 7" in sql:
                 raise pyodbc.Error("22018", "Conversion failed when converting the varchar value '52998224725'")
             return super().responder(sql)
 
@@ -324,7 +324,7 @@ def test_erro_de_coluna_traz_nomes_parecidos(conta_ok, mensagem):
         """Falha na consulta de dados com 'coluna inválida'."""
         def responder(self, sql):
             """Levanta o erro 207 para a consulta reescrita."""
-            if "FROM (SELECT" in sql:
+            if "Clientes.CodEmpresa = 7" in sql:
                 raise pyodbc.Error("42S22", mensagem)
             return super().responder(sql)
 

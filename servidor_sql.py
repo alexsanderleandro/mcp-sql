@@ -35,7 +35,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 
-from mcpsql import configuracao, licenca, uso
+from mcpsql import configuracao, licenca, permissoes, uso
 from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao, instrucoes
 from version import VERSION
 
@@ -187,8 +187,23 @@ class ServidorLicenciado(MCPServer):
 
 # Colunas das views principais, lidas do banco ao iniciar (evita o descrever_tabela delas em cada conversa).
 COLUNAS_INSTRUCOES = FERRAMENTAS.colunas_views_principais()
+
+
+def _areas_sem_permissao() -> tuple:
+    """Áreas do ERP sem permissão para o usuário, para as instruções. Só a leitura bem-sucedida entra: uma falha
+    passageira ao abrir não pode ficar no texto (fixo) da sessão; as consultas continuam barradas de qualquer jeito."""
+    if CFG is None:
+        return ()
+    try:
+        p = FERRAMENTAS.permissoes_erp()
+    except Exception:  # noqa: BLE001 - o servidor sobe do mesmo jeito; as ferramentas conferem de novo
+        return ()
+    return p.bloqueadas if p.estado == permissoes.ATIVO else ()
+
+
 mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION,
-                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES, PERFIL, OUTROS_PERFIS))
+                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES, PERFIL, OUTROS_PERFIS,
+                                                 _areas_sem_permissao()))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
@@ -254,6 +269,13 @@ async def situacao_licenca(ctx: Context) -> str:
     if USO is not None:
         dados["uso"] = USO.situacao()  # teto de linhas por dia e consultas por minuto
         dados["uso"]["limite_linhas_exportacao"] = CFG.regras.max_linhas_exportacao or "exportação desligada"
+    if CFG is not None:
+        p = FERRAMENTAS.permissoes_erp()
+        dados["permissoes_erp"] = {
+            "estado": {permissoes.ATIVO: "conferidas no menu do ERP",
+                       permissoes.DESLIGADO: "não se aplica (" + p.detalhe + ")",
+                       permissoes.FALHA: "não conferidas: " + p.detalhe}.get(p.estado, p.estado),
+            "areas_sem_permissao": list(p.bloqueadas) or "nenhuma"}
     return _json(dados)
 
 

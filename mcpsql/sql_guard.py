@@ -9,11 +9,14 @@ Garantias aplicadas a toda consulta antes de chegar ao SQL Server:
   1. Somente leitura: um único comando SELECT / WITH, sem palavras proibidas.
   2. Sem acesso a outros bancos/servidores (nomes com 3 ou 4 partes são recusados).
   3. Tabelas bloqueadas (ex.: Usuarios, que guarda senhas) e o schema `sys` são recusados.
-  4. Filtro obrigatório por empresa: toda tabela/view que possui a coluna de empresa
-     é substituída por uma subconsulta já filtrada pela empresa do login:
+  4. Filtro obrigatório por empresa: toda tabela/view que possui a coluna de empresa recebe o
+     filtro da empresa do login onde é usada, qualificado pelo nome ou alias dela:
 
-        FROM dbo.Vendas v      →   FROM (SELECT * FROM dbo.Vendas WHERE CodEmpresa = 1) AS v
+        FROM dbo.Vendas v WHERE x            →   FROM dbo.Vendas v WHERE (x) AND v.CodEmpresa = 1
+        LEFT JOIN Clientes c ON c.Id = v.Id  →   LEFT JOIN Clientes c ON (c.Id = v.Id) AND c.CodEmpresa = 1
 
+     Onde isso mudaria o resultado (RIGHT/FULL JOIN, PIVOT, join aninhado), a tabela vira uma
+     subconsulta filtrada: FROM (SELECT * FROM dbo.Vendas WHERE CodEmpresa = 1) AS v.
      Assim a IA não consegue ler dados de outra empresa, mesmo que tente.
 
 Colunas sensíveis (dados pessoais: CPF, e-mail, telefone...): quando configuradas,
@@ -75,6 +78,14 @@ class RegrasConsulta:
     tabelas_globais: FrozenSet[str] = frozenset()
     schema_padrao: str = "dbo"
     colunas_sensiveis: FrozenSet[str] = frozenset()  # padrões em minúsculas, aceitam * e ?
+    # Tabelas e views das áreas do ERP sem permissão para o usuário (MenuEstrutura): (padrão, nome da área).
+    padroes_bloqueados: Tuple[Tuple[str, str], ...] = ()
+
+
+def mensagem_sem_permissao(area: str) -> str:
+    """Recusa por falta de permissão no ERP (rotinas do menu do usuário)."""
+    return (f"Sem permissão no ERP: a área '{area}' não está liberada para este usuário. Não tente obter esses "
+            "dados por outras tabelas ou views; explique ao usuário que a liberação é feita no ERP.")
 
 
 def normalizar_nome(nome: Optional[str]) -> str:
@@ -155,15 +166,54 @@ def _literal_empresa(codempresa: str, numerica: bool) -> exp.Expression:
     return exp.Literal.string(codempresa)
 
 
-def _filtro_empresa(coluna: str, codempresa: str, numerica: bool) -> exp.Expression:
-    """coluna = código (uma empresa) ou coluna IN (códigos) (várias empresas na mesma configuração)."""
+def _filtro_empresa(coluna: str, codempresa: str, numerica: bool,
+                    tabela: Optional[exp.Identifier] = None) -> exp.Expression:
+    """coluna = código (uma empresa) ou coluna IN (códigos) (várias empresas na mesma configuração).
+    `tabela`: nome ou alias que qualifica a coluna (filtro aplicado direto na consulta)."""
     codigos = [c for c in (p.strip() for p in codempresa.split(",")) if c] if "," in codempresa else [codempresa]
     if not codigos:
         raise ConsultaRecusada("Nenhuma empresa configurada.")
     literais = [_literal_empresa(c, numerica) for c in codigos]
+    col = exp.Column(this=exp.to_identifier(coluna), table=tabela.copy() if tabela is not None else None)
     if len(literais) == 1:
-        return exp.EQ(this=exp.column(coluna), expression=literais[0])
-    return exp.In(this=exp.column(coluna), expressions=literais)
+        return exp.EQ(this=col, expression=literais[0])
+    return exp.In(this=col, expressions=literais)
+
+
+def _e(condicao: Optional[exp.Expression], filtro: exp.Expression) -> exp.Expression:
+    """(condição original) AND filtro: os parênteses impedem que um OR da consulta escape do filtro."""
+    return filtro if condicao is None else exp.And(this=exp.Paren(this=condicao), expression=filtro)
+
+
+def _filtrar_no_lugar(tabela: exp.Table, filtro_de) -> bool:
+    """Põe o filtro de empresa direto onde a tabela é usada: no WHERE do SELECT (tabela do FROM ou de join
+    interno sem ON) ou no ON do próprio join (inclusive LEFT JOIN, que continua trazendo as linhas da tabela
+    principal). Devolve False nos casos em que isso mudaria o resultado (RIGHT/FULL JOIN no mesmo SELECT, PIVOT,
+    join aninhado, USING): aí a tabela é trocada por uma subconsulta filtrada.
+
+    Filtrar no lugar evita o 'SELECT *' da subconsulta, que faria o SQL Server conferir TODAS as colunas da
+    tabela e recusar a consulta inteira por causa das colunas sensíveis negadas à conta de leitura."""
+    if tabela.args.get("pivots") or tabela.args.get("joins"):
+        return False
+    pai = tabela.parent
+    select = pai.parent if isinstance(pai, (exp.From, exp.Join)) else None
+    if not isinstance(select, exp.Select) or (isinstance(pai, exp.Join) and pai.this is not tabela):
+        return False
+    if any((j.side or "").upper() in ("RIGHT", "FULL") for j in select.args.get("joins") or []):
+        return False
+    alias = tabela.args.get("alias")
+    nome = alias.this if alias is not None and alias.this is not None else tabela.this
+    filtro = filtro_de(nome)
+    if isinstance(pai, exp.Join):
+        if pai.args.get("using"):
+            return False
+        if pai.args.get("on") is not None:
+            pai.set("on", _e(pai.args["on"], filtro))
+            return True
+        if (pai.side or "").upper() == "LEFT":
+            return False
+    select.set("where", exp.Where(this=_e(select.args["where"].this if select.args.get("where") else None, filtro)))
+    return True
 
 
 def _ctes_visiveis(arvore: exp.Expression, protegidas: Iterable[str]) -> Dict[int, FrozenSet[str]]:
@@ -244,6 +294,9 @@ def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
             raise ConsultaRecusada(f"O schema '{schema}' não pode ser consultado.")
         if nome in bloqueadas or f"{schema}.{nome}" in bloqueadas:
             raise ConsultaRecusada(f"A tabela '{tabela.name}' não pode ser consultada.")
+        for padrao, area in regras.padroes_bloqueados:
+            if fnmatch.fnmatchcase(nome, padrao):
+                raise ConsultaRecusada(mensagem_sem_permissao(area))
         if schema == "information_schema":
             continue
 
@@ -257,6 +310,8 @@ def preparar_consulta(sql: str, regras: RegrasConsulta) -> str:
             continue
 
         coluna, numerica = info
+        if _filtrar_no_lugar(tabela, lambda nome: _filtro_empresa(coluna, regras.codempresa, numerica, nome)):
+            continue
         interna = tabela.copy()
         interna.set("alias", None)
         filtrada = (

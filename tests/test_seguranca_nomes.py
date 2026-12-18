@@ -17,7 +17,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 SENSIVEIS = parse_lista(COLUNAS_SENSIVEIS_PADRAO)
 MAPA = {("dbo", "cnsvendasrefperiodo"): ("CodEmpresa", True), ("dbo", "empresas"): ("CodEmpresa", True)}
 REGRAS = RegrasConsulta(codempresa="1", mapa_empresa=MAPA, colunas_sensiveis=SENSIVEIS)
-FILTRO = "WHERE CodEmpresa = 1"
+FILTRO = re.compile(r"\bWHERE\b.*\.CodEmpresa = 1")  # filtro qualificado pela tabela, no WHERE
 
 
 def _largura_total(texto: str) -> str:
@@ -64,7 +64,7 @@ def test_hifen_invisivel_no_nome_e_recusado():
     f"[{_largura_total('cnsvendasrefperiodo')}]", "CNSVENDASREFPERIODO",
 ])
 def test_view_escrita_de_outro_jeito_recebe_o_filtro_de_empresa(tabela):
-    assert FILTRO in preparar_consulta(f"SELECT CodEmpresa FROM {tabela}", REGRAS)
+    assert FILTRO.search(preparar_consulta(f"SELECT CodEmpresa FROM {tabela}", REGRAS))
 
 
 def test_tabela_bloqueada_com_espaco_no_fim_e_recusada():
@@ -93,13 +93,13 @@ def test_cte_declarada_depois_vale_como_tabela_no_modo_estrito():
     "WITH a AS (SELECT CodEmpresa FROM cnsvendasrefperiodo), b AS (SELECT CodEmpresa FROM a) SELECT CodEmpresa FROM b",
 ])
 def test_ctes_normais_continuam_aceitas_e_filtradas(sql):
-    assert FILTRO in preparar_consulta(sql, REGRAS)
+    assert FILTRO.search(preparar_consulta(sql, REGRAS))
 
 
 def test_cte_recursiva_e_apelido_com_acento_continuam_aceitos():
     preparar_consulta("WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n", REGRAS)
-    assert FILTRO in preparar_consulta(
-        "SELECT COUNT(1) AS [Média Geral] FROM cnsvendasrefperiodo ORDER BY [Média Geral]", REGRAS)
+    assert FILTRO.search(preparar_consulta(
+        "SELECT COUNT(1) AS [Média Geral] FROM cnsvendasrefperiodo ORDER BY [Média Geral]", REGRAS))
 
 
 @pytest.mark.parametrize("padrao, like", [

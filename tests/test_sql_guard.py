@@ -19,18 +19,17 @@ def preparar(sql, regras=REGRAS):
 
 
 def test_filtra_tabela_com_coluna_de_empresa_mantendo_alias():
-    """Tabela com coluna de empresa vira subconsulta filtrada, mantendo o alias."""
+    """Tabela com coluna de empresa recebe o filtro no WHERE, qualificado pelo alias (sem subconsulta com
+    SELECT *, que esbarraria nas colunas sensíveis negadas à conta de leitura)."""
     sql = preparar("SELECT v.Total FROM dbo.Vendas v WHERE v.Total > 10")
-    assert "CodEmpresa = 7" in sql
-    assert "AS v" in sql
-    assert sql.count("SELECT") == 2
+    assert "WHERE (v.Total > 10) AND v.CodEmpresa = 7" in sql
+    assert sql.count("SELECT") == 1
 
 
 def test_filtra_sem_schema_e_sem_alias():
     """Tabela sem schema e sem alias também é filtrada, usando o próprio nome como alias."""
     sql = preparar("SELECT Vendas.Total FROM Vendas")
-    assert "CodEmpresa = 7" in sql
-    assert "AS Vendas" in sql
+    assert sql.endswith("FROM Vendas WHERE Vendas.CodEmpresa = 7")
 
 
 def test_filtra_todas_as_tabelas_do_join_e_subconsultas():
@@ -75,9 +74,9 @@ def test_empresa_nao_numerica_em_coluna_numerica_e_recusada():
 
 
 def test_tentativa_de_burlar_filtro_com_or_continua_filtrada():
-    """WHERE com OR 1=1 não escapa do filtro, que fica na subconsulta interna."""
+    """WHERE com OR 1=1 não escapa do filtro: a condição original fica entre parênteses."""
     sql = preparar("SELECT * FROM Vendas WHERE CodEmpresa = 1 OR 1=1")
-    assert "(SELECT * FROM Vendas WHERE CodEmpresa = 7) AS Vendas" in sql
+    assert "WHERE (CodEmpresa = 1 OR 1 = 1) AND Vendas.CodEmpresa = 7" in sql
 
 
 @pytest.mark.parametrize("sql", [
@@ -162,3 +161,45 @@ def test_coluna_sensivel_padroes():
     p = parse_lista(COLUNAS_SENSIVEIS_PADRAO)
     assert coluna_sensivel("CPF_CNPJ", p) and coluna_sensivel("[EMail]", p) and coluna_sensivel("Telefone2", p)
     assert coluna_sensivel("RG", p) and not coluna_sensivel("Cargo", p) and not coluna_sensivel("NomeCliente", p)
+
+
+# ------------------------------------------------------------------ filtro de empresa no lugar (sem SELECT *)
+def test_left_join_recebe_o_filtro_no_on_e_a_principal_no_where():
+    """No LEFT JOIN, o filtro da tabela juntada vai no ON (as linhas da principal continuam vindo)."""
+    sql = preparar("SELECT v.Total, c.Nome FROM Vendas v LEFT JOIN Clientes c ON c.Id = v.IdCliente")
+    assert "LEFT JOIN Clientes AS c ON (c.Id = v.IdCliente) AND c.CodEmpresa = 7 WHERE v.CodEmpresa = 7" in sql
+    assert "SELECT *" not in sql
+
+
+def test_or_no_on_nao_escapa_do_filtro():
+    """Um OR no ON fica entre parênteses, antes do AND do filtro."""
+    sql = preparar("SELECT v.Total FROM Vendas v JOIN Clientes c ON c.Id = v.IdCliente OR 1=1")
+    assert "ON (c.Id = v.IdCliente OR 1 = 1) AND c.CodEmpresa = 7" in sql
+
+
+def test_join_por_virgula_filtra_as_duas_no_where():
+    """FROM a, b: os dois filtros entram no WHERE."""
+    sql = preparar("SELECT v.Total FROM Vendas v, Clientes c WHERE c.Id = v.IdCliente")
+    assert "v.CodEmpresa = 7" in sql and "c.CodEmpresa = 7" in sql and "SELECT *" not in sql
+
+
+def test_right_e_full_join_usam_a_subconsulta_filtrada():
+    """RIGHT/FULL JOIN: filtrar no WHERE mudaria o resultado, então as tabelas viram subconsultas filtradas."""
+    for juncao in ("RIGHT", "FULL"):
+        sql = preparar(f"SELECT v.Total FROM Vendas v {juncao} JOIN Clientes c ON c.Id = v.IdCliente")
+        assert "(SELECT * FROM Vendas WHERE CodEmpresa = 7) AS v" in sql
+        assert "(SELECT * FROM Clientes WHERE CodEmpresa = 7) AS c" in sql
+
+
+def test_subconsulta_union_e_cte_sao_filtradas_cada_uma():
+    """Cada SELECT recebe o filtro da sua tabela, com o nome que ela tem naquele SELECT."""
+    sql = preparar("SELECT Nome FROM Clientes WHERE Id IN (SELECT IdCliente FROM Vendas) "
+                   "UNION ALL SELECT x.Nome FROM Clientes x")
+    assert "FROM Vendas WHERE Vendas.CodEmpresa = 7" in sql
+    assert "Clientes.CodEmpresa = 7" in sql and "x.CodEmpresa = 7" in sql
+
+
+def test_varias_empresas_qualificadas_pelo_alias():
+    """Várias empresas: IN qualificado pelo alias da tabela."""
+    sql = preparar("SELECT v.Total FROM Vendas v", RegrasConsulta(codempresa="3,8", mapa_empresa=MAPA))
+    assert "WHERE v.CodEmpresa IN (3, 8)" in sql

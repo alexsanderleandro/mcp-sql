@@ -27,6 +27,7 @@ import difflib
 import json
 import os
 import re
+import time
 from contextlib import closing
 import logging
 from functools import lru_cache
@@ -40,13 +41,13 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from mcpsql.conexao import conectar, problemas_conta_leitura
-from mcpsql import exportacao
+from mcpsql import exportacao, permissoes
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.uso import ControleUso, _milhar
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
 from mcpsql.sql_guard import (
-    ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, normalizar_nome, parse_lista, preparar_consulta,
-    validar_somente_leitura,
+    ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, mensagem_sem_permissao, normalizar_nome,
+    parse_lista, preparar_consulta, validar_somente_leitura,
 )
 
 TIPOS_NUMERICOS = {"int", "bigint", "smallint", "tinyint", "numeric", "decimal", "float", "real", "money", "smallmoney"}
@@ -62,6 +63,8 @@ COLUNAS_NAS_INSTRUCOES = 60  # views principais com até tantas colunas têm a l
 CASAS_DECIMAIS = 4           # números com fração: as mesmas 4 casas dos tipos money/decimal do ERP
 LOTE_LEITURA = 5000          # linhas lidas do banco por vez ao contar o resultado e ao exportar
 AMOSTRA_EXPORTACAO = 3       # linhas da planilha que voltam para a IA (para ela conferir as colunas)
+PERMISSOES_VALIDADE = 600    # segundos: as rotinas liberadas no ERP (MenuEstrutura) são lidas de novo depois disso
+PERMISSOES_RETENTAR = 60     # segundos até tentar ler de novo quando a leitura falhou
 # Orientações do ERP: cópia de CSAgente/backend/conhecimento_erp.md (manter os dois iguais)
 ARQUIVO_CONHECIMENTO = Path(__file__).with_name("conhecimento_erp.md")
 
@@ -212,7 +215,17 @@ class Ferramentas:
         self._conta_ok = False
         self._cnpjs: Optional[List[Tuple[str, str]]] = None
         self.cliente = ""  # aplicativo de IA que chamou (ex.: "codex-mcp-client 0.50"), só para a auditoria
+        # Áreas do ERP sem permissão para o usuário (rotinas do menu): lidas do banco com validade de 10 minutos.
+        self._areas: dict = {}
+        self._areas_erro: Optional[str] = None
+        self._perm: Optional[permissoes.Permissoes] = None
+        self._perm_ate = 0.0
         if cfg is not None:
+            try:
+                self._areas = permissoes.carregar_areas()
+            except (OSError, ValueError) as e:
+                self._areas_erro = (f"Dicionário de áreas do ERP inválido ({e}). Reinstale o mcp-sql; até lá, "
+                                    "nenhuma consulta é feita.")
             r = cfg.regras
             self.tabelas_bloqueadas = frozenset(normalizar_nome(x) for x in parse_lista(",".join(r.tabelas_bloqueadas)))
             self.tabelas_globais = frozenset(normalizar_nome(x) for x in parse_lista(",".join(r.tabelas_globais)))
@@ -275,6 +288,8 @@ class Ferramentas:
         """Motivo para recusar qualquer ferramenta (configuração inválida ou conta com permissões demais)."""
         if self.erro_config:
             return self.erro_config
+        if self._areas_erro:
+            return self._areas_erro
         if self._conta_ok:
             return None
         try:
@@ -316,6 +331,33 @@ class Ferramentas:
                     mapa[chave] = (str(coluna), str(tipo).lower() in TIPOS_NUMERICOS, prio)
         return {k: (v[0], v[1]) for k, v in mapa.items()}
 
+    def permissoes_erp(self) -> permissoes.Permissoes:
+        """Áreas do ERP sem permissão para o usuário (MenuEstrutura), lidas de novo a cada PERMISSOES_VALIDADE.
+
+        Mudanças no menu do ERP valem em até 10 minutos, sem reabrir o aplicativo. Erro ao ler: mantém a última
+        leitura boa; se nunca leu, bloqueia todas as áreas do dicionário (falha fechada). Banco sem a
+        MenuEstrutura: nada é bloqueado. Cada mudança de estado ou de áreas fica na auditoria.
+        """
+        agora = time.monotonic()
+        if self._perm is not None and agora < self._perm_ate:
+            return self._perm
+        try:
+            with closing(self._conectar()) as conn:
+                nova = permissoes.ler_permissoes(conn, self.cfg.sessao.codusuario, self._areas)
+            self._perm_ate = agora + PERMISSOES_VALIDADE
+        except pyodbc.Error as e:
+            self._perm_ate = agora + PERMISSOES_RETENTAR
+            if self._perm is not None and self._perm.estado != permissoes.FALHA:
+                self._auditar(logging.WARNING, "permissoes_erro", erro=self._erro(e), acao="mantida a última leitura")
+                return self._perm
+            nova = permissoes.falha_fechada(self._areas, f"não foi possível ler as permissões: {self._erro(e)}")
+        if self._perm is None or (nova.estado, nova.bloqueadas) != (self._perm.estado, self._perm.bloqueadas):
+            self._auditar(logging.INFO if nova.estado == permissoes.ATIVO else logging.WARNING, "permissoes",
+                          estado=nova.estado, areas_bloqueadas=", ".join(nova.bloqueadas) or "nenhuma",
+                          detalhe=nova.detalhe)
+        self._perm = nova
+        return nova
+
     def regras_consulta(self) -> RegrasConsulta:
         """Regras do sql_guard para esta configuração."""
         return RegrasConsulta(
@@ -325,6 +367,7 @@ class Ferramentas:
             modo_estrito=self.modo_estrito,
             tabelas_globais=self.tabelas_globais,
             colunas_sensiveis=self.colunas_sensiveis,
+            padroes_bloqueados=self.permissoes_erp().padroes,
         )
 
     def _situacao(self, schema: str, tabela: str) -> Optional[str]:
@@ -333,6 +376,8 @@ class Ferramentas:
         s, t = normalizar_nome(schema), normalizar_nome(tabela)
         if s == "sys" or t in self.tabelas_bloqueadas or f"{s}.{t}" in self.tabelas_bloqueadas:
             return None
+        if self.permissoes_erp().area_do_objeto(t):
+            return None  # área do ERP sem permissão para o usuário
         if (s, t) in self.mapa_empresa():
             return "filtrada por empresa"
         if self.modo_estrito and t not in self.tabelas_globais:
@@ -423,6 +468,8 @@ class Ferramentas:
         view = normalizar_nome(view)
         if view in self.tabelas_bloqueadas or f"dbo.{view}" in self.tabelas_bloqueadas:
             return False
+        if self.permissoes_erp().area_do_objeto(view):
+            return False
         return self._situacao("dbo", view) is not None if self.modo_estrito else True
 
     # ------------------------------------------------------------ ferramentas
@@ -440,12 +487,17 @@ class Ferramentas:
             return _json({"erro": f"Falha ao listar tabelas: {self._erro(e)}"})
         itens = [(schema, tabela, "view" if tipo == "VIEW" else "tabela", situacao)
                  for schema, tabela, tipo in linhas if (situacao := self._situacao(schema, tabela))]
+        perm = self.permissoes_erp()
+        sem_permissao = sorted({a for _, tabela, _ in linhas if (a := perm.area_do_objeto(tabela))})
         if not itens:
             saida = "Nenhuma tabela encontrada" + (f" com '{filtro}'." if filtro else ".")
         else:
             saida = self._lista_compacta(itens, filtro)
             if not filtro and len(saida) > LISTA_SEM_FILTRO:
                 saida = _resumo_tabelas(itens)  # banco grande: a lista inteira gastaria milhares de tokens
+        if sem_permissao:
+            saida += ("\nOmitidas as tabelas e views de áreas sem permissão no ERP para este usuário: "
+                      + "; ".join(sem_permissao) + ".")
         self._auditar(logging.INFO, "listar_tabelas", filtro=filtro, caracteres=len(saida))
         return saida
 
@@ -507,6 +559,8 @@ class Ferramentas:
         schema, tabela = (partes if len(partes) == 2 else ["dbo", partes[0]])
         situacao = self._situacao(schema, tabela)
         if situacao is None:
+            if (area := self.permissoes_erp().area_do_objeto(tabela)):
+                return None, mensagem_sem_permissao(area)
             return None, f"A tabela '{nome_tabela}' não pode ser consultada."
         sql = ("SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
                "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION")
@@ -775,10 +829,20 @@ def nome_servidor_mcp(perfil: str) -> str:
     return f"mcp-sql-ceosoftware-{perfil}" if perfil else "mcp-sql-ceosoftware"
 
 
+def _texto_areas(areas_bloqueadas: Sequence[str]) -> str:
+    """Áreas do ERP sem permissão para o usuário, para a IA não tentar e saber explicar."""
+    if not areas_bloqueadas:
+        return ""
+    return ("PERMISSÕES DO ERP: este usuário não tem acesso, no menu do ERP, a: " + "; ".join(areas_bloqueadas)
+            + ". Não consulte esses assuntos nem tente obtê-los por outras tabelas ou views; se ele pedir, explique "
+            "que a área não está liberada para ele no ERP e que a liberação é feita lá. ")
+
+
 def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas: str = "",
-               perfil: str = "", outros_perfis: Sequence[str] = ()) -> str:
+               perfil: str = "", outros_perfis: Sequence[str] = (), areas_bloqueadas: Sequence[str] = ()) -> str:
     """Instruções do servidor MCP para a IA; `colunas`: texto de Ferramentas.colunas_views_principais;
-    `outros_perfis`: os demais perfis do usuário (servidores/bancos), para a IA não misturar os dados."""
+    `outros_perfis`: os demais perfis do usuário (servidores/bancos), para a IA não misturar os dados;
+    `areas_bloqueadas`: áreas do ERP sem permissão para o usuário (Ferramentas.permissoes_erp)."""
     if cfg is None:
         return ("Servidor de consulta ao banco do ERP SEM CONFIGURAÇÃO VÁLIDA: " + (erro_config or "")
                 + " Informe isso ao usuário; não tente contornar.")
@@ -808,6 +872,7 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "Dados pessoais (CPF, CNPJ, e-mail, telefone) chegam mascarados por política da empresa: não tente "
         "obtê-los por outros caminhos. "
         + _texto_perfis(cfg, perfil, outros_perfis)
+        + _texto_areas(areas_bloqueadas)
         + varias +
         "Use listar_tabelas (com filtro) e descrever_tabela para conhecer o esquema e consultar_sql para obter "
         "dados; prefira consultas agregadas. Para gastar menos: descreva várias tabelas numa chamada, use "

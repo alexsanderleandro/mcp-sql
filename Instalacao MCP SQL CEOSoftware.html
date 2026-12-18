@@ -89,6 +89,7 @@
   <a href="#p6">6</a>
   <a href="#perfis">Perfis</a>
   <a href="#limites">Limites</a>
+  <a href="#permissoes">Permissões</a>
   <a href="#erros">Se algo der errado</a>
   <a href="#onde">Onde ficam as coisas</a>
 </div></nav>
@@ -373,7 +374,7 @@ REVERT;</pre></div>
   <p>Dentro da pasta <code>mcp-sql</code>:</p>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --testar --perfil &lt;nome do perfil&gt;</pre></div>
   <div class="box ok"><b class="t">Resultado esperado</b>
-    Deve mostrar <code>OK: conexão feita...</code> e <code>Licença liberada: validade ...</code>.</div>
+    Deve mostrar <code>OK: conexão feita...</code>, a linha <code>Permissões ERP</code> com as áreas que o usuário não acessa no ERP (veja <a href="#permissoes">Permissões do ERP</a>) e <code>Licença liberada: validade ...</code>.</div>
   <p>Depois abra o aplicativo de IA e confira se o servidor <code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code> aparece com as ferramentas.</p>
 </section>
 
@@ -438,6 +439,26 @@ REVERT;</pre></div>
   <div class="box info"><b class="t">Bom saber</b><code>0</code> desliga o limite (na planilha, desliga a exportação). Os limites mudados valem quando o aplicativo de IA for reaberto (no Claude Desktop, sair pelo ícone perto do relógio); só o <code>--zerar-limite</code> vale na hora. Refazer o perfil com <code>-SomenteConfigurar</code> mantém os limites mudados. Cada mudança fica no log de acesso, com quem rodou.</div>
 </section>
 
+<section class="card" id="permissoes">
+  <h2>Permissões do ERP <span class="tag">para explicar ao usuário</span></h2>
+  <p>A IA segue o menu do ERP: o usuário só consulta pela IA as áreas que ele acessa no ERP. Ao abrir o aplicativo de IA, e de novo a cada 10 minutos, o MCP lê as rotinas liberadas para o usuário do ERP do perfil (tabela <code>MenuEstrutura</code>). Uma área fica <b>bloqueada</b> quando nenhuma rotina dela está liberada para ele, em qualquer sistema.</p>
+  <table>
+    <tr><th>Grupo</th><th>Áreas</th></tr>
+    <tr><td>Financeiro</td><td>Contas a receber, contas a pagar, caixa e bancos, cobrança e boletos, cheques, resultado (DRE, fluxo de caixa)</td></tr>
+    <tr><td>Comercial</td><td>Vendas (pedidos, orçamentos, notas de saída), comissões</td></tr>
+    <tr><td>Compras, Estoque, Fiscal</td><td>Compras e notas de entrada, estoque e inventário, livros e apuração fiscal</td></tr>
+    <tr><td>Contabilidade, Pessoal</td><td>Uma área cada</td></tr>
+    <tr><td>Cadastros</td><td>Clientes e fornecedores, produtos, produtos por fornecedor, preços e custos, vendedores, condições de pagamento, portadores e centros de custo, cadastros fiscais, transportadores, veículos, contratos</td></tr>
+  </table>
+  <div class="box info"><b class="t">Como explicar ao usuário</b>Se ele pedir um assunto que não acessa no ERP (ex.: contas a receber), a IA responde que a área não está liberada para ele e que a liberação é feita no ERP. Ela não procura os dados por outro caminho. Para liberar, quem administra o ERP libera a rotina no menu do usuário. A mudança vale em até 10 minutos, sem reinstalar nem reabrir o aplicativo.</div>
+
+  <h3>Como ver as áreas bloqueadas</h3>
+  <p>Dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA. A linha <b>"Permissões ERP"</b> lista as áreas que a IA não consulta para aquele perfil (ela também aparece no final da instalação e no <code>--testar</code>):</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz</pre></div>
+  <div class="box info"><b class="t">Bom saber</b>Só liberam uma área as rotinas de menu, consulta e relatório dela. Botões de dentro das telas, painéis de totais e relatórios que juntam duas áreas (ex.: receber e pagar) não liberam nada. Clientes e fornecedores são uma área só, porque ficam no mesmo cadastro do ERP. Tabelas de apoio (empresas, unidades, tipos, regiões, CEP) e tabelas públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas para todos. Num banco sem a tabela <code>MenuEstrutura</code>, nada é bloqueado.</div>
+  <div class="box warn"><b class="t">"Permissões ERP: AVISO: não foi possível ler as permissões"</b>Enquanto o MCP não conseguir ler o menu do ERP, a IA não consulta nenhuma área. Confira a conexão com o SQL Server com o <code>--testar</code>; o MCP tenta de novo a cada minuto.</div>
+</section>
+
 <section class="card" id="erros">
   <h2>Se algo der errado</h2>
 
@@ -461,6 +482,9 @@ REVERT;</pre></div>
   <p>Cada perfil tem um teto de <b>20.000 linhas por dia</b> e <b>30 consultas por minuto</b>. Ao atingir, a IA avisa na conversa; a contagem volta a zero à meia-noite. Para liberar antes, dentro da pasta <code>mcp-sql</code>, <b>com o usuário do Windows de quem usa a IA</b>, zere a contagem de hoje (vale na hora):</p>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --zerar-limite --perfil matriz</pre></div>
   <p>Para mudar os limites de vez, veja <a href="#limites">Como ver e alterar os limites</a>.</p>
+
+  <h3>A IA diz que a área não está liberada no ERP</h3>
+  <p>O usuário do ERP do perfil não tem nenhuma rotina daquela área liberada no menu. Libere a rotina no ERP: a mudança vale em até 10 minutos. Para conferir as áreas bloqueadas, veja <a href="#permissoes">Permissões do ERP</a>.</p>
 
   <h3>Comandos úteis</h3>
 
