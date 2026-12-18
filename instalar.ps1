@@ -359,8 +359,10 @@ function Copy-Licenca([string]$origem) {
     Copia a licenca (.key do CSLicenca) para C:\CEOSoftware\mcp-ceosoftware, legivel por todos os usuarios.
     .DESCRIPTION
     Aceita so licenca do CSAgente do tipo Anthropic/OpenAI/Google (a que libera o MCP). Quando o arquivo e
-    novo, corta a heranca: quem copiou, Administradores e SYSTEM alteram; Usuarios so leem. Sem isso, numa
-    pasta comum criada por versao anterior, os outros usuarios do TS nao conseguiriam ler a licenca.
+    novo, corta a heranca: quem copiou, Administradores e SYSTEM tem Controle total; Usuarios leem e alteram
+    o conteudo (o MCP de qualquer usuario regrava o .key com a licenca atualizada que a CSAPI devolve), sem
+    apagar, renomear nem mudar permissoes. Sem isso, numa pasta comum criada por versao anterior, os outros
+    usuarios do TS nao conseguiriam ler a licenca.
     A licenca so vale depois de validada na CSAPI (o servidor MCP e o configurar.py fazem isso).
     .PARAMETER origem
     Caminho do arquivo .key.
@@ -405,7 +407,7 @@ function Copy-Licenca([string]$origem) {
     if (-not $existia) {
         $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $ErrorActionPreference = "Continue"
-        icacls $destino /inheritance:r /grant:r "*${eu}:(F)" "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(R)" *> $null
+        icacls $destino /inheritance:r /grant:r "*${eu}:(F)" "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(R,W)" *> $null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "AVISO: nao foi possivel liberar a leitura da licenca para os outros usuarios (icacls codigo $LASTEXITCODE)." -ForegroundColor Yellow
             $script:avisos++
@@ -414,6 +416,57 @@ function Copy-Licenca([string]$origem) {
     }
     Write-Host "Licenca copiada para $destino" -ForegroundColor Green
     return $true
+}
+
+function Test-UsuariosAlteram([string]$caminho) {
+    <#
+    .SYNOPSIS
+    Indica se o grupo Usuarios ja pode alterar o conteudo do arquivo (permissao de gravar dados).
+    .OUTPUTS
+    $true quando ha uma regra de permitir com WriteData para Usuarios (S-1-5-32-545); $true tambem quando nao
+    e possivel ler as permissoes (nada a fazer).
+    #>
+    try {
+        $regras = (Get-Acl -LiteralPath $caminho).Access
+    } catch {
+        return $true
+    }
+    foreach ($r in $regras) {
+        try {
+            $sid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        } catch {
+            continue
+        }
+        if ($sid -eq "S-1-5-32-545" -and $r.AccessControlType -eq "Allow" -and
+            ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData)) { return $true }
+    }
+    return $false
+}
+
+function Grant-AtualizacaoLicencas {
+    <#
+    .SYNOPSIS
+    Libera a atualizacao automatica das licencas: Usuarios passam a alterar o conteudo dos .key da pasta comum.
+    .DESCRIPTION
+    Cada gravacao no CSLicenca gera um token novo; a CSAPI devolve o token atual a quem apresenta o anterior,
+    e o MCP do usuario regrava o .key. Para isso o grupo Usuarios precisa gravar dados no arquivo (R,W: nao
+    apaga, nao renomeia, nao muda permissoes). Licencas copiadas por versao anterior so davam leitura.
+    So quem copiou a licenca ou um administrador consegue mudar a permissao; para os outros, so avisa.
+    #>
+    foreach ($k in @(Get-ChildItem -LiteralPath $pastaMcp -Filter "*.key" -File -ErrorAction SilentlyContinue)) {
+        if (Test-UsuariosAlteram $k.FullName) { continue }
+        $ErrorActionPreference = "Continue"
+        icacls $k.FullName /grant "*S-1-5-32-545:(R,W)" *> $null
+        $ok = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = "Stop"
+        if ($ok) {
+            Write-Host "Licenca $($k.Name): atualizacao automatica liberada para os usuarios." -ForegroundColor Green
+        } else {
+            Write-Host "AVISO: a licenca $($k.Name) nao se atualiza sozinha para os usuarios desta maquina." -ForegroundColor Yellow
+            Write-Host "Rode o instalador com o usuario que copiou a licenca (ou como administrador) para liberar." -ForegroundColor Yellow
+            $script:avisos++
+        }
+    }
 }
 
 function Add-Historico([string]$evento, [string]$resultado, [string]$detalhe = "") {
@@ -1178,6 +1231,7 @@ if ($logsCentral) {
 $keys = @(Get-ChildItem -LiteralPath $pastaMcp -Filter "*.key" -File -ErrorAction SilentlyContinue)
 if ($keys.Count -gt 0) {
     Write-Host "Licenca(s) em $pastaMcp : $(($keys | ForEach-Object Name) -join ', ')" -ForegroundColor Green
+    Grant-AtualizacaoLicencas
 } else {
     Write-Host "AVISO: nenhuma licenca (.key) em $pastaMcp. O MCP ficara indisponivel nos aplicativos de IA" -ForegroundColor Yellow
     Write-Host "ate a licenca ser copiada:  .\instalar.ps1 -SomenteConfigurar -Licenca <arquivo .key do CSLicenca>" -ForegroundColor Yellow

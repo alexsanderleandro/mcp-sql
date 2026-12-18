@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.18 rev. 2
+> Versão: 26.12.18 rev. 3
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -52,8 +52,9 @@ tool_timeout_sec = 120
 
 O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ de cada empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
 
-- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível por todos os usuários da máquina ou do TS, e só quem copiou e os administradores podem trocá-la.
-- **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A CSAPI confere no banco se a licença existe, se o token é o atual (licença gerada de novo invalida a anterior), se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
+- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível e regravável por todos os usuários da máquina ou do TS (para a atualização automática, abaixo). O `instalar.ps1` libera essa gravação também nos `.key` que já estão na pasta, a cada execução.
+- **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A CSAPI confere no banco se a licença existe, se o token é o atual, se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
+- **Atualização automática do `.key`:** cada gravação da licença no CSLicenca gera um token novo. Quando o `.key` da máquina tem um token anterior da mesma licença (substituído há até 180 dias), a CSAPI valida a licença atual e devolve o token novo, e o mcp-sql regrava o `.key` sozinho com os dados atuais (CNPJs, usuários, validade). Um CNPJ incluído na licença também entra assim, sem copiar arquivo. Se o usuário do Windows não puder gravar o arquivo, o MCP funciona do mesmo jeito e avisa para rodar o `instalar.ps1` com quem copiou a licença. Requer a `migration_csagente_v3.sql` do CSLicenca no banco.
 - **Quando:** cada vez que o aplicativo de IA abre (ele inicia o servidor MCP) e de novo quando o dia vira com o aplicativo aberto.
 - **Sem internet ou com a CSAPI fora do ar:** vale a última validação bem-sucedida, se foi **no mesmo dia** e a validade não venceu. No dia seguinte, o MCP só volta depois de validar online de novo. O registro dessa validação fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licenca.json`, selado com DPAPI e sem o token.
 - **Com a licença recusada:** o aplicativo mostra só a ferramenta `situacao_licenca`, que informa o motivo (vencida, desativada, usuário fora da licença, token antigo, sem arquivo...) e o que fazer. Ela também verifica de novo na hora, por exemplo depois de copiar o `.key` novo. As ferramentas de consulta respondem "MCP indisponível" com o mesmo motivo.
@@ -67,7 +68,7 @@ Motivos de recusa e o que fazer. Eles aparecem no final do `instalar.ps1`, no `c
 |---|---|---|
 | `licenca_expirada` | a validade venceu | pedir a renovação e copiar o `.key` novo com `.\instalar.ps1 -SomenteConfigurar -Licenca "<arquivo .key>"` |
 | `usuario_nao_autorizado` | o usuário do ERP não está na licença | pedir à CEOSoftware para incluir o usuário |
-| `token_invalido` | `.key` antigo (a licença foi gerada de novo), alterado ou não cadastrado na CSAPI. Sem o API_TOKEN, a CSAPI não diz qual dos três, para não revelar quais CNPJs têm licença | pedir a licença atualizada e copiá-la |
+| `token_invalido` | `.key` antigo demais (token substituído há mais de 180 dias, ou licença recriada sem nenhum CNPJ em comum), alterado ou não cadastrado na CSAPI. Sem o API_TOKEN, a CSAPI não diz qual dos três, para não revelar quais CNPJs têm licença | pedir a licença atualizada e copiá-la |
 | `licenca_desativada` | a licença foi desativada no CSLicenca | falar com a CEOSoftware |
 | `cnpj_nao_licenciado` | o CNPJ de uma empresa configurada não está em nenhum `.key` da pasta comum | conferir a empresa escolhida ou pedir a licença dessa empresa |
 | `sem_arquivo` | não há `.key` em `C:\CEOSoftware\mcp-ceosoftware` | copiar a licença com `-SomenteConfigurar -Licenca` |

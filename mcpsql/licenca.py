@@ -13,6 +13,10 @@ Antigravity).
   Sem conexão vale a última validação bem-sucedida, se foi NO MESMO DIA e a validade não venceu
               (registro em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licenca.json, ou licenca_<perfil>.json,
               selado com DPAPI).
+  Atualização cada gravação no CSLicenca gera um token novo. Quando o .key ainda tem um token anterior da
+              mesma licença, a CSAPI valida a licença atual e devolve o token novo (`licenca_atualizada`):
+              o .key é regravado aqui, sem ninguém copiar o arquivo. Os usuários podem alterar o conteúdo
+              dos .key da pasta comum (instalar.ps1), mas não criar nem apagar arquivos nela.
 
 Por que online: o token é assinado com HMAC e a MASTER_KEY do CSLicenca. Quem tem a chave para conferir a
 assinatura também consegue gerar licenças, então ela não pode ficar na máquina do cliente.
@@ -119,6 +123,17 @@ def _ler_json(caminho: Path) -> Any:
     raise ValueError("não é um JSON válido")
 
 
+def _payload(token: str) -> Any:
+    """Dados do token (sem conferir a assinatura: quem confere é a CSAPI)."""
+    partes = token.split(".")
+    if len(partes) != 2 or not all(partes):
+        raise ValueError("token da licença em formato desconhecido")
+    try:
+        return json.loads(_b64url(partes[0]).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ValueError("token da licença corrompido") from e
+
+
 def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
     """Lê um .key; None se não for licença do CSAgente do tipo Anthropic/OpenAI/Google.
     Levanta OSError/ValueError se o arquivo não puder ser lido ou estiver corrompido."""
@@ -126,13 +141,7 @@ def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
     if not isinstance(doc, dict) or doc.get("aplicativo") != APLICATIVO or doc.get("tipo_licenca") != TIPO_LICENCA:
         return None
     token = str(doc.get("token") or "").strip()
-    partes = token.split(".")
-    if len(partes) != 2 or not all(partes):
-        raise ValueError("token da licença em formato desconhecido")
-    try:
-        payload = json.loads(_b64url(partes[0]).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as e:
-        raise ValueError("token da licença corrompido") from e
+    payload = _payload(token)
     if not isinstance(payload, dict) or payload.get("aplicativo") != APLICATIVO \
             or payload.get("tipo_licenca") != TIPO_LICENCA:
         return None
@@ -141,6 +150,46 @@ def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
         raise ValueError("validade da licença em formato desconhecido")
     cnpjs = tuple("".join(ch for ch in str(c) if ch.isdigit()) for c in payload.get("cnpjs") or [])
     return ArquivoLicenca(caminho=caminho, token=token, cnpjs=cnpjs, validade=validade)
+
+
+def conteudo_arquivo(token: str) -> bytes:
+    """.key no formato do CSLicenca (serializar_licenca_csagente) a partir do token, que já traz os dados."""
+    payload = _payload(token)
+    if not isinstance(payload, dict) or payload.get("aplicativo") != APLICATIVO \
+            or payload.get("tipo_licenca") != TIPO_LICENCA:
+        raise ValueError("a licença devolvida pela CSAPI não é do CSAgente/Anthropic-OpenAI-Google")
+    cnpjs, usuarios = list(payload.get("cnpjs") or []), list(payload.get("usuarios") or [])
+    doc = {"aplicativo": APLICATIVO, "tipo_licenca": TIPO_LICENCA, "cnpjs": cnpjs,
+           "nomes": list(payload.get("nomes") or []), "usuarios": usuarios, "token": token,
+           "validade": payload.get("validade"), "nome_cliente": payload.get("nome_cliente") or "",
+           "sql_servidor": payload.get("sql_servidor") or "", "sql_banco": payload.get("sql_banco") or "",
+           "qtde_cnpjs": len(cnpjs), "qtde_usuarios": len(usuarios)}
+    return json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def _regravar(caminho: Path, conteudo: bytes) -> None:
+    """Troca o conteúdo do arquivo no lugar (sem temporário nem renomear: na pasta comum os usuários só
+    podem alterar o conteúdo dos .key)."""
+    with open(caminho, "r+b") as f:
+        f.seek(0)
+        f.write(conteudo)
+        f.truncate()
+
+
+def atualizar_arquivo(lic: ArquivoLicenca, token_novo: str) -> ArquivoLicenca:
+    """Regrava o .key com o token atual devolvido pela CSAPI e confere lendo de novo; se o arquivo não ficar
+    certo, volta o conteúdo anterior. Levanta PermissionError/OSError/ValueError."""
+    conteudo = conteudo_arquivo(token_novo)
+    anterior = lic.caminho.read_bytes()
+    _regravar(lic.caminho, conteudo)
+    try:
+        lida = ler_arquivo(lic.caminho)
+        if lida is None or lida.token != token_novo:
+            raise ValueError("o arquivo gravado não confere")
+    except (OSError, ValueError):
+        _regravar(lic.caminho, anterior)
+        raise
+    return lida
 
 
 def ler_licencas(pasta: Optional[Path] = None) -> Tuple[List[ArquivoLicenca], List[str]]:
@@ -253,6 +302,24 @@ def _tolerancia(reg: Optional[Dict[str, Any]], lic: ArquivoLicenca, cnpj: str, u
     return validade_api is not None and validade_api >= hoje
 
 
+def _aplicar_atualizacao(lic: ArquivoLicenca, novo: Any) -> Tuple[ArquivoLicenca, str]:
+    """Grava no .key o token atual que a CSAPI devolveu para um token anterior. A validação já valeu: uma
+    falha na gravação só vira aviso (o token anterior continua sendo trocado na próxima verificação)."""
+    if not isinstance(novo, dict) or not isinstance(novo.get("token"), str):
+        return lic, ""
+    token = novo["token"].strip()
+    if not token or token == lic.token:
+        return lic, ""
+    try:
+        return atualizar_arquivo(lic, token), f" Licença atualizada no arquivo {lic.caminho.name}."
+    except PermissionError:
+        return lic, (f" Há uma licença atualizada, mas este usuário do Windows não pode gravar em "
+                     f"{lic.caminho.name}: rode o instalar.ps1 com o usuário que copiou a licença (ou como "
+                     "administrador) para liberar a atualização automática, ou copie o .key novo.")
+    except (OSError, ValueError) as e:
+        return lic, f" Há uma licença atualizada, mas não foi possível gravá-la em {lic.caminho.name} ({e})."
+
+
 # ------------------------------------------------------------------ verificação
 def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Optional[Path] = None,
               registro: Optional[Path] = None,
@@ -269,11 +336,10 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                         f"Nenhuma licença do CSAgente ({TIPO_LICENCA}) encontrada em {pasta}. Copie o arquivo .key "
                         f"gerado pelo CSLicenca para essa pasta.{detalhe}", hoje)
     candidatas = [lic for lic in licencas if cnpj in lic.cnpjs]
-    if not candidatas:
-        return Situacao(False, "cnpj_nao_licenciado",
-                        "Nenhuma licença em " + str(pasta) + " inclui o CNPJ da empresa configurada. Peça à "
-                        "CEOSoftware a licença dessa empresa ou rode o configurar.py para escolher outra empresa.",
-                        hoje)
+    sem_candidata = not candidatas
+    if sem_candidata:
+        # O CNPJ pode ter entrado na licença depois deste .key: a CSAPI devolve a licença atual
+        candidatas = licencas
 
     negada: Optional[Tuple[ArquivoLicenca, Dict[str, Any]]] = None
     sem_conexao: List[Tuple[ArquivoLicenca, str]] = []
@@ -287,11 +353,12 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                 sem_conexao.append((lic, "resposta da CSAPI não confere com a licença"))
                 continue
             validade = dados.get("validade") or None
+            lic, nota = _aplicar_atualizacao(lic, dados.get("licenca_atualizada"))
             try:
                 gravar_registro(registro, hoje, cnpj, usuario, lic.token, validade)
             except OSError:
                 pass  # sem o registro, só a tolerância sem conexão deixa de valer hoje
-            return Situacao(True, "ok", "Licença válida.", hoje, validade, lic.caminho.name,
+            return Situacao(True, "ok", "Licença válida." + nota, hoje, validade, lic.caminho.name,
                             str(dados.get("nome_cliente") or ""))
         if estado == "negada":
             apagar_registro(registro, lic.token)
@@ -305,6 +372,11 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
             return Situacao(True, "sem_conexao_mesmo_dia",
                             "Licença validada hoje; a CSAPI não respondeu agora (vale até o fim do dia).", hoje,
                             reg.get("validade"), lic.caminho.name)
+    if sem_candidata:
+        return Situacao(False, "cnpj_nao_licenciado",
+                        "Nenhuma licença em " + str(pasta) + " inclui o CNPJ da empresa configurada. Peça à "
+                        "CEOSoftware a licença dessa empresa ou rode o configurar.py para escolher outra empresa.",
+                        hoje)
     if negada is not None:
         lic, dados = negada
         motivo = str(dados.get("motivo"))

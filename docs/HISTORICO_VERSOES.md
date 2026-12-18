@@ -5,6 +5,20 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.18 rev. 3 — 18/12/2026
+
+**Incluído**
+- Atualização automática do `.key`: quando a licença é salva de novo no CSLicenca (token novo), a CSAPI aceita o token anterior da mesma licença por até 180 dias, devolve o token atual e o mcp-sql regrava o `.key` da pasta comum com os dados atuais (CNPJs, usuários, validade). A gravação é conferida e desfeita se não bater. Requer a `migration_csagente_v3.sql` do CSLicenca e a CSAPI atualizada.
+- `instalar.ps1`: a cada execução, libera aos usuários da máquina a gravação dos `.key` da pasta comum; o `.key` copiado pelo `-Licenca` já sai com essa permissão.
+
+**Modificado**
+- CNPJ que não está em nenhum `.key` da máquina agora também é conferido na CSAPI, para entrar pela licença atualizada; sem ela, continua `cnpj_nao_licenciado`.
+- Sem permissão de gravar o `.key`, o MCP funciona com a licença atualizada e avisa na `situacao_licenca` para rodar o `instalar.ps1` com quem copiou a licença.
+
+**Documentação**
+- Passo a passo (HTML): subseção "Como ver e alterar os limites" (`--mostrar`, `--zerar-limite`, `--limites`, `--limite-minuto`, `--limite-exportacao`); subseção "Atualização automática da licença"; incluir perfil sem `-Licenca`; `token_invalido` atualizado.
+- README (seção Licença) e `docs/INTERNO_licenca.md`: salvar de novo não bloqueia mais o cliente; como bloquear e como apagar os tokens antigos.
+
 ## 26.12.18 rev. 2 — 18/12/2026
 
 **Documentação**

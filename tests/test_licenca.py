@@ -92,11 +92,13 @@ def test_le_key_em_ansi(pastas):
     assert licenca.ler_arquivo(caminho).cnpjs == (CNPJ,)
 
 
-def test_cnpj_fora_da_licenca_nem_consulta_a_api(pastas):
-    _key(pastas[0], cnpjs=("99999999000199",))
-    api = Api()
+def test_cnpj_fora_da_licenca_consulta_a_api_e_explica(pastas):
+    """Sem .key com o CNPJ, a CSAPI é consultada (a licença atual pode ter recebido o CNPJ); recusada, o motivo
+    continua sendo o CNPJ fora da licença."""
+    caminho = _key(pastas[0], cnpjs=("99999999000199",))
+    api = Api({_token(caminho): _negada("token_invalido")})
     s = _verificar(pastas, api)
-    assert s.motivo == "cnpj_nao_licenciado" and api.chamadas == []
+    assert s.motivo == "cnpj_nao_licenciado" and len(api.chamadas) == 1
 
 
 def test_licenca_sem_validade(pastas):
@@ -348,3 +350,77 @@ def test_controle_sem_resultado_ainda_devolve_none():
     assert c.atual(0.05) is None
     liberar.set()
     assert c.atual(5).liberada
+
+
+# ------------------------------------------------------------------ atualização automática do .key
+def _token_novo(cnpjs=(CNPJ,), usuarios=(USUARIO,), validade="2028-06-30"):
+    payload = {"aplicativo": "CSAgente", "tipo_licenca": "Anthropic/OpenAI/Google", "cnpjs": list(cnpjs),
+               "nomes": ["EMPRESA A"] * len(cnpjs), "usuarios": list(usuarios), "validade": validade,
+               "nome_cliente": "EMPRESA A", "sql_servidor": "SRV", "sql_banco": "ERP"}
+    return f"{_b64(payload)}.assinatura-nova"
+
+
+def _ok_atualizada(token, **kw):
+    estado, dados = _ok(**kw)
+    return estado, {**dados, "licenca_atualizada": {"token": token}}
+
+
+def test_token_anterior_regrava_o_key(pastas):
+    caminho = _key(pastas[0])
+    antigo, novo = _token(caminho), _token_novo()
+    s = _verificar(pastas, Api({antigo: _ok_atualizada(novo)}))
+    assert s.liberada and "Licença atualizada no arquivo Licenca.key" in s.mensagem
+    doc = json.loads(caminho.read_text(encoding="utf-8"))
+    assert doc["token"] == novo and doc["validade"] == "2028-06-30" and doc["usuarios"] == [USUARIO]
+    assert doc["aplicativo"] == "CSAgente" and doc["qtde_cnpjs"] == 1
+    # na próxima verificação já vai o token novo, e a tolerância sem conexão vale para ele
+    api = Api()
+    assert _verificar(pastas, api).motivo == "sem_conexao_mesmo_dia"
+    assert api.chamadas[0][2] == novo
+
+
+def test_cnpj_incluido_na_licenca_entra_pela_atualizacao(pastas):
+    """O .key antigo não tem o CNPJ novo: a CSAPI troca o token e o arquivo passa a ter os dois CNPJs."""
+    outro = "99999999000199"
+    caminho = _key(pastas[0], cnpjs=(outro,))
+    novo = _token_novo(cnpjs=(outro, CNPJ))
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(novo)}))
+    assert s.liberada
+    assert licenca.ler_arquivo(caminho).cnpjs == (outro, CNPJ)
+
+
+def test_sem_permissao_de_gravar_so_avisa(pastas, monkeypatch):
+    caminho = _key(pastas[0])
+    antes = caminho.read_bytes()
+    def negar(*a):
+        raise PermissionError("acesso negado")
+    monkeypatch.setattr(licenca, "_regravar", negar)
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token_novo())}))
+    assert s.liberada and "não pode gravar em Licenca.key" in s.mensagem
+    assert caminho.read_bytes() == antes
+
+
+@pytest.mark.parametrize("token", ["sem-ponto", "abc.def", _b64({"aplicativo": "Outro"}) + ".sig"])
+def test_token_devolvido_invalido_nao_estraga_o_key(pastas, token):
+    caminho = _key(pastas[0])
+    antes = caminho.read_bytes()
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(token)}))
+    assert s.liberada and "não foi possível gravá-la" in s.mensagem
+    assert caminho.read_bytes() == antes
+
+
+def test_gravacao_que_nao_confere_volta_o_conteudo(pastas, monkeypatch):
+    caminho = _key(pastas[0])
+    antes = caminho.read_bytes()
+    original = licenca._regravar
+    def estragar(c, conteudo):
+        original(c, b"{quebrado" if conteudo != antes else conteudo)
+    monkeypatch.setattr(licenca, "_regravar", estragar)
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token_novo())}))
+    assert s.liberada and caminho.read_bytes() == antes
+
+
+def test_mesmo_token_nao_regrava(pastas, monkeypatch):
+    caminho = _key(pastas[0])
+    monkeypatch.setattr(licenca, "_regravar", lambda *a: pytest.fail("não devia gravar"))
+    assert _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token(caminho))})).mensagem == "Licença válida."

@@ -22,4 +22,9 @@ UPDATE clientes
 - **Bloquear antes:** com a validade de **ontem**, o bloqueio vale na próxima vez que o aplicativo abrir; quem já está com ele aberto continua até a meia-noite.
 - **Use a data de São Paulo**, como no comando acima, e não `CURRENT_DATE`: o Neon trabalha em UTC, e depois das 21h o `CURRENT_DATE` já é o dia seguinte, o que adiaria o bloqueio em um dia.
 - **Alcance:** vale para o registro inteiro (todos os CNPJs e usuários dessa licença) e também para o CSAgente desse cliente, que usa a mesma licença.
-- **Gerar de novo no CSLicenca** (para incluir CNPJ ou usuário, por exemplo) troca o token: o `.key` antigo do cliente passa a ser recusado (`token_invalido`) na verificação seguinte. Copie o `.key` novo no cliente no mesmo dia, com `.\instalar.ps1 -SomenteConfigurar -Licenca "<arquivo .key>"`.
+- **Gerar de novo no CSLicenca** (para incluir CNPJ ou usuário, por exemplo) troca o token, mas **não bloqueia**: com a `migration_csagente_v3.sql` aplicada, o token antigo fica guardado em `clientes_tokens_anteriores` e continua aceito por 180 dias. Na verificação seguinte, a CSAPI devolve o token novo e o mcp-sql regrava o `.key` do cliente sozinho. Não é preciso copiar o `.key` novo.
+- **Gerar de novo não serve para bloquear.** Para bloquear, use a validade (acima), desative a licença ou tire o usuário/CNPJ. Para invalidar também os tokens antigos de um cliente:
+
+```sql
+DELETE FROM clientes_tokens_anteriores WHERE cnpj LIKE '%<CNPJ só com números>%';
+```

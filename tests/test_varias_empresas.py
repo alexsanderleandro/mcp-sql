@@ -114,13 +114,15 @@ def test_uma_empresa_sem_licenca_recusa_tudo(pastas):
 
 
 def test_cnpj_fora_do_key_recusa_tudo(pastas):
-    """Empresa cujo CNPJ não está em nenhum .key: recusa tudo, sem consultar a CSAPI para ela."""
+    """Empresa cujo CNPJ não está em nenhum .key: a CSAPI é consultada (a licença pode ter sido
+    atualizada com ele) e, sem licença atualizada, recusa tudo."""
     keys, registro = pastas
-    api = _ApiPorCnpj({CNPJ_A: _ok(CNPJ_A, "2027-12-31")})
+    api = _ApiPorCnpj({CNPJ_A: _ok(CNPJ_A, "2027-12-31"),
+                       "99999999000199": ("negada", {"ok": False, "motivo": "token_invalido", "mensagem": "x"})})
     s = licenca.verificar_empresas([("3", CNPJ_A), ("9", "99999999000199")], USUARIO, hoje=HOJE, pasta=keys,
                                    registro=registro, consultar=api)
     assert not s.liberada and s.motivo == "cnpj_nao_licenciado" and "Empresa 9:" in s.mensagem
-    assert api.chamadas == [CNPJ_A]
+    assert set(api.chamadas) == {CNPJ_A, "99999999000199"}
 
 
 def test_mesmo_cnpj_em_duas_empresas_consulta_uma_vez(pastas):
