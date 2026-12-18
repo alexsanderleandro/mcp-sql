@@ -3,9 +3,13 @@
 No ERP, cada usuário tem rotinas liberadas ou bloqueadas (MenuEstrutura.LiberadoSN, por NomeSistema). O banco não
 liga rotina a tabela, então o dicionário mcpsql/areas_erp.json agrupa rotinas e objetos (tabelas e views) em áreas:
 
-- uma rotina vale como liberada se estiver liberada em QUALQUER NomeSistema;
-- uma área fica bloqueada quando NENHUMA das suas rotinas está liberada para o usuário (botões, painéis e relatórios
-  que juntam duas áreas não entram nas rotinas de área nenhuma);
+- a área segue as suas rotinas de CONSULTA (mnuCns*): uma consulta bloqueada em QUALQUER NomeSistema em que o usuário
+  a tem não conta. A área fica liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.
+  A empresa usa um sistema só (ex.: WinConte ou o Gestão); no que ela não usa, a rotina costuma nem existir para o
+  usuário, e só contam os sistemas em que ele tem a rotina;
+- se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que ele não
+  tem), vale a regra geral: a área fica liberada se QUALQUER rotina dela estiver liberada em QUALQUER sistema
+  (botões, painéis e relatórios que juntam duas áreas não entram nas rotinas de área nenhuma);
 - área cujas rotinas não existem na MenuEstrutura daquele banco não é aplicada (outra versão do ERP);
 - um objeto em duas áreas fica bloqueado se qualquer uma delas estiver bloqueada;
 - banco sem a tabela MenuEstrutura: o recurso fica desligado; erro ao ler: todas as áreas ficam bloqueadas.
@@ -20,18 +24,20 @@ import re
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from .sql_guard import normalizar_nome
 
 ARQUIVO_AREAS = Path(__file__).with_name("areas_erp.json")
 
-SQL_ROTINAS = ("SELECT NomeRotina, MAX(CAST(LiberadoSN AS int)) FROM dbo.MenuEstrutura WITH (NOLOCK) "
-               "WHERE CodUsuario = ? GROUP BY NomeRotina")
+SQL_ROTINAS = ("SELECT NomeRotina, MAX(CAST(LiberadoSN AS int)), MIN(CAST(LiberadoSN AS int)) "
+               "FROM dbo.MenuEstrutura WITH (NOLOCK) WHERE CodUsuario = ? GROUP BY NomeRotina")
 SQL_ROTINAS_EXISTENTES = "SELECT DISTINCT NomeRotina FROM dbo.MenuEstrutura WITH (NOLOCK)"
 SQL_TEM_MENU = "SELECT OBJECT_ID(N'dbo.MenuEstrutura')"
 
 ATIVO, DESLIGADO, FALHA = "ativo", "desligado", "falha"
+
+PREFIXO_CONSULTA = "mnucns"  # rotinas de consulta do menu (mnuCnsContasReceber, mnuCnsNotaSaida...)
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,36 @@ def carregar_areas(caminho: Optional[Path] = None) -> Dict[str, Area]:
     return saida
 
 
+@dataclass(frozen=True)
+class RotinasUsuario:
+    """Rotinas do menu de um usuário. Os três primeiros conjuntos têm os nomes normalizados (minúsculas).
+
+    liberadas: liberadas em pelo menos um NomeSistema; sem_bloqueio: liberadas em todos os NomeSistema em que o usuário
+    tem a rotina; do_usuario: as que ele tem em algum NomeSistema; existentes: todas as do banco (qualquer usuário).
+    """
+    liberadas: FrozenSet[str]
+    sem_bloqueio: FrozenSet[str]
+    do_usuario: FrozenSet[str]
+    existentes: FrozenSet[str]
+
+    @classmethod
+    def de_linhas(cls, linhas: Iterable[Sequence], existentes: Iterable[str]) -> "RotinasUsuario":
+        """linhas: (NomeRotina, LiberadoSN máximo, LiberadoSN mínimo) do usuário. Uma linha por NomeSistema também
+        serve: (rotina, valor, valor)."""
+        maximo: Dict[str, int] = {}
+        minimo: Dict[str, int] = {}
+        for rotina, liberado_max, liberado_min in linhas:
+            n = normalizar_nome(rotina)
+            maximo[n] = max(maximo.get(n, 0), 1 if liberado_max else 0)
+            minimo[n] = min(minimo.get(n, 1), 1 if liberado_min else 0)
+        return cls(frozenset(n for n, v in maximo.items() if v), frozenset(n for n, v in minimo.items() if v),
+                   frozenset(maximo), frozenset(str(r) for r in existentes))
+
+
+def eh_consulta(rotina: str) -> bool:
+    return normalizar_nome(rotina).startswith(PREFIXO_CONSULTA)
+
+
 def casa(nome: str, padroes: Sequence[str]) -> bool:
     n = normalizar_nome(nome)
     return any(fnmatch.fnmatchcase(n, p) for p in padroes)
@@ -71,17 +107,20 @@ def rotinas_da_area(area: Area, rotinas: Iterable[str]) -> List[str]:
     return sorted(r for r in rotinas if casa(r, area.rotinas))
 
 
-def areas_bloqueadas(areas: Dict[str, Area], liberadas: Set[str], existentes: Set[str]) -> List[str]:
-    """Chaves das áreas sem nenhuma rotina liberada. `liberadas`/`existentes`: nomes de rotina (qualquer caixa)."""
-    lib = {normalizar_nome(r) for r in liberadas}
-    bloqueadas = []
-    for chave, area in areas.items():
-        da_area = rotinas_da_area(area, existentes)
-        if not da_area:
-            continue  # rotinas desta área não existem neste banco: não se aplica
-        if not any(normalizar_nome(r) in lib for r in da_area):
-            bloqueadas.append(chave)
-    return bloqueadas
+def area_liberada(area: Area, rotinas: RotinasUsuario) -> Optional[bool]:
+    """True/False para a área, ou None se as rotinas dela não existem neste banco (a área não se aplica)."""
+    da_area = [normalizar_nome(r) for r in rotinas_da_area(area, rotinas.existentes)]
+    if not da_area:
+        return None
+    consultas = [r for r in da_area if eh_consulta(r) and r in rotinas.do_usuario]
+    if consultas:  # segue a consulta: bloqueada em qualquer sistema não conta
+        return any(r in rotinas.sem_bloqueio for r in consultas)
+    return any(r in rotinas.liberadas for r in da_area)
+
+
+def areas_bloqueadas(areas: Dict[str, Area], rotinas: RotinasUsuario) -> List[str]:
+    """Chaves das áreas bloqueadas para o usuário (veja as regras no início do módulo)."""
+    return [chave for chave, area in areas.items() if area_liberada(area, rotinas) is False]
 
 
 def nome_completo(area: Area) -> str:
@@ -152,14 +191,14 @@ def ler_permissoes(conn, codusuario: int, areas: Dict[str, Area]) -> Permissoes:
     """Permissões do usuário no banco da conexão (levanta o erro do pyodbc se não conseguir ler)."""
     if conn.cursor().execute(SQL_TEM_MENU).fetchone()[0] is None:
         return Permissoes(DESLIGADO, detalhe="o banco não tem a tabela MenuEstrutura")
-    liberadas, existentes = ler_rotinas(conn, codusuario)
-    detalhe = "" if liberadas else f"nenhuma rotina liberada para o usuário {codusuario} na MenuEstrutura"
-    return montar(areas, areas_bloqueadas(areas, liberadas, existentes), ATIVO, detalhe)
+    rotinas = ler_rotinas(conn, codusuario)
+    detalhe = "" if rotinas.liberadas else f"nenhuma rotina liberada para o usuário {codusuario} na MenuEstrutura"
+    return montar(areas, areas_bloqueadas(areas, rotinas), ATIVO, detalhe)
 
 
-def ler_rotinas(conn, codusuario: int) -> Tuple[Set[str], Set[str]]:
-    """(rotinas liberadas para o usuário, todas as rotinas que existem no banco)."""
+def ler_rotinas(conn, codusuario: int) -> RotinasUsuario:
+    """Rotinas do usuário (liberada em algum / em todos os sistemas) e todas as rotinas que existem no banco."""
     cur = conn.cursor()
-    liberadas = {str(r[0]) for r in cur.execute(SQL_ROTINAS, int(codusuario)).fetchall() if r[1]}
+    linhas = [(str(r[0]), r[1], r[2]) for r in cur.execute(SQL_ROTINAS, int(codusuario)).fetchall()]
     existentes = {str(r[0]) for r in cur.execute(SQL_ROTINAS_EXISTENTES).fetchall()}
-    return liberadas, existentes
+    return RotinasUsuario.de_linhas(linhas, existentes)

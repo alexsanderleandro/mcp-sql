@@ -48,15 +48,19 @@ def gerar(perfil: str, saida: Path) -> None:
     areas = permissoes.carregar_areas()
     sistemas_de = collections.defaultdict(set)
     liberadas_por_usuario = collections.defaultdict(set)
+    linhas_por_usuario = collections.defaultdict(list)
     for rotina, sistema, usuario, liberado in menu:
         sistemas_de[rotina].add(sistema)
+        linhas_por_usuario[int(usuario)].append((rotina, liberado, liberado))
         if liberado:
             liberadas_por_usuario[int(usuario)].add(rotina)
     existentes = set(sistemas_de)
     usuarios = sorted({int(r[2]) for r in menu})
     sistemas = sorted({r[1] for r in menu})
 
-    bloqueio = {u: permissoes.areas_bloqueadas(areas, liberadas_por_usuario[u], existentes) for u in usuarios}
+    bloqueio = {u: permissoes.areas_bloqueadas(areas, permissoes.RotinasUsuario.de_linhas(linhas_por_usuario[u],
+                                                                                          existentes))
+                for u in usuarios}
     objetos_por_area = {k: sorted([o for o in objetos if permissoes.casa(o, a.objetos)], key=str.lower)
                         for k, a in areas.items()}
     rotinas_por_area = {k: permissoes.rotinas_da_area(a, existentes) for k, a in areas.items()}
@@ -70,11 +74,17 @@ def gerar(perfil: str, saida: Path) -> None:
          f"- MenuEstrutura: {len(existentes)} rotinas, {len(usuarios)} usuários, sistemas: {', '.join(sistemas)}.",
          f"- Objetos (tabelas e views) no banco: {len(objetos)}.", "",
          "## Regras", "",
-         "- Uma rotina vale como liberada se estiver liberada (LiberadoSN = 1) em **qualquer** NomeSistema.",
+         "- A área segue as suas **rotinas de consulta** (`mnuCns*`, listadas em cada área abaixo). Uma consulta "
+         "bloqueada (LiberadoSN = 0) em **qualquer** NomeSistema em que o usuário a tem não conta. A área fica "
+         "liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.",
+         "- A empresa usa um sistema só (ex.: WinConte ou o Gestão). No que ela não usa, a rotina costuma nem existir "
+         "para o usuário: só contam os sistemas em que ele tem a rotina.",
+         "- Se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que "
+         "ele não tem), vale a regra geral: a área fica liberada se **qualquer** rotina dela estiver liberada em "
+         "**qualquer** NomeSistema.",
          "- Só contam rotinas de menu, consulta e relatório de **uma** área. Não liberam área nenhuma: botões de dentro "
          "das telas (`CRGravar`, `NFSNovo`...), painéis (`plTotaisReceber`...) e relatórios que juntam duas áreas "
          "(`mnuRelMensalPagarReceber`, `mnuRelPagarReceber`, `mnuCnsIntegradaPagarReceber`).",
-         "- Uma área fica **bloqueada** para o usuário quando **nenhuma** rotina dela está liberada para ele.",
          "- Área cujas rotinas não existem neste banco não é aplicada.",
          "- Um objeto em duas áreas fica bloqueado se qualquer uma estiver bloqueada.",
          "- O bloqueio é pelo nome do objeto: dados da área em objetos fora do dicionário não são barrados.",
@@ -94,6 +104,9 @@ def gerar(perfil: str, saida: Path) -> None:
                  f"{', '.join(map(str, bloq)) or '—'} |")
     for k, a in areas.items():
         L += ["", f"### {permissoes.nome_completo(a)} (`{k}`)", "",
+              f"**Rotinas de consulta (decidem a área):** "
+              + (", ".join(f"`{r}`" for r in rotinas_por_area[k] if permissoes.eh_consulta(r))
+                 or "nenhuma (vale qualquer rotina da área)"), "",
               f"**Rotinas ({len(rotinas_por_area[k])}):** "
               + (", ".join(f"`{r}`" for r in rotinas_por_area[k]) or "nenhuma neste banco"), "",
               f"**Objetos ({len(objetos_por_area[k])}):** "

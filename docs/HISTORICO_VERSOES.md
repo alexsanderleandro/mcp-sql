@@ -5,6 +5,20 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.18 rev. 6 — 18/12/2026
+
+### Modificado
+- Permissões do menu do ERP: cada área passa a seguir a sua **rotina de consulta** (`mnuCns*`, ex.: `mnuCnsContasReceber`). Uma consulta bloqueada em **qualquer sistema** em que o usuário a tem (WinConte, CSCOMERCIAL, CSFinanc...) bloqueia a área para a IA, mesmo com as outras rotinas da área liberadas. Antes, qualquer rotina liberada em qualquer sistema liberava a área, e bloquear só a consulta não tinha efeito.
+- Áreas com várias consultas (vendas, compras, clientes, estoque, produtos) ficam liberadas se pelo menos uma das consultas estiver liberada em todos os sistemas do usuário.
+- Se o usuário não tem a rotina de consulta da área em nenhum sistema, ou a área não tem consulta (cobrança, fiscal, comissões...), vale a regra anterior: qualquer rotina da área liberada em qualquer sistema.
+- A leitura da `MenuEstrutura` traz, por rotina, se ela está liberada em algum sistema e em todos (`MAX`/`MIN` de `LiberadoSN`).
+
+### Documentação
+- Guia HTML (seção "Permissões do ERP" e "Se algo der errado") e README (camada 4a) com a regra nova e como liberar: a consulta da área em todos os sistemas em que ela aparece para o usuário.
+- `docs/DICIONARIO_AREAS.md` gerado de novo, com as rotinas de consulta de cada área.
+
+---
+
 ## 26.12.18 rev. 5 — 18/12/2026
 
 **Incluído**

@@ -17,9 +17,11 @@ ROTINAS_DO_BANCO = {"mnuContasReceber", "mnuCnsContasReceber", "mnuContasPagar",
                     "mnuFornecedores"}
 
 
-def _bloqueadas(liberadas, existentes=ROTINAS_DO_BANCO):
-    """Chaves das áreas bloqueadas com o dicionário real."""
-    return permissoes.areas_bloqueadas(AREAS, set(liberadas), set(existentes))
+def _bloqueadas(liberadas, existentes=ROTINAS_DO_BANCO, linhas=()):
+    """Chaves das áreas bloqueadas com o dicionário real. `liberadas`: rotinas que o usuário tem liberadas em todos
+    os sistemas; `linhas`: (rotina, LiberadoSN) a mais, uma por sistema."""
+    todas = [(r, 1, 1) for r in liberadas] + [(r, v, v) for r, v in linhas]
+    return permissoes.areas_bloqueadas(AREAS, permissoes.RotinasUsuario.de_linhas(todas, existentes))
 
 
 # ------------------------------------------------------------------ dicionário e cálculo
@@ -43,6 +45,30 @@ def test_uma_rotina_da_area_libera_a_area():
     """Basta uma rotina liberada da área (aqui a consulta) para a área ficar liberada."""
     assert "contas_receber" not in _bloqueadas({"mnuCnsContasReceber"})
     assert "contas_receber" in _bloqueadas({"mnuNotaSaida"})
+
+
+def test_consulta_bloqueada_em_um_sistema_bloqueia_a_area():
+    """A área segue a consulta: bloqueada no WinConte e liberada no CSCOMERCIAL, a área fica bloqueada, mesmo com
+    as outras rotinas dela liberadas."""
+    bloq = _bloqueadas({"mnuContasReceber", "mnuRelContasReceber"}, ROTINAS_DO_BANCO | {"mnuRelContasReceber"},
+                       linhas=[("mnuCnsContasReceber", 1), ("mnuCnsContasReceber", 0)])
+    assert "contas_receber" in bloq
+    assert "contas_receber" not in _bloqueadas({"mnuCnsContasReceber", "mnuContasReceber"})
+
+
+def test_sem_a_consulta_vale_qualquer_rotina_da_area():
+    """Se o usuário não tem a rotina de consulta em sistema nenhum, vale a regra geral: qualquer rotina libera."""
+    assert "contas_receber" not in _bloqueadas({"mnuContasReceber"})
+    assert "contas_receber" not in _bloqueadas(set(), linhas=[("mnuContasReceber", 1), ("mnuContasReceber", 0)])
+
+
+def test_area_com_varias_consultas_basta_uma_liberada_em_todos_os_sistemas():
+    """Vendas tem várias consultas: basta uma liberada em todos os sistemas do usuário; todas bloqueadas, bloqueia."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsNotaSaida", "mnuCnsPedidosFaturados"}
+    assert "vendas" not in _bloqueadas({"mnuCnsPedidosFaturados"}, banco, linhas=[("mnuCnsNotaSaida", 0)])
+    assert "vendas" in _bloqueadas({"mnuNotaSaida"}, banco,
+                                   linhas=[("mnuCnsNotaSaida", 0), ("mnuCnsPedidosFaturados", 1),
+                                           ("mnuCnsPedidosFaturados", 0)])
 
 
 def test_relatorio_conjunto_paineis_e_botoes_nao_liberam():
@@ -97,10 +123,10 @@ class _Conn:
         if "OBJECT_ID" in sql:
             self.leituras += 1
             self._linhas = [(123 if self.tem_menu else None,)]
-        elif "GROUP BY NomeRotina" in sql:
-            self._linhas = list(self.rotinas)
+        elif "GROUP BY NomeRotina" in sql:  # (rotina, máximo, mínimo); (rotina, valor) vale para os dois
+            self._linhas = [r if len(r) == 3 else (r[0], r[1], r[1]) for r in self.rotinas]
         else:
-            self._linhas = [(r,) for r, _ in self.rotinas] + [(r,) for r in ROTINAS_DO_BANCO]
+            self._linhas = [(r[0],) for r in self.rotinas] + [(r,) for r in ROTINAS_DO_BANCO]
         return self
 
     def fetchone(self):
@@ -120,11 +146,17 @@ def test_banco_sem_menuestrutura_desliga():
 
 
 def test_rotina_liberada_em_qualquer_sistema_vale():
-    """A consulta agrupa por rotina com MAX(LiberadoSN): liberada em um sistema conta como liberada."""
-    p = permissoes.ler_permissoes(_Conn(rotinas=[("mnuContasReceber", 1), ("mnuContasPagar", 0)]), 7, AREAS)
+    """Sem a consulta, uma rotina liberada em algum sistema (MAX(LiberadoSN) = 1) libera a área."""
+    p = permissoes.ler_permissoes(_Conn(rotinas=[("mnuContasReceber", 1, 0), ("mnuContasPagar", 0)]), 7, AREAS)
     assert p.estado == permissoes.ATIVO
     assert "Financeiro › Contas a pagar" in p.bloqueadas
     assert "Financeiro › Contas a receber" not in p.bloqueadas
+
+
+def test_consulta_bloqueada_em_algum_sistema_bloqueia_na_leitura():
+    """MIN(LiberadoSN) = 0 na consulta (bloqueada em algum sistema) bloqueia a área, mesmo com MAX = 1."""
+    p = permissoes.ler_permissoes(_Conn(rotinas=[("mnuCnsContasReceber", 1, 0), ("mnuContasReceber", 1)]), 7, AREAS)
+    assert "Financeiro › Contas a receber" in p.bloqueadas
 
 
 # ------------------------------------------------------------------ sql_guard
@@ -177,7 +209,7 @@ class _Cursor:
         if "OBJECT_ID" in sql:
             self._resp(["id"], [(1 if b.tem_menu else None,)])
         elif "GROUP BY NomeRotina" in sql:
-            self._resp(["r", "l"], b.rotinas)
+            self._resp(["r", "max", "min"], [r if len(r) == 3 else (r[0], r[1], r[1]) for r in b.rotinas])
         elif "DISTINCT NomeRotina" in sql:
             self._resp(["r"], [(r,) for r in ROTINAS_DO_BANCO])
         elif "COLUMN_NAME IN" in sql:

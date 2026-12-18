@@ -441,7 +441,7 @@ REVERT;</pre></div>
 
 <section class="card" id="permissoes">
   <h2>Permissões do ERP <span class="tag">para explicar ao usuário</span></h2>
-  <p>A IA segue o menu do ERP: o usuário só consulta pela IA as áreas que ele acessa no ERP. Ao abrir o aplicativo de IA, e de novo a cada 10 minutos, o MCP lê as rotinas liberadas para o usuário do ERP do perfil (tabela <code>MenuEstrutura</code>). Uma área fica <b>bloqueada</b> quando nenhuma rotina dela está liberada para ele, em qualquer sistema.</p>
+  <p>A IA segue o menu do ERP: o usuário só consulta pela IA as áreas que ele acessa no ERP. Ao abrir o aplicativo de IA, e de novo a cada 10 minutos, o MCP lê as rotinas liberadas para o usuário do ERP do perfil (tabela <code>MenuEstrutura</code>). Cada área segue a sua <b>rotina de consulta</b> no menu (ex.: "Consulta de contas a receber"): se ela estiver <b>bloqueada em qualquer sistema</b> do ERP em que o usuário a tem (WinConte, Gestão...), a área fica bloqueada para a IA, mesmo com as outras rotinas da área liberadas.</p>
   <table>
     <tr><th>Grupo</th><th>Áreas</th></tr>
     <tr><td>Financeiro</td><td>Contas a receber, contas a pagar, caixa e bancos, cobrança e boletos, cheques, resultado (DRE, fluxo de caixa)</td></tr>
@@ -450,12 +450,12 @@ REVERT;</pre></div>
     <tr><td>Contabilidade, Pessoal</td><td>Uma área cada</td></tr>
     <tr><td>Cadastros</td><td>Clientes e fornecedores, produtos, produtos por fornecedor, preços e custos, vendedores, condições de pagamento, portadores e centros de custo, cadastros fiscais, transportadores, veículos, contratos</td></tr>
   </table>
-  <div class="box info"><b class="t">Como explicar ao usuário</b>Se ele pedir um assunto que não acessa no ERP (ex.: contas a receber), a IA responde que a área não está liberada para ele e que a liberação é feita no ERP. Ela não procura os dados por outro caminho. Para liberar, quem administra o ERP libera a rotina no menu do usuário. A mudança vale em até 10 minutos, sem reinstalar nem reabrir o aplicativo.</div>
+  <div class="box info"><b class="t">Como explicar ao usuário</b>Se ele pedir um assunto que não acessa no ERP (ex.: contas a receber), a IA responde que a área não está liberada para ele e que a liberação é feita no ERP. Ela não procura os dados por outro caminho. Para liberar, quem administra o ERP libera a rotina de consulta da área no menu do usuário, em todos os sistemas em que ela aparece para ele. A mudança vale em até 10 minutos, sem reinstalar nem reabrir o aplicativo.</div>
 
   <h3>Como ver as áreas bloqueadas</h3>
   <p>Dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA. A linha <b>"Permissões ERP"</b> lista as áreas que a IA não consulta para aquele perfil (ela também aparece no final da instalação e no <code>--testar</code>):</p>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz</pre></div>
-  <div class="box info"><b class="t">Bom saber</b>Só liberam uma área as rotinas de menu, consulta e relatório dela. Botões de dentro das telas, painéis de totais e relatórios que juntam duas áreas (ex.: receber e pagar) não liberam nada. Clientes e fornecedores são uma área só, porque ficam no mesmo cadastro do ERP. Tabelas de apoio (empresas, unidades, tipos, regiões, CEP) e tabelas públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas para todos. Num banco sem a tabela <code>MenuEstrutura</code>, nada é bloqueado.</div>
+  <div class="box info"><b class="t">Bom saber</b>Áreas com várias consultas (vendas, compras, clientes, estoque) ficam liberadas se pelo menos uma das consultas estiver liberada em todos os sistemas do usuário. Se o usuário não tiver a rotina de consulta da área em nenhum sistema, ou a área não tiver consulta (ex.: cobrança, fiscal), vale qualquer rotina de menu ou relatório da área liberada em qualquer sistema. Botões de dentro das telas, painéis de totais e relatórios que juntam duas áreas (ex.: receber e pagar) não liberam nada. Clientes e fornecedores são uma área só, porque ficam no mesmo cadastro do ERP. Tabelas de apoio (empresas, unidades, tipos, regiões, CEP) e tabelas públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas para todos. Num banco sem a tabela <code>MenuEstrutura</code>, nada é bloqueado.</div>
   <div class="box warn"><b class="t">"Permissões ERP: AVISO: não foi possível ler as permissões"</b>Enquanto o MCP não conseguir ler o menu do ERP, a IA não consulta nenhuma área. Confira a conexão com o SQL Server com o <code>--testar</code>; o MCP tenta de novo a cada minuto.</div>
 </section>
 
@@ -484,7 +484,7 @@ REVERT;</pre></div>
   <p>Para mudar os limites de vez, veja <a href="#limites">Como ver e alterar os limites</a>.</p>
 
   <h3>A IA diz que a área não está liberada no ERP</h3>
-  <p>O usuário do ERP do perfil não tem nenhuma rotina daquela área liberada no menu. Libere a rotina no ERP: a mudança vale em até 10 minutos. Para conferir as áreas bloqueadas, veja <a href="#permissoes">Permissões do ERP</a>.</p>
+  <p>A rotina de consulta daquela área está bloqueada no menu do usuário do ERP do perfil, em pelo menos um sistema (ou, se a área não tem consulta, nenhuma rotina dela está liberada). Libere a consulta no ERP em todos os sistemas em que ela aparece para o usuário: a mudança vale em até 10 minutos. Para conferir as áreas bloqueadas, veja <a href="#permissoes">Permissões do ERP</a>.</p>
 
   <h3>Comandos úteis</h3>
 
