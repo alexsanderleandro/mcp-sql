@@ -78,10 +78,11 @@ if (-not $Perfil) {
         ForEach-Object { $_.BaseName.Substring(7) } | Where-Object { $_ -cmatch $regexPerfil })
     $nomesRemover += @($perfisExtras | ForEach-Object { "$nomeBase-$_" })
 }
-# Arquivos da configuracao a remover: os do perfil, ou todos (config*.json, licenca*.json e os .tmp)
+# Arquivos da configuracao a remover: os do perfil, ou todos (config*.json, licenca*.json, a contagem de uso
+# uso*.json com a trava .lock, e os .tmp)
 $sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
-$filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp", "licenca$sufixoPerfil.empresa*.json") }
-                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp") })
+$filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp", "licenca$sufixoPerfil.empresa*.json", "uso$sufixoPerfil.json", "uso$sufixoPerfil.tmp", "uso$sufixoPerfil.lock") }
+                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp", "uso*.json", "uso*.tmp", "uso*.lock") })
 
 function Test-Administrador {
     <#

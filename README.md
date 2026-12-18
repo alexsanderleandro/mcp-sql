@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.17 rev. 2
+> Versão: 26.12.18 rev. 1
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -172,6 +172,9 @@ Outros comandos:
 | Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
 | Ver a configuração de um perfil | `.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz` |
 | Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar --perfil matriz` |
+| Liberar quem atingiu o limite diário de consultas | `.\.venv\Scripts\python.exe configurar.py --zerar-limite --perfil matriz` (ver camada 7a em "Segurança em camadas") |
+| Mudar o teto de uso | `.\.venv\Scripts\python.exe configurar.py --limites 50000 --perfil matriz` (`--limite-minuto N` para consultas por minuto; 0 = sem limite) |
+| Mudar o limite da planilha do Excel | `.\.venv\Scripts\python.exe configurar.py --limite-exportacao 200000 --perfil matriz` (0 = sem planilha) |
 | Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
@@ -311,7 +314,9 @@ Rode na máquina, com o usuário que usava a IA:
 .\desinstalar.ps1 -Perfil matriz  # remove só o perfil matriz (o programa e os outros perfis ficam)
 ```
 
-Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json` e os registros `mcp-sql-ceosoftware-<perfil>` (e o `mcp-sql-ceosoftware` sem nome, de instalações antigas) nos aplicativos.
+As planilhas exportadas (`Documentos\CEOSoftware\Exportacoes`) são do usuário e nunca são apagadas.
+
+Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json`, a contagem de uso `uso*.json` e os registros `mcp-sql-ceosoftware-<perfil>` (e o `mcp-sql-ceosoftware` sem nome, de instalações antigas) nos aplicativos.
 
 Com `-Perfil`, remove só aquele perfil: o registro nos aplicativos, o `config_<perfil>.json` e o `licenca_<perfil>.json`. O `.venv`, a pasta e os logs ficam, porque os outros perfis continuam usando. `-Perfil` não combina com `-RemoverPasta`, `-RemoverLogs` nem `-TodosUsuarios`.
 
@@ -343,14 +348,16 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 |---|---|
 | `listar_tabelas(filtro)` | Nomes agrupados por tipo e situação (ex.: "Views filtradas por empresa (12): ..."), sem `dbo.`. Sem filtro, num banco grande, só um resumo: quantas tabelas e views existem, as views principais e como filtrar. |
 | `descrever_tabela(nome_tabela, colunas)` | Colunas no formato `Nome tipo` (`?` = aceita nulo). Aceita até 5 tabelas separadas por vírgula, e `colunas` (ex.: `'valor,data'`) devolve só as colunas que casam; se nenhuma casar, vêm todas. |
-| `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. |
-| `situacao_licenca()` | Situação da licença (ver "Licença"). |
+| `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. Resultado maior que o limite: vem só o começo, com `total_linhas` (contado no banco, sem mandar as linhas para a IA) e um `aviso` que orienta a IA a explicar ao usuário e oferecer a planilha. |
+| `exportar_consulta(query, nome_arquivo)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. A IA só chama depois que o usuário confirma. |
+| `situacao_licenca()` | Situação da licença (ver "Licença") e o uso de hoje. |
 
 - **Conhecimento do ERP:** `mcpsql/conhecimento_erp.md` vai nas instruções do servidor, depois do aviso de segurança. Ele diz quais views usar (`cns...`) e as regras de empresa e de ranking. É cópia do `CSAgente/backend/conhecimento_erp.md`: altere os dois juntos (um teste compara os arquivos quando o CSAgente está ao lado do mcp-sql).
 - **Colunas das views principais:** ao abrir, o servidor lê do banco as colunas das views citadas no conhecimento do ERP e as põe nas instruções, para a IA consultá-las sem chamar o `descrever_tabela`. Só os nomes, sem as colunas sensíveis. Views com mais de 60 colunas (ex.: `cnsclientes`) aparecem só com a contagem. No banco de teste foram cerca de 2.300 caracteres a mais nas instruções, que vão para o cache, e a abertura levou cerca de 1,5 s a mais. Se o banco não responder ao abrir, as instruções saem sem a lista, e o log registra `colunas_instrucoes` com o erro.
 - **Números:** valores com fração saem com até 4 casas decimais, as mesmas dos tipos do ERP. Médias e divisões deixam de vir com 10 ou mais casas. Um valor muito pequeno fica com 4 algarismos significativos, para não virar zero.
 - **Cache de prompt:** as instruções e as descrições das ferramentas são fixas para cada usuário, sem data, hora ou contadores. Assim os aplicativos aproveitam o cache de prompt entre as chamadas.
-- **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até o perfil ser reconfigurado (`.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`).
+- **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar ou exportar.
+- **Listas grandes:** a IA não traz uma lista de 30 mil linhas para a conversa. Ela diz quantas linhas o resultado tem e oferece a planilha do Excel (`exportar_consulta`), cujas linhas não passam pela IA nem gastam tokens. Na base de teste, a lista de produtos com NCM (34.023 linhas) virou uma planilha de 1,1 MB em 9 segundos. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até o perfil ser reconfigurado (`.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`).
 - **Medição:** o log de acesso registra, em `caracteres`, o tamanho de cada resposta do `listar_tabelas`, do `descrever_tabela` e do `consultar_sql`. Para somar por ferramenta (num PowerShell de administrador, para ler os logs de todos os usuários):
 
   ```powershell
@@ -374,7 +381,9 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | 5 | Conexão | `mcpsql/conexao.py` | Criptografada por padrão (`Encrypt=yes`; sem criptografia só com a confirmação de quem configura, para SQL Server antigo), `ApplicationIntent=ReadOnly`, autocommit, timeout por consulta e connection string com todos os valores escapados. |
 | 5a | Colunas sensíveis negadas no banco | `criar_logins_csagente.sql` | A conta da IA não lê as colunas sensíveis (senhas, CPF, e-mail, telefone, salário...) de nenhuma tabela ou view: `DENY SELECT` por coluna, que vale mesmo que a consulta escreva o nome de outro jeito. A conta de login lê só as colunas de `Usuarios` e `Empresas` usadas na validação, sem as senhas. |
 | 6 | Sanitizador | `mcpsql/sanitizador.py` | Coluna sensível sai mascarada pelo nome. CPF, CNPJ e e-mail saem mascarados no conteúdo e nas mensagens de erro. |
-| 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 20.000 por resposta (ver "Ferramentas e consumo de tokens"). Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. |
+| 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 20.000 por resposta (ver "Ferramentas e consumo de tokens"). Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. Quando passa do limite, o total é contado no banco (até o limite da planilha) e a IA é orientada a explicar ao usuário e oferecer a planilha. |
+| 7a | Teto de uso | `mcpsql/uso.py` | Até 20.000 linhas por dia e 30 consultas por minuto, por usuário do Windows e perfil, somando todos os aplicativos, para a IA não copiar uma tabela inteira aos poucos (em loop, ou enganada por um texto vindo dos dados). Ao atingir, a consulta é recusada antes de chegar ao banco e o evento `limite_atingido` vai para a auditoria. A contagem fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\uso_<perfil>.json` e volta a zero à meia-noite; os tetos ficam nas regras seladas. Para liberar: `configurar.py --zerar-limite` (na hora) ou `--limites N` / `--limite-minuto N` (0 = sem limite; vale ao reabrir o aplicativo), com o usuário do Windows de quem usa a IA; os dois ficam na auditoria (`limite_zerado`, `limites_alterados`). Refazer a configuração mantém os tetos gravados. Quem apagar o arquivo de contagem a zera: o teto é contra a IA, não contra o usuário. |
+| 7b | Planilha do Excel | `mcpsql/exportacao.py` | `exportar_consulta` passa pelas mesmas camadas 4 a 6 (validação, filtro de empresa, mascaramento) e grava até 100.000 linhas por arquivo (`--limite-exportacao N`; 0 desliga) em `Documentos\CEOSoftware\Exportacoes`. Só o nome do arquivo vem da IA, limpo de pastas e caracteres especiais, e nenhum arquivo é sobrescrito. Texto do banco é gravado como texto e nunca vira fórmula. Acima do limite, nenhum arquivo fica gravado. As linhas não vão para a IA: contam no limite por minuto, não no diário. A ferramenta não é marcada como somente leitura, então os aplicativos pedem a aprovação do usuário. Cada exportação fica na auditoria (`exportacao`, com o SQL e o total de linhas). |
 | 8 | Dados não são instruções | instruções do servidor | A IA é orientada a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
 | 9 | Auditoria | `C:\CEOSoftware\mcp-ceosoftware\Logs` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
 

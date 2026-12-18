@@ -25,6 +25,7 @@ class _Cursor:
         colunas, linhas = self.banco.responder(sql)
         self.description = [(c,) for c in colunas] if colunas else None
         self._linhas = linhas
+        self._pos = 0
         return self
 
     def fetchall(self):
@@ -36,8 +37,11 @@ class _Cursor:
         return self._linhas[0] if self._linhas else None
 
     def fetchmany(self, n):
-        """Até n linhas da última consulta."""
-        return list(self._linhas[:n])
+        """Próximas n linhas da última consulta (avança, como o pyodbc)."""
+        pos = getattr(self, "_pos", 0)
+        lote = list(self._linhas[pos:pos + n])
+        self._pos = pos + len(lote)
+        return lote
 
 
 class _Banco:

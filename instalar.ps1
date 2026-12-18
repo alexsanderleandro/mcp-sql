@@ -1007,11 +1007,11 @@ function Test-Dependencias {
     .SYNOPSIS
     Indica se o .venv existe e ja consegue importar as dependencias do servidor.
     .OUTPUTS
-    $true quando pyodbc, mcp e sqlglot importam sem erro.
+    $true quando pyodbc, mcp, sqlglot e xlsxwriter importam sem erro.
     #>
     if (-not (Test-Path -LiteralPath $venvPython)) { return $false }
     $ErrorActionPreference = "Continue"
-    & $venvPython -c "import pyodbc, mcp, sqlglot" *> $null
+    & $venvPython -c "import pyodbc, mcp, sqlglot, xlsxwriter" *> $null
     $ok = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = "Stop"
     return $ok
@@ -1108,6 +1108,28 @@ if (-not $SomenteConfigurar -or -not (Test-Dependencias)) {
     if (Test-Dependencias) {
         Write-Host "Dependencias ja instaladas." -ForegroundColor Green
     } else {
+        # Atualizacao: o .venv funciona e so falta uma dependencia nova (ex.: xlsxwriter). Instala nele mesmo,
+        # sem recriar o ambiente; se nao resolver, recria como antes.
+        if (Test-Path -LiteralPath $venvPython) {
+            $ErrorActionPreference = "Continue"
+            & $venvPython -c "import sys" *> $null
+            $venvVivo = ($LASTEXITCODE -eq 0)
+            $ErrorActionPreference = "Stop"
+            if ($venvVivo) {
+                Write-Host "Atualizando as dependencias do .venv..." -ForegroundColor Cyan
+                $pacotesAtualizar = Join-Path $PSScriptRoot "pacotes"
+                $ErrorActionPreference = "Continue"
+                if (Get-ChildItem (Join-Path $pacotesAtualizar "*.whl") -ErrorAction SilentlyContinue) {
+                    & $venvPython -m pip install --disable-pip-version-check -q --no-index --find-links $pacotesAtualizar -r requirements.txt
+                } else {
+                    & $venvPython -m pip install --disable-pip-version-check -q -r requirements.txt
+                }
+                $ErrorActionPreference = "Stop"
+                if (Test-Dependencias) { Write-Host "Dependencias atualizadas." -ForegroundColor Green }
+            }
+        }
+    }
+    if (-not (Test-Dependencias)) {
         if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".venv")) {
             Write-Host "Recriando o .venv, que nao funciona com o Python atual..." -ForegroundColor Yellow
             Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".venv") -Recurse -Force -Confirm:$false

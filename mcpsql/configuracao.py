@@ -10,6 +10,7 @@ O que fica no arquivo:
   conexao   servidor, banco e conta SQL de leitura (senha cifrada com DPAPI)
   sessao    usuário do ERP que fez o login e a empresa escolhida (vira o filtro obrigatório)
   regras    as mesmas regras do CSAgente (colunas de empresa, tabelas bloqueadas, colunas sensíveis...)
+            e os tetos de uso (linhas por dia, consultas por minuto: mcpsql/uso.py)
   selo      resumo de tudo acima cifrado com DPAPI: editar o arquivo à mão invalida a configuração
 
 As regras NÃO são lidas de variáveis de ambiente (diferente do CSAgente): no Claude, no Codex e no Antigravity
@@ -142,6 +143,12 @@ class Regras:
     # gravadas a partir da versão 26.12.14 rev. 5; as anteriores mantêm o valor gravado até reconfigurar.
     max_caracteres_resposta: int = 20000
     max_caracteres_texto: int = 2000
+    # Teto de volume (mcpsql/uso.py): linhas devolvidas por dia e consultas por minuto; 0 desliga.
+    # Configurações anteriores a 26.12.18 não têm os campos e ficam com estes valores.
+    limite_linhas_dia: int = 20000
+    limite_consultas_minuto: int = 30
+    # Teto de linhas de uma exportação para o Excel (exportar_consulta; mcpsql/exportacao.py); 0 desliga.
+    max_linhas_exportacao: int = 100000
 
 
 @dataclass(frozen=True)
@@ -256,6 +263,12 @@ def validar_regras(d: Dict[str, Any]) -> Regras:
                                          "max_caracteres_resposta", 2000, 400000),
         max_caracteres_texto=_inteiro(d.get("max_caracteres_texto", padrao.max_caracteres_texto),
                                       "max_caracteres_texto", 50, 100000),
+        limite_linhas_dia=_inteiro(d.get("limite_linhas_dia", padrao.limite_linhas_dia),
+                                   "limite_linhas_dia", 0, 10_000_000),
+        limite_consultas_minuto=_inteiro(d.get("limite_consultas_minuto", padrao.limite_consultas_minuto),
+                                         "limite_consultas_minuto", 0, 1000),
+        max_linhas_exportacao=_inteiro(d.get("max_linhas_exportacao", padrao.max_linhas_exportacao),
+                                       "max_linhas_exportacao", 0, 1_048_575),
     )
 
 

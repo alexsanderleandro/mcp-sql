@@ -74,11 +74,27 @@ Dá para fazer as perguntas pelo celular quando o usuário estiver fora da empre
 - No Claude, o acesso pelo celular exige plano pago (Pro, Max, Team ou Enterprise).
 
 
-6. PRIVACIDADE
+6. LIMITES DE USO
+-----------------
+A IA foi feita para responder perguntas, não para copiar o banco. Por isso existem limites, que a
+própria IA explica na conversa quando são atingidos:
+- Cada resposta traz até 500 linhas. Para análises, peça totais, rankings e contagens (ex.: "vendas
+  por mês", "10 produtos mais vendidos").
+- Listas maiores (ex.: "todos os produtos com o NCM") vão para uma planilha do Excel: a IA avisa
+  quantas linhas a lista tem e, se o usuário confirmar, grava a planilha completa (até 100.000 linhas)
+  na pasta Documentos\CEOSoftware\Exportacoes do computador dele.
+- Até 20.000 linhas por dia na conversa (as planilhas não contam) e 30 consultas por minuto. A
+  contagem volta a zero à meia-noite.
+- Os limites podem ser ajustados pela CEOSoftware, por usuário.
+
+
+7. PRIVACIDADE
 --------------
 - O acesso ao banco, as senhas e a licença ficam no computador da empresa.
 - As perguntas e os resultados das consultas passam pelo fornecedor da IA, como qualquer conversa
   com ela. CPF, CNPJ, e-mail e telefone chegam à IA mascarados.
+- As planilhas exportadas ficam no computador do usuário: o conteúdo delas não passa pela IA. CPF,
+  CNPJ, e-mail e telefone saem mascarados também na planilha.
 - Recomendamos conferir, nas configurações de privacidade da conta de IA, se as conversas podem ser
   usadas para treinar os modelos do fornecedor, e desligar essa opção. Os planos para equipes
   costumam vir com essa opção desligada.

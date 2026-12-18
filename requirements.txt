@@ -3,3 +3,5 @@ mcp>=2.3,<3
 pyodbc>=5.1
 # Parser do SQL usado pela validação de segurança: major fixo, atualizar junto com o CSAgente
 sqlglot>=30.0,<31
+# Planilha do Excel da ferramenta exportar_consulta (só grava .xlsx; sem dependências)
+xlsxwriter>=3.2,<4

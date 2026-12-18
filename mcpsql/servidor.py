@@ -11,7 +11,10 @@ Barreiras aplicadas, na ordem em que a consulta passa por elas:
   5. Sanitizador: coluna sensível mascarada pelo nome; CPF, CNPJ e e-mail mascarados no conteúdo
      de qualquer coluna e nas mensagens de erro.
   6. Limites de tamanho (linhas, caracteres por texto e por resposta), porque todo o resultado
-     vai para o provedor da IA (Anthropic, OpenAI ou Google) e entra no contexto do modelo.
+     vai para o provedor da IA (Anthropic, OpenAI ou Google) e entra no contexto do modelo;
+     e teto de volume (linhas por dia, consultas por minuto: mcpsql/uso.py), para a IA não copiar
+     uma tabela inteira aos poucos. Listas maiores que o limite vão para uma planilha do Excel no
+     computador do usuário (exportar_consulta: mcpsql/exportacao.py), com a confirmação dele.
   7. Auditoria em arquivo: quem, empresa, aplicativo, ferramenta e SQL final (mascarado), sem os dados.
      Fica em C:\\CEOSoftware\\mcp-ceosoftware\\Logs (um arquivo por usuário do Windows); se essa pasta
      não puder ser usada, em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\logs.
@@ -37,7 +40,9 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from mcpsql.conexao import conectar, problemas_conta_leitura
+from mcpsql import exportacao
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
+from mcpsql.uso import ControleUso, _milhar
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
 from mcpsql.sql_guard import (
     ConsultaRecusada, MapaEmpresa, RegrasConsulta, coluna_sensivel, normalizar_nome, parse_lista, preparar_consulta,
@@ -55,6 +60,8 @@ MAX_TABELAS_DESCREVER = 5    # tabelas por chamada de descrever_tabela
 MAX_SUGESTOES = 8            # nomes parecidos sugeridos quando o SQL Server não acha coluna ou tabela
 COLUNAS_NAS_INSTRUCOES = 60  # views principais com até tantas colunas têm a lista nas instruções
 CASAS_DECIMAIS = 4           # números com fração: as mesmas 4 casas dos tipos money/decimal do ERP
+LOTE_LEITURA = 5000          # linhas lidas do banco por vez ao contar o resultado e ao exportar
+AMOSTRA_EXPORTACAO = 3       # linhas da planilha que voltam para a IA (para ela conferir as colunas)
 # Orientações do ERP: cópia de CSAgente/backend/conhecimento_erp.md (manter os dois iguais)
 ARQUIVO_CONHECIMENTO = Path(__file__).with_name("conhecimento_erp.md")
 
@@ -192,12 +199,14 @@ class Ferramentas:
 
     def __init__(self, cfg: Optional[Configuracao], erro_config: Optional[str] = None,
                  log: Optional[logging.Logger] = None,
-                 conectar_fn: Optional[Callable[[], pyodbc.Connection]] = None):
+                 conectar_fn: Optional[Callable[[], pyodbc.Connection]] = None,
+                 uso: Optional[ControleUso] = None):
         """`cfg` None ⇒ todas as ferramentas devolvem `erro_config` (o usuário precisa rodar o configurar.py)."""
         self.cfg = cfg
         self.erro_config = erro_config or ("Configuração ausente." if cfg is None else None)
         self.log = log or logging.getLogger("mcpsql.auditoria")
         self._conectar_fn = conectar_fn
+        self.uso = uso  # teto de linhas por dia e consultas por minuto (None = sem teto)
         self._conta_ok = False
         self._cnpjs: Optional[List[Tuple[str, str]]] = None
         self.cliente = ""  # aplicativo de IA que chamou (ex.: "codex-mcp-client 0.50"), só para a auditoria
@@ -335,16 +344,34 @@ class Ferramentas:
             return valor[:limite] + TEXTO_CORTADO
         return valor
 
-    def _caber(self, colunas: List[str], linhas: List[list], truncado: bool, extra: dict) -> str:
-        """JSON do resultado dentro de max_caracteres_resposta, tirando linhas do fim se preciso."""
+    def _aviso_incompleto(self, n: int, total: int, passou: bool) -> str:
+        """Orientação para a IA quando só parte do resultado veio: explicar ao usuário e oferecer a planilha."""
+        teto = self.cfg.regras.max_linhas_exportacao
+        qtd = f"mais de {_milhar(total)}" if passou else _milhar(total)
+        inicio = (f"O resultado tem {qtd} linhas e só as primeiras {_milhar(n)} vieram nesta resposta. Antes de "
+                  f"responder, explique ao usuário que a lista mostrada está incompleta ({_milhar(n)} de {qtd}) ")
+        agregar = "Para análises (totais, rankings, contagens), prefira agregações (GROUP BY, SUM, COUNT)."
+        if not teto:
+            return inicio + "e que esta instalação não exporta planilhas: sugira filtrar ou agregar. " + agregar
+        if passou or total > teto:
+            return (inicio + f"e que ela passa do limite da exportação para o Excel ({_milhar(teto)} linhas): "
+                    "sugira filtrar (período, grupo, situação etc.) e exportar depois. " + agregar)
+        return (inicio + "e pergunte se ele quer o resultado completo numa planilha do Excel. Só se ele confirmar, "
+                "chame exportar_consulta com esta mesma consulta (sem TOP). " + agregar)
+
+    def _caber(self, colunas: List[str], linhas: List[list], truncado: bool, extra: dict,
+               total: Optional[int] = None, passou: bool = False) -> str:
+        """JSON do resultado dentro de max_caracteres_resposta, tirando linhas do fim se preciso.
+        `total`: linhas do resultado completo (contadas no banco); `passou`: há mais que `total`."""
         limite = self.cfg.regras.max_caracteres_resposta
         n = len(linhas)
+        total = len(linhas) if total is None else total
         while True:
             cortado = truncado or n < len(linhas)
             corpo = {"colunas": colunas, "linhas": linhas[:n], "truncado": cortado, **extra}
             if cortado:
-                corpo["aviso"] = (f"Resultado limitado a {n} linha(s). Prefira agregações (GROUP BY, SUM, COUNT) "
-                                  "ou TOP com ORDER BY.")
+                corpo["total_linhas"] = f"mais de {total}" if passou else total
+                corpo["aviso"] = self._aviso_incompleto(n, total, passou)
             saida = _json(corpo)
             if len(saida) <= limite or n == 0:
                 return saida
@@ -502,22 +529,20 @@ class Ferramentas:
                       caracteres=len(texto))
         return texto, None
 
-    def consultar_sql(self, query: str) -> str:
-        """Valida, reescreve (filtro de empresa), executa e sanitiza UMA consulta SELECT/WITH."""
+    def _preparar(self, query: str) -> Tuple[Optional[str], str, dict]:
+        """(erro em JSON ou None, SQL final com o filtro de empresa, campos extras da resposta)."""
         if (motivo := self._bloqueio()):
-            return _json({"erro": motivo})
+            return _json({"erro": motivo}), "", {}
         if not isinstance(query, str) or len(query) > MAX_TAMANHO_QUERY:
-            return _json({"erro": f"Consulta recusada: informe um SELECT de até {MAX_TAMANHO_QUERY} caracteres."})
+            return _json({"erro": f"Consulta recusada: informe um SELECT de até {MAX_TAMANHO_QUERY} caracteres."}), "", {}
         try:
             validar_somente_leitura(query)  # recusa comandos proibidos antes de qualquer acesso ao banco
             sql_final = preparar_consulta(query, self.regras_consulta())
         except ConsultaRecusada as e:
             self._auditar(logging.WARNING, "consulta_recusada", motivo=e, sql=query[:2000])
-            return _json({"erro": f"Consulta recusada: {self._erro(e)}"})
+            return _json({"erro": f"Consulta recusada: {self._erro(e)}"}), "", {}
         except pyodbc.Error as e:
-            return _json({"erro": f"Falha ao preparar a consulta: {self._erro(e)}"})
-
-        r = self.cfg.regras
+            return _json({"erro": f"Falha ao preparar a consulta: {self._erro(e)}"}), "", {}
         # Em vez de devolver o SQL reescrito inteiro (repetiria a consulta a cada resposta), só diz onde o
         # filtro de empresa entrou. O SQL final completo fica na auditoria e volta nas respostas de erro.
         filtradas = [_nome_exibicao(s, t) for s, t in self._tabelas_da_consulta(query)
@@ -525,6 +550,65 @@ class Ferramentas:
         s = self.cfg.sessao
         rotulo = f"da empresa {s.empresa}" if len(s.empresas) == 1 else f"das empresas {s.empresa}"
         extra = {"empresa": f"filtro {rotulo} aplicado em: {', '.join(filtradas)}"} if filtradas else {}
+        return None, sql_final, extra
+
+    def _verificar_uso(self, query: str, contar_dia: bool = True) -> Optional[str]:
+        """Erro em JSON quando o teto de uso foi atingido (None = pode seguir)."""
+        if self.uso is None:
+            return None
+        try:
+            limite = self.uso.verificar(contar_dia)
+        except OSError as e:  # contagem inacessível: não trava o uso, mas fica na auditoria
+            self._auditar(logging.WARNING, "uso_erro", erro=e)
+            return None
+        if limite:
+            self._auditar(logging.WARNING, "limite_atingido", motivo=limite, sql=query[:2000])
+            return _json({"erro": limite})
+        return None
+
+    def _registrar_uso(self, linhas: int) -> None:
+        """Soma ao uso de hoje as linhas que foram para a IA."""
+        if self.uso is not None:
+            try:
+                self.uso.registrar(linhas)
+            except OSError as e:
+                self._auditar(logging.WARNING, "uso_erro", erro=e)
+
+    def _erro_sql(self, e: pyodbc.Error, query: str, sql_final: str, evento: str) -> str:
+        """Resposta de erro do SQL Server (mascarada), com nomes parecidos quando é coluna ou tabela."""
+        self._auditar(logging.WARNING, evento, erro=e, sql=sql_final)
+        resposta = {"erro": f"Erro do SQL Server: {self._erro(e)}", "sql_executado": sql_final}
+        if (dica := self._dica_erro(e, query)):
+            resposta["dica"] = dica
+        return _json(resposta)
+
+    def _valor_ia(self, v: Any, coluna: str) -> Any:
+        """Valor que vai para a IA. Nenhum valor sai sem o sanitizador (nome sensível → máscara;
+        CPF/CNPJ/e-mail → mascarados)."""
+        r = self.cfg.regras
+        return self._cortar_texto(_numero_curto(sanitizar_valor(_compactar_valor(v), coluna,
+                                                                self.colunas_sensiveis, r.mascarar_conteudo)))
+
+    def _valor_planilha(self, v: Any, coluna: str) -> Any:
+        """Valor que vai para a planilha: o mesmo mascaramento, mas datas continuam datas (o Excel as formata)."""
+        v = _compactar_valor(v)
+        if isinstance(v, (dt.datetime, dt.date)) and not (
+                self.colunas_sensiveis and coluna_sensivel(coluna, self.colunas_sensiveis)):
+            return v
+        return sanitizar_valor(v, coluna, self.colunas_sensiveis, self.cfg.regras.mascarar_conteudo)
+
+    def consultar_sql(self, query: str) -> str:
+        """Valida, reescreve (filtro de empresa), executa e sanitiza UMA consulta SELECT/WITH.
+
+        Passou de max_linhas: conta no banco o total (até o teto da exportação, sem mandar essas linhas para
+        a IA) e orienta a IA a explicar ao usuário e oferecer a planilha do Excel (exportar_consulta)."""
+        erro, sql_final, extra = self._preparar(query)
+        if erro:
+            return erro
+        r = self.cfg.regras
+        if (erro := self._verificar_uso(query)):
+            return erro
+        total, passou = None, False
         try:
             with closing(self._conectar()) as conn:
                 cursor = conn.cursor()
@@ -533,25 +617,78 @@ class Ferramentas:
                     return _json({"colunas": [], "linhas": [], "truncado": False, **extra})
                 colunas = [col[0] for col in cursor.description]
                 brutas = cursor.fetchmany(r.max_linhas + 1)
+                if len(brutas) > r.max_linhas:
+                    total, passou = self._contar_resto(cursor, len(brutas))
         except pyodbc.Error as e:
-            self._auditar(logging.WARNING, "consulta_erro", erro=e, sql=sql_final)
-            resposta = {"erro": f"Erro do SQL Server: {self._erro(e)}", "sql_executado": sql_final}
-            if (dica := self._dica_erro(e, query)):
-                resposta["dica"] = dica
-            return _json(resposta)
+            return self._erro_sql(e, query, sql_final, "consulta_erro")
 
         truncado = len(brutas) > r.max_linhas
-        # Nenhum valor sai sem passar pelo sanitizador (nome sensível → máscara; CPF/CNPJ/e-mail → mascarados).
-        linhas = [
-            [self._cortar_texto(_numero_curto(sanitizar_valor(_compactar_valor(v), colunas[i],
-                                                              self.colunas_sensiveis, r.mascarar_conteudo)))
-             for i, v in enumerate(row)]
-            for row in brutas[:r.max_linhas]
-        ]
-        saida = self._caber(colunas, linhas, truncado, extra)
+        linhas = [[self._valor_ia(v, colunas[i]) for i, v in enumerate(row)] for row in brutas[:r.max_linhas]]
+        saida = self._caber(colunas, linhas, truncado, extra, total if truncado else None, passou)
+        self._registrar_uso(len(linhas))
         self._auditar(logging.INFO, "consulta", linhas=len(linhas), truncado=truncado, caracteres=len(saida),
-                      sql=sql_final)
+                      total=("mais de " if passou else "") + str(total if truncado else len(linhas)), sql=sql_final)
         return saida
+
+    def _contar_resto(self, cursor: Any, lidas: int) -> Tuple[int, bool]:
+        """Conta as linhas que faltam ler (sem guardá-las) até o teto da exportação: (total, passou do teto)."""
+        teto = self.cfg.regras.max_linhas_exportacao or 100_000
+        total = lidas
+        while total <= teto:
+            lote = cursor.fetchmany(LOTE_LEITURA)
+            if not lote:
+                return total, False
+            total += len(lote)
+        return teto, True
+
+    def exportar_consulta(self, query: str, nome_arquivo: str = "") -> str:
+        """Grava o resultado COMPLETO numa planilha do Excel em Documentos\\CEOSoftware\\Exportacoes e devolve o
+        caminho, o total de linhas e uma amostra. Mesmas barreiras do consultar_sql; as linhas não vão para a IA
+        (não contam no limite diário, só no limite por minuto)."""
+        erro, sql_final, extra = self._preparar(query)
+        if erro:
+            return erro
+        r = self.cfg.regras
+        if not r.max_linhas_exportacao:
+            return _json({"erro": "A exportação para planilha está desligada nesta instalação. Sugira ao usuário "
+                                  "filtrar ou agregar a consulta."})
+        if (erro := self._verificar_uso(query, contar_dia=False)):
+            return erro
+        caminho = exportacao.caminho_novo(exportacao.pasta_exportacoes(), nome_arquivo)
+        amostra: List[list] = []
+        try:
+            with closing(self._conectar()) as conn:
+                cursor = conn.cursor()
+                cursor.execute(sql_final)
+                if not cursor.description:
+                    return _json({"erro": "A consulta não retornou colunas: nenhuma planilha foi gravada."})
+                colunas = [col[0] for col in cursor.description]
+
+                def lotes():
+                    while (lote := cursor.fetchmany(LOTE_LEITURA)):
+                        if len(amostra) < AMOSTRA_EXPORTACAO:
+                            amostra.extend([self._valor_ia(v, colunas[i]) for i, v in enumerate(row)]
+                                           for row in lote[:AMOSTRA_EXPORTACAO - len(amostra)])
+                        yield [[self._valor_planilha(v, colunas[i]) for i, v in enumerate(row)] for row in lote]
+
+                total = exportacao.gravar_planilha(caminho, colunas, lotes(), r.max_linhas_exportacao)
+        except pyodbc.Error as e:
+            return self._erro_sql(e, query, sql_final, "exportacao_erro")
+        except exportacao.PlanilhaExcedeu:
+            self._auditar(logging.WARNING, "exportacao_recusada", motivo="acima do teto",
+                          teto=r.max_linhas_exportacao, sql=sql_final)
+            return _json({"erro": f"O resultado passa de {_milhar(r.max_linhas_exportacao)} linhas, o limite da "
+                                  "exportação para o Excel nesta instalação: nenhuma planilha foi gravada. Explique ao "
+                                  "usuário e sugira filtrar (período, grupo, situação etc.) ou dividir em partes."})
+        except OSError as e:
+            self._auditar(logging.WARNING, "exportacao_erro", erro=e, sql=sql_final)
+            return _json({"erro": f"Não foi possível gravar a planilha em {caminho.parent}: {self._erro(e)}"})
+        self._registrar_uso(len(amostra))
+        self._auditar(logging.INFO, "exportacao", linhas=total, arquivo=caminho.name, sql=sql_final)
+        return _json({"arquivo": str(caminho), "linhas": total, "colunas": colunas, "amostra": amostra, **extra,
+                      "mensagem": "Planilha do Excel gravada no computador do usuário. Informe o caminho do arquivo e "
+                                  "quantas linhas ele tem. Só a amostra veio nesta resposta: o conteúdo completo está "
+                                  "no arquivo."})
 
     @staticmethod
     def _tabelas_da_consulta(query: str) -> List[Tuple[str, str]]:
@@ -643,6 +780,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "dados; prefira consultas agregadas. Para gastar menos: descreva várias tabelas numa chamada, use "
         "`colunas` no descrever_tabela quando souber o que procura e não repita consultas ao esquema já "
         "feitas nesta conversa. "
+        "Lista maior que o limite de uma resposta: explique ao usuário que veio só uma parte e ofereça "
+        "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
         "O uso depende de licença válida, conferida ao abrir o aplicativo e a cada dia: se uma ferramenta "
         "responder que o MCP está indisponível por licença, informe o motivo ao usuário (situacao_licenca "
         "mostra os detalhes) e não tente contornar."

@@ -24,6 +24,11 @@ Outros usos:
   python configurar.py --mostrar   mostra a configuração atual (sem senha) e se o selo confere
   python configurar.py --testar    conecta com a configuração atual, confere a conta de leitura e valida a
                                    licença na CSAPI (código de saída 2 se a licença não estiver liberada)
+  python configurar.py --zerar-limite        zera a contagem de uso de hoje (libera na hora)
+  python configurar.py --limites 50000       muda o teto de linhas por dia (--limite-minuto N: consultas
+                                             por minuto; 0 = sem limite), sem refazer o login
+  python configurar.py --limite-exportacao 200000   muda o teto de linhas de uma planilha exportada para o
+                                             Excel (0 = sem exportação), sem refazer o login
 
 Ao final da configuração, a licença também é validada; sem licença a configuração é gravada mesmo assim,
 mas o MCP fica indisponível nos aplicativos de IA até ela ser resolvida (ver mcpsql/licenca.py).
@@ -45,13 +50,13 @@ from typing import List, Optional, Tuple
 
 import pyodbc
 
-from mcpsql import cofre, configuracao, erp, licenca
+from mcpsql import cofre, configuracao, erp, licenca, uso
 from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
 from mcpsql.configuracao import (
     BANCO_VALIDO, SEPARADOR_NOMES, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
 from mcpsql.sql_guard import parse_lista
-from mcpsql.servidor import Ferramentas, destinos_log_padrao
+from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao
 from version import VERSION
 
 TENTATIVAS_SENHA = 3
@@ -163,6 +168,8 @@ def _argumentos() -> argparse.Namespace:
     p.add_argument("--config", type=Path, default=None, help="arquivo de configuração (padrão: %%LOCALAPPDATA%%)")
     p.add_argument("--mostrar", action="store_true", help="mostra a configuração atual e sai")
     p.add_argument("--testar", action="store_true", help="testa a configuração atual e sai")
+    p.add_argument("--zerar-limite", action="store_true",
+                   help="zera a contagem de uso de hoje (libera na hora quem atingiu o limite diário) e sai")
     g = p.add_argument_group("base")
     g.add_argument("--servidor")
     g.add_argument("--banco")
@@ -188,12 +195,23 @@ def _argumentos() -> argparse.Namespace:
     g.add_argument("--nao-mascarar-conteudo", action="store_true", help="não recomendado")
     g.add_argument("--max-linhas", type=int)
     g.add_argument("--timeout", type=int, help="timeout de cada consulta, em segundos")
+    g.add_argument("--limites", type=int, metavar="LINHAS_DIA",
+                   help="teto de linhas por dia (padrão 20000; 0 = sem limite). Sozinho, só altera a "
+                        "configuração existente, sem refazer o login")
+    g.add_argument("--limite-minuto", type=int, metavar="CONSULTAS",
+                   help="teto de consultas por minuto (padrão 30; 0 = sem limite). Sozinho, como --limites")
+    g.add_argument("--limite-exportacao", type=int, metavar="LINHAS",
+                   help="teto de linhas de uma planilha exportada para o Excel (padrão 100000; 0 = sem "
+                        "exportação). Sozinho, como --limites")
     return p.parse_args()
 
 
-def _regras(a: argparse.Namespace) -> Regras:
-    """Regras padrão do CSAgente com os ajustes dos argumentos."""
+def _regras(a: argparse.Namespace, anterior: Optional[Regras] = None) -> Regras:
+    """Regras padrão do CSAgente com os ajustes dos argumentos. Os tetos de uso já gravados (`anterior`, de
+    uma configuração existente) continuam valendo ao refazer a configuração, salvo --limites/--limite-minuto/
+    --limite-exportacao."""
     padrao = Regras()
+    base_limites = anterior or padrao
     bloqueadas = _lista_arg(a.tabelas_bloqueadas) or list(padrao.tabelas_bloqueadas)
     if not any(t.lower().split(".")[-1] == "usuarios" for t in bloqueadas):
         bloqueadas.append("Usuarios")  # a tabela de senhas nunca é liberada
@@ -208,6 +226,11 @@ def _regras(a: argparse.Namespace) -> Regras:
         mascarar_conteudo=not a.nao_mascarar_conteudo,
         max_linhas=a.max_linhas or padrao.max_linhas,
         timeout_segundos=a.timeout or padrao.timeout_segundos,
+        limite_linhas_dia=base_limites.limite_linhas_dia if a.limites is None else a.limites,
+        limite_consultas_minuto=(base_limites.limite_consultas_minuto if a.limite_minuto is None
+                                 else a.limite_minuto),
+        max_linhas_exportacao=(base_limites.max_linhas_exportacao if a.limite_exportacao is None
+                               else a.limite_exportacao),
     )
 
 
@@ -301,6 +324,12 @@ def _mostrar(caminho: Path, perfil: str) -> None:
     print(f"Bloqueadas:       {', '.join(r.tabelas_bloqueadas)}")
     print(f"Sensíveis:        {len(r.colunas_sensiveis)} padrão(ões) | mascarar conteúdo: {r.mascarar_conteudo}")
     print(f"Limites:          {r.max_linhas} linhas, {r.timeout_segundos}s, {r.max_caracteres_resposta} caracteres")
+    u = uso.ControleUso(uso.caminho_uso(perfil), r.limite_linhas_dia, r.limite_consultas_minuto).situacao()
+    print(f"Teto de uso:      {uso.descrever(r.limite_linhas_dia, r.limite_consultas_minuto)}")
+    print(f"Exportação Excel: {_texto_exportacao(r.max_linhas_exportacao)}")
+    print(f"Uso de hoje:      {u['linhas_hoje']} linhas"
+          + (f" (contagem zerada em {u['zerado_em']})" if u.get("zerado_em") else "")
+          + "; para liberar: configurar.py --zerar-limite")
     print("Selo:             confere")
     licencas, problemas = licenca.ler_licencas()
     nomes = ", ".join(lic.caminho.name for lic in licencas) or "nenhum arquivo"
@@ -442,6 +471,70 @@ def _testar(caminho: Path, perfil: str) -> None:
         sys.exit(2)
 
 
+def _regras_anteriores(caminho: Path) -> Optional[Regras]:
+    """Regras da configuração que já existe neste perfil (para manter os tetos de uso ao refazer)."""
+    try:
+        return configuracao.carregar(caminho).regras if caminho.is_file() else None
+    except ConfiguracaoInvalida:
+        return None
+
+
+def _texto_exportacao(teto: int) -> str:
+    """'até 100.000 linhas por planilha' ou 'desligada'."""
+    return f"até {teto:,} linhas por planilha".replace(",", ".") if teto else "desligada"
+
+
+def _ajustar_limites(caminho: Path, a: argparse.Namespace) -> None:
+    """--limites / --limite-minuto / --limite-exportacao (grava os tetos na configuração, de novo selada) e
+    --zerar-limite (zera a contagem de hoje), sem refazer o login do ERP. Cada mudança fica na auditoria."""
+    try:
+        cfg = configuracao.carregar(caminho)
+    except ConfiguracaoInvalida as e:
+        _sair(str(e))
+    log = criar_log_auditoria(destinos_log_padrao())
+    quem = {"usuario_erp": cfg.sessao.usuario_erp, "windows": f"{os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}",
+            "banco": cfg.conexao.banco, "perfil": a.perfil or "padrao"}
+    r = cfg.regras
+    if a.limites is not None or a.limite_minuto is not None:
+        novas = dataclasses.replace(
+            r, limite_linhas_dia=r.limite_linhas_dia if a.limites is None else a.limites,
+            limite_consultas_minuto=r.limite_consultas_minuto if a.limite_minuto is None else a.limite_minuto)
+        try:
+            configuracao.carregar(configuracao.gravar(dataclasses.replace(cfg, regras=novas), caminho))
+        except (OSError, ConfiguracaoInvalida) as e:
+            _sair(f"Não foi possível gravar os limites: {e}")
+        print(f"Teto de uso gravado: {uso.descrever(novas.limite_linhas_dia, novas.limite_consultas_minuto)} "
+              f"(antes: {uso.descrever(r.limite_linhas_dia, r.limite_consultas_minuto)}).")
+        print("Vale quando o aplicativo de IA for reaberto (o Claude Desktop, pelo ícone perto do relógio).")
+        log.info("%s %s", "limites_alterados", json.dumps(
+            {**quem, "limite_linhas_dia": novas.limite_linhas_dia,
+             "limite_consultas_minuto": novas.limite_consultas_minuto,
+             "antes": f"{r.limite_linhas_dia}/{r.limite_consultas_minuto}"}, ensure_ascii=False))
+        r = novas
+    if a.limite_exportacao is not None:
+        novas = dataclasses.replace(r, max_linhas_exportacao=a.limite_exportacao)
+        try:
+            configuracao.carregar(configuracao.gravar(dataclasses.replace(cfg, regras=novas), caminho))
+        except (OSError, ConfiguracaoInvalida) as e:
+            _sair(f"Não foi possível gravar o limite da exportação: {e}")
+        print(f"Exportação para o Excel: {_texto_exportacao(novas.max_linhas_exportacao)} "
+              f"(antes: {_texto_exportacao(r.max_linhas_exportacao)}).")
+        print("Vale quando o aplicativo de IA for reaberto (o Claude Desktop, pelo ícone perto do relógio).")
+        log.info("%s %s", "limite_exportacao_alterado", json.dumps(
+            {**quem, "max_linhas_exportacao": novas.max_linhas_exportacao,
+             "antes": r.max_linhas_exportacao}, ensure_ascii=False))
+        r = novas
+    if a.zerar_limite:
+        controle = uso.ControleUso(uso.caminho_uso(a.perfil), r.limite_linhas_dia, r.limite_consultas_minuto)
+        antes = controle.situacao()["linhas_hoje"]
+        try:
+            controle.zerar()
+        except OSError as e:
+            _sair(f"Não foi possível zerar a contagem: {e}")
+        print(f"Contagem de hoje zerada (estava em {antes} linhas). Vale na hora, sem reabrir o aplicativo.")
+        log.info("%s %s", "limite_zerado", json.dumps({**quem, "linhas_antes": antes}, ensure_ascii=False))
+
+
 def main() -> None:
     """Fluxo interativo de configuração."""
     if sys.platform != "win32":
@@ -456,6 +549,8 @@ def main() -> None:
         return _mostrar(caminho, a.perfil)
     if a.testar:
         return _testar(caminho, a.perfil)
+    if a.zerar_limite or a.limites is not None or a.limite_minuto is not None or a.limite_exportacao is not None:
+        return _ajustar_limites(caminho, a)
 
     print(f"=== Configuração do MCP SQL Server (somente leitura) - versão {VERSION} ===")
     if a.perfil:
@@ -463,7 +558,7 @@ def main() -> None:
     print(f"Usuário do Windows: {os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}")
     print("A configuração vale só para este usuário do Windows nesta máquina.\n")
 
-    regras = _regras(a)
+    regras = _regras(a, _regras_anteriores(caminho))
     servidor, banco = _escolher_base(a)
     try:
         base = configuracao.validar_conexao({

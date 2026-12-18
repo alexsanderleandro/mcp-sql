@@ -87,6 +87,7 @@
   <a href="#p4">4</a>
   <a href="#p5">5</a>
   <a href="#p6">6</a>
+  <a href="#limites">Limites</a>
   <a href="#erros">Se algo der errado</a>
   <a href="#onde">Onde ficam as coisas</a>
 </div></nav>
@@ -375,6 +376,21 @@ REVERT;</pre></div>
   <p>Depois abra o aplicativo de IA e confira se o servidor <code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code> aparece com as ferramentas.</p>
 </section>
 
+<section class="card" id="limites">
+  <h2>Limites de uso <span class="tag">para explicar ao usuário</span></h2>
+  <p>Os limites valem para cada perfil e protegem o servidor do cliente e o plano de IA do usuário. Quando um limite é atingido, a própria IA explica na conversa o que aconteceu.</p>
+  <table>
+    <tr><th>Limite</th><th>Padrão</th><th>O que acontece</th><th>Como mudar</th></tr>
+    <tr><td>Linhas por resposta</td><td>500 <span class="muted">(e até 20.000 caracteres)</span></td><td>A IA mostra só o começo da lista, diz quantas linhas o resultado tem e pergunta se o usuário quer a planilha do Excel.</td><td>Fixo</td></tr>
+    <tr><td>Planilha do Excel</td><td>100.000 linhas por arquivo</td><td>Só com a confirmação do usuário, a IA grava todas as linhas em <code>Documentos\CEOSoftware\Exportacoes</code>. Acima do limite, nenhum arquivo é gravado e a IA sugere filtrar (período, grupo etc.).</td><td><code>--limite-exportacao N</code> <span class="muted">(0 = sem planilha)</span></td></tr>
+    <tr><td>Linhas por dia</td><td>20.000</td><td>A IA para de consultar até a meia-noite. As linhas da planilha não contam.</td><td><code>--zerar-limite</code> ou <code>--limites N</code></td></tr>
+    <tr><td>Consultas por minuto</td><td>30</td><td>A IA espera um minuto para consultar de novo. As planilhas também contam.</td><td><code>--limite-minuto N</code></td></tr>
+    <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar.</td><td>Fixo</td></tr>
+  </table>
+  <div class="box info"><b class="t">Como explicar ao usuário</b>Para análises, peça totais, rankings e contagens ("vendas por mês", "10 produtos mais vendidos"): a resposta vem na conversa. Para listas grandes ("todos os produtos com NCM"), peça a planilha. Os dados da planilha ficam no computador do usuário e não passam pela IA. CPF, CNPJ, e-mail e telefone saem mascarados também na planilha.</div>
+  <p class="muted">Os comandos ficam em "Se algo der errado". <code>--zerar-limite</code> vale na hora; os outros valem quando o aplicativo de IA for reaberto.</p>
+</section>
+
 <section class="card" id="erros">
   <h2>Se algo der errado</h2>
 
@@ -393,6 +409,15 @@ REVERT;</pre></div>
     <tr><td><code>sem_arquivo</code></td><td>Não há .key em <code>C:\CEOSoftware\mcp-ceosoftware</code>: copie a licença (comando abaixo).</td></tr>
     <tr><td><code>sem_conexao</code></td><td>A máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado até o fim do dia; no dia seguinte precisa validar de novo.</td></tr>
   </table>
+
+  <h3>Limite diário de consultas atingido</h3>
+  <p>Para a IA não copiar uma tabela inteira aos poucos, cada perfil tem um teto de <b>20.000 linhas por dia</b> e <b>30 consultas por minuto</b> (ver <a href="#limites">Limites</a>). Ao atingir, a IA avisa na conversa; a contagem volta a zero à meia-noite. Para liberar antes, dentro da pasta <code>mcp-sql</code>, <b>com o usuário do Windows de quem usa a IA</b>:</p>
+  <p><b>Zerar a contagem de hoje</b> (vale na hora)</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --zerar-limite --perfil matriz</pre></div>
+  <p><b>Mudar o teto de linhas por dia</b> (<code>--limite-minuto N</code> muda o de consultas por minuto; 0 = sem limite). Vale quando o aplicativo de IA for reaberto.</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --limites 50000 --perfil matriz</pre></div>
+  <p><b>Mudar o limite da planilha do Excel</b> (0 = sem planilha). Vale quando o aplicativo de IA for reaberto.</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --limite-exportacao 200000 --perfil matriz</pre></div>
 
   <h3>Comandos úteis</h3>
 
@@ -425,6 +450,7 @@ REVERT;</pre></div>
     <tr><td>Programa</td><td><code>C:\CEOSoftware\mcp-sql</code></td></tr>
     <tr><td>Configuração do usuário</td><td><code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_&lt;perfil&gt;.json</code></td></tr>
     <tr><td>Licença e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
+    <tr><td>Planilhas exportadas</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga)</span></td></tr>
   </table>
 </section>
 

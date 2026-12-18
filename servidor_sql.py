@@ -35,7 +35,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 
-from mcpsql import configuracao, licenca
+from mcpsql import configuracao, licenca, uso
 from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao, instrucoes
 from version import VERSION
 
@@ -71,11 +71,17 @@ except (configuracao.ConfiguracaoInvalida, ValueError) as e:
     LOG.error("configuracao_invalida versao=%s %s", VERSION, ERRO_CONFIG)
     print(f"mcp-sql: {ERRO_CONFIG}", file=sys.stderr)
 
-FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG)
+USO = (uso.ControleUso(uso.caminho_uso(PERFIL), CFG.regras.limite_linhas_dia, CFG.regras.limite_consultas_minuto)
+       if CFG is not None else None)
+FERRAMENTAS = Ferramentas(CFG, ERRO_CONFIG, LOG, uso=USO)
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
 CONSULTA_LICENCA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                    open_world_hint=True)
+# Lê o banco e grava um arquivo novo no computador do usuário (nunca sobrescreve): não é "somente leitura",
+# e assim os aplicativos pedem a aprovação do usuário antes de exportar.
+EXPORTACAO = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
+                             open_world_hint=False)
 
 
 def _dados_licenca() -> Tuple[List[Tuple[str, str]], str]:
@@ -205,16 +211,31 @@ async def consultar_sql(ctx: Context, query: str) -> str:
     """Executa UMA consulta SELECT/WITH (T-SQL, somente leitura) e retorna JSON com colunas, linhas e
     truncado. O filtro por empresa é aplicado automaticamente (o campo `empresa` diz em quais tabelas).
     Nomeie as colunas (SELECT * é recusado) e prefira consultas agregadas (GROUP BY, TOP) a listagens
-    grandes. Se o nome de uma coluna ou tabela não existir, o erro traz nomes parecidos em `dica`."""
+    grandes. Se o nome de uma coluna ou tabela não existir, o erro traz nomes parecidos em `dica`.
+    Resultado maior que o limite: vem só o começo, com `total_linhas` e um `aviso` do que dizer ao usuário."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
     return await anyio.to_thread.run_sync(FERRAMENTAS.consultar_sql, query)
 
 
+@mcp.tool(annotations=EXPORTACAO)
+async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "") -> str:
+    """Grava o resultado COMPLETO de uma consulta SELECT/WITH numa planilha do Excel (.xlsx) na pasta
+    Documentos\\CEOSoftware\\Exportacoes do usuário e devolve o caminho, o total de linhas e uma amostra de 3
+    linhas (o conteúdo não volta para você). Use SOMENTE depois que o usuário confirmar a exportação: o
+    consultar_sql avisa quando o resultado passa do limite de uma resposta. Mesmas regras do consultar_sql
+    (filtro de empresa, colunas pelo nome, dados pessoais mascarados), sem TOP. `nome_arquivo`: nome curto
+    do conteúdo (ex.: 'produtos_ncm'); data e hora são acrescentadas."""
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    return await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo)
+
+
 @mcp.tool(annotations=CONSULTA_LICENCA)
 async def situacao_licenca(ctx: Context) -> str:
     """Mostra se a licença do MCP está liberada, até quando vale e, se não estiver, o motivo e o que
-    fazer. Quando a licença está recusada, verifica de novo na hora (ex.: depois de copiar o .key novo)."""
+    fazer, e o uso de hoje (teto de linhas por dia e de consultas por minuto). Quando a licença está
+    recusada, verifica de novo na hora (ex.: depois de copiar o .key novo)."""
     _identificar_cliente(ctx)
     if CONTROLE is None:
         return _json({"liberada": False, "mensagem": ERRO_CONFIG})
@@ -224,7 +245,11 @@ async def situacao_licenca(ctx: Context) -> str:
     await _avisar_mudanca(ctx, s)
     if s is None:
         return _json({"liberada": False, "mensagem": "A licença ainda está sendo verificada. Tente de novo em instantes."})
-    return _json(s.para_dict())
+    dados = s.para_dict()
+    if USO is not None:
+        dados["uso"] = USO.situacao()  # teto de linhas por dia e consultas por minuto
+        dados["uso"]["limite_linhas_exportacao"] = CFG.regras.max_linhas_exportacao or "exportação desligada"
+    return _json(dados)
 
 
 if __name__ == "__main__":

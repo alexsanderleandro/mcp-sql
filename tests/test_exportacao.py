@@ -1,0 +1,174 @@
+"""Resultado maior que o limite (aviso com o total) e exportação para planilha do Excel (exportar_consulta)."""
+
+import datetime as dt
+import decimal
+import json
+import logging
+import zipfile
+
+import pytest
+
+import configurar
+from mcpsql import configuracao, exportacao, servidor, uso
+from mcpsql.configuracao import ConfiguracaoInvalida
+from tests.test_servidor import _Banco, _cfg, conta_ok  # noqa: F401 (fixture)
+from tests.test_uso import _args, _coletor, _controle, _gravar_cfg
+
+CPF = "52998224725"  # CPF válido: tem que sair mascarado
+SQL = "SELECT Nome, Documento FROM Clientes"
+
+
+def _linhas(n):
+    return [(f"Cliente {i}", "x") for i in range(n)]
+
+
+def _ferramentas(banco, tmp_path=None, monkeypatch=None, log=None, controle=None, **regras):
+    if monkeypatch is not None:
+        monkeypatch.setattr(exportacao, "pasta_exportacoes", lambda: tmp_path / "Exportacoes")
+    return servidor.Ferramentas(_cfg(**regras), log=log or logging.getLogger("teste"),
+                                conectar_fn=lambda: banco, uso=controle)
+
+
+def _conteudo_planilha(caminho):
+    with zipfile.ZipFile(caminho) as z:
+        folha = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        textos = z.read("xl/sharedStrings.xml").decode("utf-8") if "xl/sharedStrings.xml" in z.namelist() else ""
+    return folha, textos
+
+
+# ------------------------------------------------------------------ aviso quando passa do limite
+def test_resultado_grande_traz_o_total_e_oferece_a_planilha(conta_ok):  # noqa: F811
+    saida = json.loads(_ferramentas(_Banco(linhas=_linhas(1234))).consultar_sql(SQL))
+    assert saida["truncado"] is True and len(saida["linhas"]) == 500
+    assert saida["total_linhas"] == 1234
+    assert "500 de 1.234" in saida["aviso"] and "exportar_consulta" in saida["aviso"]
+    assert "Só se ele confirmar" in saida["aviso"]
+
+
+def test_resultado_acima_do_teto_da_planilha_sugere_filtrar(conta_ok):  # noqa: F811
+    saida = json.loads(_ferramentas(_Banco(linhas=_linhas(1500)), max_linhas_exportacao=1000).consultar_sql(SQL))
+    assert saida["total_linhas"] == "mais de 1000"
+    assert "limite da exportação" in saida["aviso"] and "filtrar" in saida["aviso"]
+    assert "chame exportar_consulta" not in saida["aviso"]
+
+
+def test_sem_exportacao_o_aviso_nao_oferece_planilha(conta_ok):  # noqa: F811
+    saida = json.loads(_ferramentas(_Banco(linhas=_linhas(600)), max_linhas_exportacao=0).consultar_sql(SQL))
+    assert saida["total_linhas"] == 600 and "não exporta planilhas" in saida["aviso"]
+
+
+def test_resultado_pequeno_nao_traz_aviso(conta_ok):  # noqa: F811
+    saida = json.loads(_ferramentas(_Banco(linhas=_linhas(10))).consultar_sql(SQL))
+    assert saida["truncado"] is False and "aviso" not in saida and "total_linhas" not in saida
+
+
+def test_contagem_do_total_nao_entra_no_limite_diario(tmp_path, conta_ok):  # noqa: F811
+    c = _controle(tmp_path, dia=100000)
+    _ferramentas(_Banco(linhas=_linhas(3000)), controle=c).consultar_sql(SQL)
+    assert c.situacao()["linhas_hoje"] == 500  # só as linhas que foram para a IA
+
+
+# ------------------------------------------------------------------ exportar_consulta
+def test_exporta_todas_as_linhas_mascaradas(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    linhas = [("=SOMA(A1)", f"CPF {CPF}", dt.datetime(2026, 12, 18), decimal.Decimal("10.50"))]
+    linhas += [(f"Produto {i}", "ok", dt.datetime(2026, 1, 2, 3, 4), decimal.Decimal(i)) for i in range(1, 1200)]
+    banco = _Banco(linhas=linhas, colunas=("Nome", "Obs", "Data", "Valor"))
+    log, registros = _coletor()
+    f = _ferramentas(banco, tmp_path, monkeypatch, log=log)
+    saida = json.loads(f.exportar_consulta("SELECT Nome, Obs, Data, Valor FROM Clientes", "produtos/../ncm"))
+    assert saida["linhas"] == 1200 and len(saida["amostra"]) == 3
+    caminho = tmp_path / "Exportacoes" / saida["arquivo"].split("\\")[-1].split("/")[-1]
+    assert caminho.exists() and caminho.parent == tmp_path / "Exportacoes"
+    assert caminho.name.startswith("ncm_") and caminho.suffix == ".xlsx"
+    folha, textos = _conteudo_planilha(caminho)
+    assert CPF not in folha + textos                  # mascarado também na planilha
+    assert "=SOMA(A1)" in folha + textos and "<f>" not in folha  # texto do banco nunca vira fórmula
+    assert "Produto 1199" in folha + textos           # todas as linhas
+    assert CPF not in json.dumps(saida)
+    assert any(r.startswith("exportacao ") and '"linhas":"1200"' in r for r in registros)
+    assert not list((tmp_path / "Exportacoes").glob("*.parcial.xlsx"))
+
+
+def test_exportacao_acima_do_teto_nao_deixa_arquivo(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    f = _ferramentas(_Banco(linhas=_linhas(50)), tmp_path, monkeypatch, max_linhas_exportacao=10)
+    saida = json.loads(f.exportar_consulta(SQL))
+    assert "passa de 10 linhas" in saida["erro"]
+    assert not list((tmp_path / "Exportacoes").glob("*"))
+
+
+def test_exportacao_desligada(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    f = _ferramentas(_Banco(linhas=_linhas(5)), tmp_path, monkeypatch, max_linhas_exportacao=0)
+    assert "desligada" in json.loads(f.exportar_consulta(SQL))["erro"]
+
+
+def test_exportacao_passa_pelo_validador(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    banco = _Banco(linhas=_linhas(5))
+    f = _ferramentas(banco, tmp_path, monkeypatch)
+    assert "recusada" in json.loads(f.exportar_consulta("DELETE FROM Clientes"))["erro"]
+    assert "recusada" in json.loads(f.exportar_consulta("SELECT CPF FROM Clientes"))["erro"]
+    f.exportar_consulta(SQL)
+    assert any("CodEmpresa" in s for s in banco.executados)  # filtro de empresa aplicado
+
+
+def test_exportacao_ignora_o_limite_diario_mas_conta_no_minuto(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    c = _controle(tmp_path, dia=1, minuto=2)
+    c.registrar(5)  # limite diário já atingido
+    f = _ferramentas(_Banco(linhas=_linhas(20)), tmp_path, monkeypatch, controle=c)
+    assert "Limite diário" in json.loads(f.consultar_sql(SQL))["erro"]
+    assert json.loads(f.exportar_consulta(SQL))["linhas"] == 20
+    assert json.loads(f.exportar_consulta(SQL))["linhas"] == 20
+    assert "por minuto" in json.loads(f.exportar_consulta(SQL))["erro"]
+
+
+def test_exportacao_sem_linhas_grava_so_o_cabecalho(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    saida = json.loads(_ferramentas(_Banco(linhas=[]), tmp_path, monkeypatch).exportar_consulta(SQL))
+    assert saida["linhas"] == 0
+
+
+# ------------------------------------------------------------------ nomes de arquivo
+@pytest.mark.parametrize("nome,esperado", [
+    ("", "consulta"), (None, "consulta"), ("../../Windows/System32/x", "x"), ("C:\\Temp\\lista.xlsx", "lista"),
+    ("Relatório de vendas.xlsx", "Relatório de vendas"), ("a<b>:c|d?*", "a_b_c_d"), ("...", "consulta"),
+])
+def test_nome_seguro(nome, esperado):
+    assert exportacao.nome_seguro(nome) == esperado
+
+
+def test_caminho_novo_nao_sobrescreve(tmp_path):
+    agora = dt.datetime(2026, 12, 18, 10, 0, 0)
+    primeiro = exportacao.caminho_novo(tmp_path, "lista", agora)
+    primeiro.write_bytes(b"x")
+    segundo = exportacao.caminho_novo(tmp_path, "lista", agora)
+    assert primeiro.name == "lista_20261218_100000.xlsx" and segundo.name == "lista_20261218_100000_2.xlsx"
+
+
+def test_pasta_de_exportacoes_fica_nos_documentos():
+    assert exportacao.pasta_exportacoes().parts[-2:] == ("CEOSoftware", "Exportacoes")
+
+
+# ------------------------------------------------------------------ configuração e comando
+def test_configuracao_antiga_exporta_ate_100_mil_linhas():
+    assert configuracao.validar_regras({}).max_linhas_exportacao == 100000
+
+
+@pytest.mark.parametrize("valor", [-1, 1_048_576, "100"])
+def test_teto_da_exportacao_invalido(valor):
+    with pytest.raises(ConfiguracaoInvalida):
+        configuracao.validar_regras({"max_linhas_exportacao": valor})
+
+
+def test_refazer_a_configuracao_mantem_o_teto_da_exportacao():
+    from mcpsql.configuracao import Regras
+    assert configurar._regras(_args(), Regras(max_linhas_exportacao=5000)).max_linhas_exportacao == 5000
+    assert configurar._regras(_args(limite_exportacao=0), Regras()).max_linhas_exportacao == 0
+
+
+def test_comando_limite_exportacao(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    log, registros = _coletor()
+    monkeypatch.setattr(configurar, "criar_log_auditoria", lambda destinos: log)
+    caminho = _gravar_cfg(tmp_path / "config.json")
+    configurar._ajustar_limites(caminho, _args(limite_exportacao=200000))
+    assert configuracao.carregar(caminho).regras.max_linhas_exportacao == 200000  # o selo confere
+    assert "até 200.000 linhas por planilha" in capsys.readouterr().out
+    assert any(x.startswith("limite_exportacao_alterado ") for x in registros)
