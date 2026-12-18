@@ -87,6 +87,7 @@
   <a href="#p4">4</a>
   <a href="#p5">5</a>
   <a href="#p6">6</a>
+  <a href="#perfis">Perfis</a>
   <a href="#limites">Limites</a>
   <a href="#erros">Se algo der errado</a>
   <a href="#onde">Onde ficam as coisas</a>
@@ -376,6 +377,29 @@ REVERT;</pre></div>
   <p>Depois abra o aplicativo de IA e confira se o servidor <code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code> aparece com as ferramentas.</p>
 </section>
 
+<section class="card" id="perfis">
+  <h2>Incluir ou excluir um perfil <span class="tag">depois da instalação</span></h2>
+  <p>A licença não conta perfis: conta <b>usuários do ERP</b> e <b>CNPJs</b>. Um perfil é só a conexão com um servidor/banco na máquina do usuário. A licença só muda quando o perfil traz um CNPJ ou um usuário que ainda não está nela.</p>
+
+  <h3>Incluir um perfil (o cliente contratou mais um)</h3>
+  <ol>
+    <li><b>Licença:</b> se o perfil novo tem um CNPJ ou um usuário do ERP novo, inclua no CSLicenca e gere o <code>.key</code> de novo. Mesmo CNPJ e mesmo usuário (ex.: outro banco da mesma empresa): a licença não muda.</li>
+    <li><b>Servidor SQL:</b> num servidor novo, ou num banco novo de um servidor já preparado, rode o script do <a href="#p0">Passo 0</a> nele.</li>
+    <li><b>Máquina do usuário:</b> dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA, um comando copia a licença nova e cria o perfil (troque <code>filial-rj</code> pelo nome do perfil novo):</li>
+  </ol>
+  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil filial-rj -Licenca "C:\CEOSoftware\Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key"</pre></div>
+  <p>Responda como no <a href="#p5">Passo 5</a>. O <code>.key</code> novo substitui o antigo na pasta comum, e os perfis que já existem não são alterados. Sem licença nova, rode sem o <code>-Licenca</code>. Num servidor de terminais, os outros usuários também rodam sem o <code>-Licenca</code>.</p>
+
+  <h3>Excluir um perfil (o cliente não vai mais pagar)</h3>
+  <ol>
+    <li><b>Licença (é o que bloqueia):</b> tire do CSLicenca o CNPJ ou o usuário que deixou de ser pago. Na verificação do dia seguinte, o perfil para de funcionar, mesmo que ninguém mexa na máquina. Até lá, continua liberado no máximo até o fim do dia. Não precisa trocar o <code>.key</code> na máquina.</li>
+    <li><b>Máquina do usuário (limpeza):</b> remova o perfil com o usuário do Windows de quem usa a IA. Saem o registro nos aplicativos de IA e a configuração do perfil; o programa e os outros perfis continuam.</li>
+  </ol>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil filial-rj</pre></div>
+  <div class="box warn"><b class="t">Antes de tirar um CNPJ da licença</b>Confira se nenhum perfil que continua usa esse CNPJ (ex.: dois bancos da mesma empresa). Se um perfil que continua tiver várias empresas e uma delas for a removida, o MCP fica indisponível nesse perfil: refaça-o sem ela, com <code>.\instalar.ps1 -SomenteConfigurar -Perfil &lt;nome&gt;</code>.</div>
+  <p class="muted">Os nomes dos perfis aparecem no início do <code>instalar.ps1</code> e nos aplicativos de IA (<code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code>). Confira o nome antes de excluir.</p>
+</section>
+
 <section class="card" id="limites">
   <h2>Limites de uso <span class="tag">para explicar ao usuário</span></h2>
   <p>Os limites valem para cada perfil e protegem o servidor do cliente e o plano de IA do usuário. Quando um limite é atingido, a própria IA explica na conversa o que aconteceu.</p>
@@ -427,7 +451,7 @@ REVERT;</pre></div>
   <p><b>Trocar empresa ou banco de um perfil (ou refazer o perfil)</b></p>
   <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz</pre></div>
 
-  <p><b>Acrescentar perfis (outro servidor/banco)</b> — rode o instalador de novo e informe quantos perfis novos:</p>
+  <p><b>Acrescentar perfis (outro servidor/banco)</b> — rode o instalador de novo e informe quantos perfis novos (com licença nova, ver <a href="#perfis">Incluir ou excluir um perfil</a>):</p>
   <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</pre></div>
 
   <p><b>Ver ou testar um perfil</b></p>
