@@ -1,0 +1,153 @@
+# Histórico de versões do MCP SQL CEOSoftware
+
+O que foi incluído, modificado e corrigido em cada versão, da mais nova para a mais antiga.
+A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_version.py` antes de cada commit.
+
+---
+
+## 26.12.18 rev. 2 — 18/12/2026
+
+**Documentação**
+- Passo a passo (HTML): nova seção "Incluir ou excluir um perfil", com os dois cenários (perfil contratado a mais e perfil que deixou de ser pago): o que muda na licença e no servidor SQL, e os comandos `instalar.ps1 -SomenteConfigurar -Perfil <nome> -Licenca <arquivo>` e `desinstalar.ps1 -Perfil <nome>`.
+- Novo `docs/HISTORICO_VERSOES.md` (este arquivo).
+
+## 26.12.18 rev. 1 — 18/12/2026
+
+**Incluído**
+- Limite de uso por perfil: até 20.000 linhas por dia na conversa e 30 consultas por minuto, somando todos os aplicativos de IA do usuário. Ao atingir, a IA avisa na conversa e a contagem volta a zero à meia-noite.
+- Comandos para liberar o uso sem refazer o login do ERP: `configurar.py --zerar-limite` (vale na hora), `--limites N` e `--limite-minuto N` (0 = sem limite).
+- Resultado maior que 500 linhas: o total é contado no banco e a IA explica ao usuário que a lista veio incompleta e oferece a planilha do Excel.
+- Nova ferramenta `exportar_consulta`: com a confirmação do usuário, grava o resultado completo numa planilha `.xlsx` em `Documentos\CEOSoftware\Exportacoes`, com a mesma validação e o mesmo mascaramento das consultas. Até 100.000 linhas por arquivo (`--limite-exportacao N`; 0 desliga). As linhas da planilha não passam pela IA.
+
+**Modificado**
+- Nova dependência: `xlsxwriter`. O instalador atualiza o `.venv` que já existe quando falta uma dependência, sem recriá-lo.
+- `situacao_licenca` e `configurar.py --mostrar` mostram o uso de hoje e os limites.
+- `desinstalar.ps1` apaga também a contagem de uso (as planilhas exportadas ficam).
+
+**Documentação**
+- Passo a passo (HTML): nova seção "Limites de uso — para explicar ao usuário".
+- README e `docs/REQUISITOS_cliente.txt`: limites de uso e privacidade das planilhas.
+
+## 26.12.17 rev. 2 — 17/12/2026
+
+**Incluído**
+- Instalador avisa, sem interromper, quando o SQL Server aceita só a autenticação do Windows (modo misto desligado).
+
+**Documentação**
+- O passo a passo passa a ser o `Instalacao MCP SQL CEOSoftware.html`, no lugar do `PASSO_A_PASSO.txt`.
+- Novo `docs/REQUISITOS_cliente.txt`: o que o cliente precisa para usar (licença, conta de IA, computador, SQL Server). A licença soma usuários e CNPJs, sem multiplicar.
+
+## 26.12.17 rev. 1 — 17/12/2026
+
+**Modificado**
+- Senhas digitadas no instalador aparecem como `*`.
+- Senha recusada (csagente_login, csagente_leitura ou ERP) pode ser digitada de novo, até 3 vezes. Se a configuração de um perfil falhar, o instalador pergunta se repete só aquele perfil.
+
+**Documentação**
+- Novo `docs/MANUAL_celular.txt`: uso do MCP pelo celular com Claude, Codex e Antigravity.
+
+## 26.12.16 rev. 4 — 16/12/2026
+
+**Modificado (segurança)**
+- Validação compara os nomes como o SQL Server (acentos, largura das letras, espaços do fim), recusa caracteres especiais e CTE que esconda uma tabela filtrada ou bloqueada.
+- Script SQL: `csagente_login` lê só as colunas da validação; `csagente_leitura` recebe `DENY` nas colunas sensíveis de tabelas e views.
+- Conexão criptografada por padrão (sem criptografia só com a confirmação de quem configura).
+
+**Documentação**
+- `docs/INTERNO_licenca.md`: bloqueio comercial da licença (interno).
+- `docs/REMOTO_desktop.txt`, `docs/REMOTO_celular.txt` e `docs/ligar_acesso_remoto.cmd`: acesso remoto pelo celular com o Claude Code.
+
+## 26.12.16 rev. 3 — 16/12/2026
+
+**Modificado**
+- O login do ERP mostra o perfil e o banco antes de pedir o usuário (cada perfil pode ter outro usuário).
+
+**Documentação**
+- Passo a passo: reabrir o aplicativo de IA depois de corrigir a licença.
+
+## 26.12.16 rev. 2 — 16/12/2026
+
+**Modificado**
+- Perfis sempre com nome, mesmo quando é um só (`mcp-sql-ceosoftware-<nome>`).
+- Rodar o instalador de novo não altera os perfis existentes: ele pergunta só quantos perfis novos instalar (0 = só atualizar o programa).
+- `-SomenteConfigurar` sem `-Perfil` pergunta qual perfil configurar.
+
+## 26.12.16 rev. 1 — 16/12/2026
+
+**Corrigido**
+- `EmpresasAutorizado` só com vírgula libera todas as empresas da base (antes era tratado como nenhuma).
+
+## 26.12.15 rev. 4 — 15/12/2026
+
+**Incluído**
+- Várias empresas na mesma base: uma, várias (`1,3`) ou todas (`T`). A licença é conferida para o CNPJ de cada uma; se uma falhar, recusa tudo.
+- As instruções da IA trazem as colunas das views principais, lidas do banco ao abrir.
+
+**Modificado**
+- Números com fração saem com até 4 casas decimais.
+
+**Documentação**
+- Passo a passo: conferir o modo de autenticação do SQL Server e diagnosticar o "Login failed" com `xp_readerrorlog`.
+
+## 26.12.15 rev. 2 — 15/12/2026
+
+**Incluído**
+- Perfis: vários servidores e bancos na mesma máquina, cada um registrado nos aplicativos com o nome próprio. `desinstalar.ps1 -Perfil` remove só um.
+
+## 26.12.14 rev. 6 — 14/12/2026
+
+**Corrigido**
+- `-Licenca` aceita o caminho com aspas e espaços que sobram ao copiar o comando.
+
+**Documentação**
+- Pasta padrão do zip e da licença: `C:\CEOSoftware`.
+- Passo a passo: Passo 0 com o script das contas no SQL Server.
+
+## 26.12.14 rev. 5 — 14/12/2026
+
+**Modificado (menos tokens)**
+- Instruções com o conhecimento do ERP (views `cns` preferidas).
+- `listar_tabelas` agrupado e resumido; `descrever_tabela` compacto, até 5 tabelas por chamada.
+- `consultar_sql` com JSON compacto e dica de nomes parecidos quando a coluna ou a tabela não existe.
+- Limite de resposta de 20.000 caracteres.
+
+## 26.12.14 rev. 4 — 14/12/2026
+
+**Incluído**
+- Licença: o MCP só funciona com licença do CSAgente válida, validada na CSAPI ao abrir o aplicativo e a cada dia. Ferramenta `situacao_licenca`.
+- `instalar.ps1 -Licenca` copia o `.key` com as permissões certas.
+
+**Documentação**
+- `PASSO_A_PASSO.txt` e README com o passo a passo da instalação e o pacote de entrega.
+
+## 26.12.14 rev. 3 — 14/12/2026
+
+**Corrigido**
+- Permissões da pasta comum sem herança (os logs de um usuário não ficam abertos aos outros).
+- Instalador e desinstalador acham o Claude Code da extensão do VS Code.
+
+## 26.12.14 rev. 2 — 14/12/2026
+
+**Incluído**
+- Pasta comum `C:\CEOSoftware\mcp-ceosoftware`: logs de acesso por usuário e histórico de instalações.
+
+## 26.12.14 rev. 1 — 14/12/2026
+
+**Incluído**
+- Compatibilidade com OpenAI Codex e Google Antigravity; a auditoria registra o aplicativo de cada chamada.
+
+## 26.12.11 rev. 3 — 11/12/2026
+
+**Incluído**
+- Instalação do zero e sem administrador (servidor de terminais), com Python instalado só para o usuário e opção sem internet.
+
+## 26.12.11 rev. 2 — 11/12/2026
+
+**Modificado**
+- Servidor renomeado para `mcp-sql-ceosoftware`.
+
+## 26.12.11 rev. 1 — 11/12/2026
+
+**Incluído**
+- Primeira versão: MCP somente leitura para Claude Code e Claude Desktop, com as barreiras do CSAgente (validação do SQL, filtro por empresa, mascaramento, conta só de leitura conferida, configuração selada e auditoria).
+- Versionamento (`version.py` e `update_version.py`).
