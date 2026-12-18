@@ -77,11 +77,20 @@ def gerar(perfil: str, saida: Path) -> None:
          "- A área segue as suas **rotinas de consulta** (`mnuCns*`, listadas em cada área abaixo). Uma consulta "
          "bloqueada (LiberadoSN = 0) em **qualquer** NomeSistema em que o usuário a tem não conta. A área fica "
          "liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.",
+         "- Cada consulta do menu tem a sua área: notas de saída, pedidos, orçamentos e vendas são áreas separadas "
+         "(o mesmo em compras, estoque e transportadores). Bloquear uma consulta fecha só as views dela.",
+         "- Consultas que ficam na área mas **não decidem** (`nao_decidem` no dicionário): a `mnuCnsNotasFiscais` "
+         "(mostra notas de vários tipos), as consultas secundárias de notas (`mnuCNSNotaSaida...`, "
+         "`mnuCNSNotaEntrada...`), a `mnuCnsMediaVendas` (vendas seguem também os relatórios de venda) e a "
+         "`mnuCnsFornecedores`.",
          "- A empresa usa um sistema só (ex.: WinConte ou o Gestão). No que ela não usa, a rotina costuma nem existir "
          "para o usuário: só contam os sistemas em que ele tem a rotina.",
          "- Se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que "
          "ele não tem), vale a regra geral: a área fica liberada se **qualquer** rotina dela estiver liberada em "
          "**qualquer** NomeSistema.",
+         "- Se o usuário não tem **nenhuma** rotina da área (ex.: pedidos de venda, que só existem no CSLogis e no "
+         "CSPedido), ele não usa o sistema da área, e a área não se aplica a ele. Usuário sem nenhuma rotina no menu "
+         "fica com todas as áreas bloqueadas.",
          "- Só contam rotinas de menu, consulta e relatório de **uma** área. Não liberam área nenhuma: botões de dentro "
          "das telas (`CRGravar`, `NFSNovo`...), painéis (`plTotaisReceber`...) e relatórios que juntam duas áreas "
          "(`mnuRelMensalPagarReceber`, `mnuRelPagarReceber`, `mnuCnsIntegradaPagarReceber`).",
@@ -90,8 +99,8 @@ def gerar(perfil: str, saida: Path) -> None:
          "- O bloqueio é pelo nome do objeto: dados da área em objetos fora do dicionário não são barrados.",
          "- Os cadastros são subáreas do grupo **Cadastros**, conforme os grupos de menu do ERP (Mercadorias, Clientes "
          "e Fornecedores, Vendedores e Compradores, Veículos, Cadastros gerais).",
-         "- Fornecedores ficam na tabela `Clientes`: a área de clientes é liberada pelas rotinas de clientes **ou** "
-         "de fornecedores.",
+         "- Fornecedores ficam na tabela `Clientes`: a área de clientes segue a consulta de clientes; quem não tem "
+         "nenhuma consulta de clientes é liberado pelas rotinas de fornecedores.",
          "- Ficam fora do bloqueio as tabelas de apoio (empresas, unidades, tipos e motivos, regiões, feriados, CEP) "
          "e as tabelas públicas (NCM, CNAE, TIPI, NBS, IBPT).", "",
          "## Áreas", "",
@@ -105,7 +114,7 @@ def gerar(perfil: str, saida: Path) -> None:
     for k, a in areas.items():
         L += ["", f"### {permissoes.nome_completo(a)} (`{k}`)", "",
               f"**Rotinas de consulta (decidem a área):** "
-              + (", ".join(f"`{r}`" for r in rotinas_por_area[k] if permissoes.eh_consulta(r))
+              + (", ".join(f"`{r}`" for r in rotinas_por_area[k] if permissoes.decide(areas[k], r))
                  or "nenhuma (vale qualquer rotina da área)"), "",
               f"**Rotinas ({len(rotinas_por_area[k])}):** "
               + (", ".join(f"`{r}`" for r in rotinas_por_area[k]) or "nenhuma neste banco"), "",

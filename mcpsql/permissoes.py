@@ -5,11 +5,15 @@ liga rotina a tabela, então o dicionário mcpsql/areas_erp.json agrupa rotinas 
 
 - a área segue as suas rotinas de CONSULTA (mnuCns*): uma consulta bloqueada em QUALQUER NomeSistema em que o usuário
   a tem não conta. A área fica liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.
+  As consultas de 'nao_decidem' (ex.: mnuCnsNotasFiscais, que mostra notas de vários tipos) ficam na área mas não
+  decidem;
   A empresa usa um sistema só (ex.: WinConte ou o Gestão); no que ela não usa, a rotina costuma nem existir para o
   usuário, e só contam os sistemas em que ele tem a rotina;
 - se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que ele não
   tem), vale a regra geral: a área fica liberada se QUALQUER rotina dela estiver liberada em QUALQUER sistema
   (botões, painéis e relatórios que juntam duas áreas não entram nas rotinas de área nenhuma);
+- se o usuário não tem NENHUMA rotina da área (ex.: pedidos de venda, que só existem no CSLogis e no CSPedido), ele não
+  usa o sistema da área, e a área não se aplica a ele. Usuário sem nenhuma rotina no menu fica com tudo bloqueado;
 - área cujas rotinas não existem na MenuEstrutura daquele banco não é aplicada (outra versão do ERP);
 - um objeto em duas áreas fica bloqueado se qualquer uma delas estiver bloqueada;
 - banco sem a tabela MenuEstrutura: o recurso fica desligado; erro ao ler: todas as áreas ficam bloqueadas.
@@ -47,6 +51,7 @@ class Area:
     grupo: str  # Financeiro, Comercial, Cadastros...: só para mostrar (o bloqueio é por área)
     rotinas: Tuple[str, ...]  # padrões normalizados (minúsculas), aceitam * e ?
     objetos: Tuple[str, ...]
+    nao_decidem: Tuple[str, ...] = ()  # consultas que ficam na área mas não decidem a liberação
 
 
 def _padroes(valores: Iterable[str]) -> Tuple[str, ...]:
@@ -64,7 +69,7 @@ def carregar_areas(caminho: Optional[Path] = None) -> Dict[str, Area]:
         if not isinstance(a, dict) or not a.get("rotinas") or not a.get("objetos"):
             raise ValueError(f"areas_erp.json: a área {chave!r} precisa de 'rotinas' e 'objetos'.")
         saida[chave] = Area(chave, str(a.get("descricao") or chave), str(a.get("grupo") or ""),
-                            _padroes(a["rotinas"]), _padroes(a["objetos"]))
+                            _padroes(a["rotinas"]), _padroes(a["objetos"]), _padroes(a.get("nao_decidem") or ()))
     return saida
 
 
@@ -107,12 +112,22 @@ def rotinas_da_area(area: Area, rotinas: Iterable[str]) -> List[str]:
     return sorted(r for r in rotinas if casa(r, area.rotinas))
 
 
+def decide(area: Area, rotina: str) -> bool:
+    """A rotina é uma consulta que decide a área (as de 'nao_decidem' ficam de fora)."""
+    return eh_consulta(rotina) and not casa(rotina, area.nao_decidem)
+
+
 def area_liberada(area: Area, rotinas: RotinasUsuario) -> Optional[bool]:
-    """True/False para a área, ou None se as rotinas dela não existem neste banco (a área não se aplica)."""
+    """True/False para a área, ou None se ela não se aplica: as rotinas dela não existem neste banco, ou o usuário não
+    tem nenhuma delas (não usa o sistema da área). Usuário sem nenhuma rotina no menu fica com tudo bloqueado."""
     da_area = [normalizar_nome(r) for r in rotinas_da_area(area, rotinas.existentes)]
     if not da_area:
         return None
-    consultas = [r for r in da_area if eh_consulta(r) and r in rotinas.do_usuario]
+    if not rotinas.do_usuario:
+        return False
+    if not any(r in rotinas.do_usuario for r in da_area):
+        return None
+    consultas = [r for r in da_area if decide(area, r) and r in rotinas.do_usuario]
     if consultas:  # segue a consulta: bloqueada em qualquer sistema não conta
         return any(r in rotinas.sem_bloqueio for r in consultas)
     return any(r in rotinas.liberadas for r in da_area)

@@ -835,7 +835,8 @@ def _texto_areas(areas_bloqueadas: Sequence[str]) -> str:
         return ""
     return ("PERMISSÕES DO ERP: este usuário não tem acesso, no menu do ERP, a: " + "; ".join(areas_bloqueadas)
             + ". Não consulte esses assuntos nem tente obtê-los por outras tabelas ou views; se ele pedir, explique "
-            "que a área não está liberada para ele no ERP e que a liberação é feita lá. ")
+            "que a área não está liberada para ele no ERP e que, se precisar dessas informações, deve pedir a liberação "
+            "ao seu supervisor. ")
 
 
 def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas: str = "",

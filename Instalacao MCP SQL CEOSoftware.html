@@ -356,10 +356,11 @@ REVERT;</pre></div>
         <li>senha do <code>csagente_login</code> (não é gravada)</li>
         <li>usuário e senha do ERP (do usuário daquele banco: pode ser outro em cada perfil)</li>
         <li>empresa(s): o número de uma (ex.: <code>1</code>), vários separados por vírgula (ex.: <code>1,3</code>) ou <code>T</code> para todas.<br>
-          <span class="muted">Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o EmpresasAutorizado dele é só uma vírgula).</span></li>
+          <span class="muted">Só aparecem as empresas autorizadas para o usuário no ERP (todas, quando o EmpresasAutorizado dele é só uma vírgula).</span><br>
+          <span class="muted">Em seguida, a licença de cada empresa escolhida é conferida na CSAPI. A empresa fora da licença (ou com o usuário do ERP fora dela) aparece em <b>"A licença NÃO vale para"</b> e fica de fora: escolha entre as outras. Se nenhuma sobrar, a configuração do perfil não termina. Sem o <code>.key</code> ou sem internet, não dá para conferir: aparece um aviso e a instalação continua.</span></li>
         <li>senha do <code>csagente_leitura</code></li>
       </ul>
-      <div class="box warn"><b class="t">Várias empresas</b>A licença precisa incluir o CNPJ de cada uma. Se faltar uma, o MCP fica indisponível para todas. No uso, quando a pergunta não disser a empresa, a IA pergunta ao usuário qual ou quais considerar (ou todas) antes de consultar.</div>
+      <div class="box warn"><b class="t">Várias empresas</b>A licença precisa incluir o CNPJ de cada uma: a instalação não deixa entrar a que estiver fora dela. Se depois uma empresa sair da licença, o MCP fica indisponível para todas as empresas do perfil até ele ser refeito. No uso, quando a pergunta não disser a empresa, a IA pergunta ao usuário qual ou quais considerar (ou todas) antes de consultar.</div>
       <div class="box info"><b class="t">Senhas</b>Cada caractere aparece como <code>*</code>. Senha recusada pelo servidor é pedida de novo (até 3 vezes). Se a configuração do perfil não terminar, o instalador pergunta <b>"Tentar a configuracao deste perfil de novo? (S/N)"</b>: com <b>S</b>, refaz só aquele perfil.</div>
       <div class="box warn"><b class="t">"ATENÇÃO: o SQL Server ... aceita só a autenticação do Windows"</b>O modo misto está desligado e as contas SQL serão recusadas com qualquer senha: veja o <a href="#p0">Passo 0</a>, item "Antes". A instalação continua, mas o perfil só funciona depois da mudança. <span class="muted">O aviso só aparece quando o usuário do Windows de quem instala tem acesso ao SQL Server.</span></div>
     </li>
@@ -391,6 +392,16 @@ REVERT;</pre></div>
   <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil filial-rj</pre></div>
   <p>Responda como no <a href="#p5">Passo 5</a>. Os perfis que já existem não são alterados. Não precisa copiar o <code>.key</code> novo: na validação, o MCP recebe a licença atualizada da CSAPI e regrava o <code>.key</code> da pasta comum sozinho (veja <a href="#atualizacao">Atualização automática da licença</a>).</p>
   <p class="muted">Se preferir copiar o <code>.key</code> novo mesmo assim (ou se a licença foi gerada há mais de 180 dias), acrescente <code>-Licenca "C:\CEOSoftware\&lt;arquivo novo&gt;.key"</code> ao comando.</p>
+
+  <h3>Incluir uma empresa num perfil (a licença passou a cobrir mais um CNPJ)</h3>
+  <p>Na instalação, a empresa fora da licença fica de fora do perfil. Quando a licença for liberada:</p>
+  <ol>
+    <li><b>Licença:</b> inclua o CNPJ da empresa no CSLicenca e salve.</li>
+    <li><b>ERP:</b> confira se a empresa está liberada para o usuário (EmpresasAutorizado). Só aparecem na instalação as empresas liberadas para ele.</li>
+    <li><b>Máquina do usuário:</b> dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA, refaça o perfil (troque <code>matriz</code> pelo nome do perfil):</li>
+  </ol>
+  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz</pre></div>
+  <p>Responda como no <a href="#p5">Passo 5</a>. Na escolha das empresas, o instalador mostra as atuais do perfil: <b>Enter</b> mantém só as atuais; para incluir a nova, digite os números das atuais e o da nova (ex.: <code>1,3,4</code>). A licença da empresa nova é conferida antes de gravar.</p>
 
   <h3>Excluir um perfil (o cliente não vai mais pagar)</h3>
   <ol>
@@ -445,17 +456,19 @@ REVERT;</pre></div>
   <table>
     <tr><th>Grupo</th><th>Áreas</th></tr>
     <tr><td>Financeiro</td><td>Contas a receber, contas a pagar, caixa e bancos, cobrança e boletos, cheques, resultado (DRE, fluxo de caixa)</td></tr>
-    <tr><td>Comercial</td><td>Vendas (pedidos, orçamentos, notas de saída), comissões</td></tr>
-    <tr><td>Compras, Estoque, Fiscal</td><td>Compras e notas de entrada, estoque e inventário, livros e apuração fiscal</td></tr>
+    <tr><td>Comercial</td><td>Notas de saída, pedidos de venda, orçamentos e propostas, vendas (faturamento e análises), comissões</td></tr>
+    <tr><td>Compras</td><td>Notas de entrada, compras (pedidos, cotações e análises)</td></tr>
+    <tr><td>Estoque, Fiscal</td><td>Saldo de estoque, movimento de estoque, lotes e séries, inventário; livros e apuração fiscal</td></tr>
     <tr><td>Contabilidade, Pessoal</td><td>Uma área cada</td></tr>
-    <tr><td>Cadastros</td><td>Clientes e fornecedores, produtos, produtos por fornecedor, preços e custos, vendedores, condições de pagamento, portadores e centros de custo, cadastros fiscais, transportadores, veículos, contratos</td></tr>
+    <tr><td>Cadastros</td><td>Clientes e fornecedores, produtos, produtos por fornecedor, preços e custos, vendedores, condições de pagamento, portadores e centros de custo, cadastros fiscais, transportadores, motoristas e ajudantes, veículos, contratos</td></tr>
   </table>
-  <div class="box info"><b class="t">Como explicar ao usuário</b>Se ele pedir um assunto que não acessa no ERP (ex.: contas a receber), a IA responde que a área não está liberada para ele e que a liberação é feita no ERP. Ela não procura os dados por outro caminho. Para liberar, quem administra o ERP libera a rotina de consulta da área no menu do usuário, em todos os sistemas em que ela aparece para ele. A mudança vale em até 10 minutos, sem reinstalar nem reabrir o aplicativo.</div>
+  <p>Cada consulta do menu tem a sua área: bloquear a consulta de notas de saída, por exemplo, fecha só as notas de saída, e a IA continua consultando pedidos, orçamentos e o faturamento (vendas), se essas consultas estiverem liberadas.</p>
+  <div class="box info"><b class="t">Como explicar ao usuário</b>Se ele pedir um assunto que não acessa no ERP (ex.: contas a receber), a IA responde que a área não está liberada para ele e que, se precisar dessas informações, deve pedir a liberação ao seu supervisor. Ela não procura os dados por outro caminho. Para liberar, quem administra o ERP libera a rotina de consulta da área no menu do usuário, em todos os sistemas em que ela aparece para ele. A mudança vale em até 10 minutos, sem reinstalar nem reabrir o aplicativo.</div>
 
   <h3>Como ver as áreas bloqueadas</h3>
   <p>Dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA. A linha <b>"Permissões ERP"</b> lista as áreas que a IA não consulta para aquele perfil (ela também aparece no final da instalação e no <code>--testar</code>):</p>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz</pre></div>
-  <div class="box info"><b class="t">Bom saber</b>Áreas com várias consultas (vendas, compras, clientes, estoque) ficam liberadas se pelo menos uma das consultas estiver liberada em todos os sistemas do usuário. Se o usuário não tiver a rotina de consulta da área em nenhum sistema, ou a área não tiver consulta (ex.: cobrança, fiscal), vale qualquer rotina de menu ou relatório da área liberada em qualquer sistema. Botões de dentro das telas, painéis de totais e relatórios que juntam duas áreas (ex.: receber e pagar) não liberam nada. Clientes e fornecedores são uma área só, porque ficam no mesmo cadastro do ERP. Tabelas de apoio (empresas, unidades, tipos, regiões, CEP) e tabelas públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas para todos. Num banco sem a tabela <code>MenuEstrutura</code>, nada é bloqueado.</div>
+  <div class="box info"><b class="t">Bom saber</b>Áreas com mais de uma consulta (ex.: orçamentos) ficam liberadas se pelo menos uma das consultas estiver liberada em todos os sistemas do usuário. Algumas consultas não decidem a área: "Consulta notas fiscais" (mostra notas de vários tipos), as consultas secundárias de notas (ex.: dados de exportação) e a "Consulta média de vendas" (vendas seguem também os relatórios de venda). Se o usuário não tiver a rotina de consulta da área em nenhum sistema, ou a área não tiver consulta (ex.: cobrança, fiscal), vale qualquer rotina de menu ou relatório da área liberada em qualquer sistema. Se ele não tiver nenhuma rotina da área (ex.: pedidos de venda, que só existem no CSLogis e no CSPedido), a área não vale para ele. Botões de dentro das telas, painéis de totais e relatórios que juntam duas áreas (ex.: receber e pagar) não liberam nada. Clientes e fornecedores são uma área só, porque ficam no mesmo cadastro do ERP. Tabelas de apoio (empresas, unidades, tipos, regiões, CEP) e tabelas públicas (NCM, CNAE, TIPI, IBPT) ficam liberadas para todos. Num banco sem a tabela <code>MenuEstrutura</code>, nada é bloqueado.</div>
   <div class="box warn"><b class="t">"Permissões ERP: AVISO: não foi possível ler as permissões"</b>Enquanto o MCP não conseguir ler o menu do ERP, a IA não consulta nenhuma área. Confira a conexão com o SQL Server com o <code>--testar</code>; o MCP tenta de novo a cada minuto.</div>
 </section>
 

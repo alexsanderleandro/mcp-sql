@@ -1,6 +1,6 @@
 {
-  "_sobre": "Áreas do ERP e o que a IA pode ler em cada uma, organizadas em grupos (Financeiro, Comercial, Cadastros...). Só entram rotinas de menu, consulta e relatório de UMA área: botões de dentro das telas (CRGravar, NFSNovo...), painéis (plTotaisReceber...) e relatórios que juntam duas áreas (mnuRelMensalPagarReceber...) não liberam área nenhuma. Uma área fica BLOQUEADA para o usuário quando nenhuma das suas rotinas está liberada para ele na MenuEstrutura (LiberadoSN = 1 em qualquer NomeSistema). Área cujas rotinas não existem no banco não é aplicada. 'rotinas' e 'objetos' aceitam * e ? e não diferenciam maiúsculas. Um objeto em duas áreas fica bloqueado se qualquer uma delas estiver bloqueada. Tabelas de apoio (empresas, unidades, tipos e motivos, regiões, feriados, CEP) e tabelas públicas (NCM, CNAE, TIPI, NBS, IBPT) ficam fora do bloqueio. Dicionário legível e conferência contra o banco: docs/DICIONARIO_AREAS.md (gerado por ferramentas/gerar_dicionario_areas.py).",
-  "versao": 2,
+  "_sobre": "Áreas do ERP e o que a IA pode ler em cada uma, organizadas em grupos (Financeiro, Comercial, Cadastros...), uma área para cada consulta do menu. Só entram rotinas de menu, consulta e relatório de UMA área: botões de dentro das telas (CRGravar, NFSNovo...), painéis (plTotaisReceber...) e relatórios que juntam duas áreas (mnuRelMensalPagarReceber...) não liberam área nenhuma. A área segue as suas rotinas de consulta (mnuCns...): fica LIBERADA se pelo menos uma delas estiver liberada (LiberadoSN = 1) em todos os NomeSistema em que o usuário a tem; uma consulta bloqueada em qualquer sistema não conta. Se o usuário não tem nenhuma das consultas da área, vale qualquer rotina da área liberada em qualquer sistema. 'nao_decidem' lista as consultas que ficam na área mas não decidem a liberação. Área cujas rotinas não existem no banco não é aplicada. 'rotinas', 'nao_decidem' e 'objetos' aceitam * e ? e não diferenciam maiúsculas. Um objeto em duas áreas fica bloqueado se qualquer uma delas estiver bloqueada. Tabelas de apoio (empresas, unidades, tipos e motivos, regiões, feriados, CEP) e tabelas públicas (NCM, CNAE, TIPI, NBS, IBPT) ficam fora do bloqueio. Dicionário legível e conferência contra o banco: docs/DICIONARIO_AREAS.md (gerado por ferramentas/gerar_dicionario_areas.py).",
+  "versao": 3,
   "areas": {
     "contas_receber": {
       "grupo": "Financeiro",
@@ -45,21 +45,40 @@
                   "mnuRelFinanceiros", "mnuFluxoDeCaixa*", "mnuRelFluxoDeCaixa", "mnuRelDespesas"],
       "objetos": ["*ClasseFinanceira*", "CnsDemonstrativo*", "*DistribFinanceira*"]
     },
+    "notas_saida": {
+      "grupo": "Comercial",
+      "descricao": "Notas de saída",
+      "rotinas": ["mnuNotaSaida*", "mnuCnsNotaSaida", "mnuCNSNotaSaida*", "mnuCnsNotasFiscais", "mnuRelNotasSaida",
+                  "mnuRelClientesNotasFiscais", "mnuRelDevolucaoNotaSaida", "mnuRelDevolucaoProdutoSaida",
+                  "mnuDevolucaoVenda", "mnuRelSaidas", "mnuFaturamento"],
+      "nao_decidem": ["mnuCnsNotasFiscais", "mnuCNSNotaSaida?*"],
+      "objetos": ["NotaSaida*", "CnsNotaSaida*", "CnsNFCe*", "DevolucaoVenda*", "CnsDevolucaoVenda*",
+                  "CupomTemporario*", "CupomItemCancelado"]
+    },
+    "pedidos_venda": {
+      "grupo": "Comercial",
+      "descricao": "Pedidos de venda",
+      "rotinas": ["mnuCnsPedidos*", "mnuRelEspelhoPedido", "mnuTotalizacaoPedidos"],
+      "objetos": ["CnsPedidos*", "PedidoVendaExcluido"]
+    },
+    "orcamentos": {
+      "grupo": "Comercial",
+      "descricao": "Orçamentos e propostas",
+      "rotinas": ["mnuOrcamento*", "mnuCnsOrcamentos*", "mnuRelOrcamentos*", "mnuFaturarOrcamentos",
+                  "mnuAgruparOrcamentos"],
+      "objetos": ["Orcamento*", "CnsOrcamento*", "PropostaVenda*"]
+    },
     "vendas": {
       "grupo": "Comercial",
-      "descricao": "Vendas, pedidos, orçamentos e notas de saída",
-      "rotinas": ["mnuNotaSaida*", "mnuCnsNotaSaida", "mnuCNSNotaSaida*", "mnuCnsNotasFiscais", "mnuRelNotasSaida",
-                  "mnuRelVenda*", "mnuRelVendedor*", "fRelVenda*", "fRelVendedor*", "mnuRelCliente*Venda*",
-                  "mnuRelClientesAnaliseDeVendas", "mnuRelClientesNotasFiscais", "mnuRelClientePorProduto",
-                  "mnuRelSinteticoVendas", "mnuRelPosicaoVendas", "mnuRelResumoMensalVendas", "mnuRelAcompanhamentoDiarioVenda",
-                  "mnuRelPercentualDeVendas", "mnuRelProdutoPorRegiao", "mnuRelProdutosNaoVendidos", "mnuRelComparativoCustoVenda",
-                  "mnuRelEntregaFutura", "mnuRelDevolucaoNotaSaida", "mnuRelDevolucaoProdutoSaida", "mnuExtratoVendaCliente",
-                  "mnuCnsMediaVendas", "mnuConsultaVendedorVendas", "mnuCnsPedidos*", "mnuRelEspelhoPedido",
-                  "mnuTotalizacaoPedidos", "mnuOrcamento*", "mnuCnsOrcamentos*", "mnuRelOrcamentos*", "mnuFaturarOrcamentos",
-                  "mnuAgruparOrcamentos", "mnuFaturamento", "mnuDevolucaoVenda", "mnuRelatorioComercial", "mnuRelSaidas"],
-      "objetos": ["NotaSaida*", "CnsNotaSaida*", "CnsVenda*", "Venda*", "DevolucaoVenda*", "CnsDevolucaoVenda*", "CnsPedidos*",
-                  "PedidoVendaExcluido", "Orcamento*", "CnsOrcamento*", "CupomTemporario*", "CupomItemCancelado",
-                  "CnsNFCe*", "TicketVenda*", "PropostaVenda*"]
+      "descricao": "Vendas (faturamento e análises)",
+      "rotinas": ["mnuCnsMediaVendas", "mnuConsultaVendedorVendas", "mnuRelVenda*", "mnuRelVendedor*", "fRelVenda*",
+                  "fRelVendedor*", "mnuRelCliente*Venda*", "mnuRelClientesAnaliseDeVendas", "mnuRelClientePorProduto",
+                  "mnuRelSinteticoVendas", "mnuRelPosicaoVendas", "mnuRelResumoMensalVendas",
+                  "mnuRelAcompanhamentoDiarioVenda", "mnuRelPercentualDeVendas", "mnuRelProdutoPorRegiao",
+                  "mnuRelProdutosNaoVendidos", "mnuRelComparativoCustoVenda", "mnuRelEntregaFutura",
+                  "mnuExtratoVendaCliente", "mnuRelatorioComercial"],
+      "nao_decidem": ["mnuCnsMediaVendas"],
+      "objetos": ["CnsVenda*", "Venda*", "TicketVenda*"]
     },
     "comissoes": {
       "grupo": "Comercial",
@@ -68,27 +87,51 @@
                   "mnuTipoDescontoAcrescimoComissao", "mnuVendedorComissaoProduto"],
       "objetos": ["*Comissao*"]
     },
+    "notas_entrada": {
+      "grupo": "Compras",
+      "descricao": "Notas de entrada",
+      "rotinas": ["mnuNotaEntrada*", "mnuCnsNotaEntrada", "mnuCNSNotaEntrada*", "mnuRelNotasEntrada", "mnuRelEntradas",
+                  "mnuRelConferenciaEntrada", "mnuManifestacaoDestinatario*", "mnuImportarXMLNFe",
+                  "mnuGerarNFNotaEntrada"],
+      "nao_decidem": ["mnuCNSNotaEntrada?*"],
+      "objetos": ["NotaEntrada*", "CnsNotaEntrada*", "*ManifestacaoDestinatario*"]
+    },
     "compras": {
       "grupo": "Compras",
-      "descricao": "Compras e notas de entrada",
-      "rotinas": ["mnuNotaEntrada*", "mnuCnsNotaEntrada", "mnuCNSNotaEntrada*", "mnuCompras*", "mnuCnsCompras*",
-                  "mnuRelCompras*", "mnuRelNotasEntrada", "mnuRelEntradas", "mnuAutorizacaoCompra", "mnuDevolucaoCompra*",
-                  "mnuRelDevolucaoCompra", "mnuRelFaltasCompra", "mnuRelSugestaoDeCompra", "mnuRelConferenciaEntrada",
-                  "mnuRelDivergenciasPedidoNota", "mnuManifestacaoDestinatario*", "mnuImportarXMLNFe", "mnuGerarNFNotaEntrada"],
-      "objetos": ["NotaEntrada*", "CnsNotaEntrada*", "*Compra", "*Compra0*", "PedidoCompra*", "CnsPedidoCompra*",
-                  "CotacaoCompra*", "RequisicaoCompra*", "ConferenciaPedidoCompra*", "CnsCompras*", "CnsRelSinteticoCompras*",
-                  "*ManifestacaoDestinatario*"]
+      "descricao": "Compras (pedidos, cotações e análises)",
+      "rotinas": ["mnuCompras*", "mnuCnsCompras*", "mnuRelCompras*", "mnuAutorizacaoCompra", "mnuDevolucaoCompra*",
+                  "mnuRelDevolucaoCompra", "mnuRelFaltasCompra", "mnuRelSugestaoDeCompra",
+                  "mnuRelDivergenciasPedidoNota"],
+      "objetos": ["*Compra", "*Compra0*", "PedidoCompra*", "CnsPedidoCompra*", "CotacaoCompra*", "RequisicaoCompra*",
+                  "ConferenciaPedidoCompra*", "CnsCompras*", "CnsRelSinteticoCompras*"]
     },
-    "estoque": {
+    "estoque_saldo": {
       "grupo": "Estoque",
-      "descricao": "Estoque e inventário",
-      "rotinas": ["mnuMovimentoEstoque", "mnuContagemFisica*", "mnuGrpContagemFisica", "mnuRelCE*", "mnuCnsProdutosEstoque",
-                  "mnuCnsProdutosMovimento", "mnuCnsProdutosLotes", "mnuEstoque", "mnuInventario", "mnuGravarInventario",
-                  "mnuInventarioGravado", "mnuRegistroInventario", "mnuRelEstoque", "mnuRelRelEstoque", "mnuRelControleEstoque",
-                  "mnuAjustarMovimentoEstoque", "mnuZerarEstoque", "mnuRecalculoEstoque", "mnuImportarMovimentoEstoque",
-                  "mnuTotalizacaoEstoque", "mnuCalculoEstoqueMinimoMaximo", "mnuRelReposicaoEstoqueLoja"],
-      "objetos": ["*MovimentoEstoque*", "ProdutosEstoque*", "ContagemFisica*", "CnsContagemFisica*", "*Inventario*",
-                  "CnsDemonstrativoEstoque", "CnsEstoquePorSerieLote", "*ProdutosLocalEstoque*"]
+      "descricao": "Saldo de estoque",
+      "rotinas": ["mnuCnsProdutosEstoque", "mnuEstoque", "mnuRelEstoque", "mnuRelRelEstoque", "mnuRelControleEstoque",
+                  "mnuRelCE*", "mnuTotalizacaoEstoque", "mnuCalculoEstoqueMinimoMaximo", "mnuRelReposicaoEstoqueLoja",
+                  "mnuZerarEstoque", "mnuRecalculoEstoque"],
+      "objetos": ["ProdutosEstoque*", "CnsDemonstrativoEstoque", "*ProdutosLocalEstoque*"]
+    },
+    "estoque_movimento": {
+      "grupo": "Estoque",
+      "descricao": "Movimento de estoque",
+      "rotinas": ["mnuCnsProdutosMovimento", "mnuMovimentoEstoque", "mnuAjustarMovimentoEstoque",
+                  "mnuImportarMovimentoEstoque"],
+      "objetos": ["*MovimentoEstoque*"]
+    },
+    "estoque_lotes": {
+      "grupo": "Estoque",
+      "descricao": "Lotes e séries",
+      "rotinas": ["mnuCnsProdutosLotes"],
+      "objetos": ["CnsEstoquePorSerieLote", "ProdutosLote", "CnsProdutosLote", "CnsProdutosSerie"]
+    },
+    "estoque_inventario": {
+      "grupo": "Estoque",
+      "descricao": "Inventário e contagem física",
+      "rotinas": ["mnuContagemFisica*", "mnuGrpContagemFisica", "mnuInventario", "mnuGravarInventario",
+                  "mnuInventarioGravado", "mnuRegistroInventario"],
+      "objetos": ["ContagemFisica*", "CnsContagemFisica*", "*Inventario*"]
     },
     "fiscal": {
       "grupo": "Fiscal",
@@ -114,9 +157,11 @@
     "clientes": {
       "grupo": "Cadastros",
       "descricao": "Clientes e fornecedores (cadastro)",
-      "rotinas": ["mnuClientes*", "mnuCnsClientes*", "mnuCnsListagemClientes", "mnuInformacaoCliente", "mnuInformacoesClientes",
-                  "mnuGestaoCliente", "mnuUtilGerClientes", "mnuRelClientes*", "mnuRelTotalizacaoClientes",
-                  "mnuRelAniversariantes", "mnuRelEtiquetaFichaCliente", "mnuFornecedores*", "mnuCnsFornecedores"],
+      "rotinas": ["mnuClientes*", "mnuCnsClientes*", "mnuCnsListagemClientes", "mnuInformacaoCliente",
+                  "mnuInformacoesClientes", "mnuGestaoCliente", "mnuUtilGerClientes", "mnuRelClientes*",
+                  "mnuRelTotalizacaoClientes", "mnuRelAniversariantes", "mnuRelEtiquetaFichaCliente",
+                  "mnuFornecedores*", "mnuCnsFornecedores"],
+      "nao_decidem": ["mnuCnsFornecedores"],
       "objetos": ["Clientes*", "CnsClientes*", "ClienteVendedor"]
     },
     "cad_fornecedor_produto": {
@@ -180,10 +225,15 @@
     },
     "cad_transportadores": {
       "grupo": "Cadastros",
-      "descricao": "Transportadores e motoristas",
-      "rotinas": ["mnuTransportadores", "mnuCnsTransportadores", "mnuRelTransportadores", "mnuMotoristaAjudante",
-                  "mnuCnsMotoristaAjudante"],
+      "descricao": "Transportadores",
+      "rotinas": ["mnuTransportadores", "mnuCnsTransportadores", "mnuRelTransportadores"],
       "objetos": ["Transportadores", "CnsTransportadores", "RegistroTransportador"]
+    },
+    "cad_motoristas": {
+      "grupo": "Cadastros",
+      "descricao": "Motoristas e ajudantes",
+      "rotinas": ["mnuMotoristaAjudante", "mnuCnsMotoristaAjudante"],
+      "objetos": ["MotoristaAjudante*", "CnsMotoristaAjudante*"]
     },
     "cad_veiculos": {
       "grupo": "Cadastros",

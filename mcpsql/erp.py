@@ -13,7 +13,8 @@ na hora e nunca gravada. O servidor MCP não usa este módulo.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Set, Tuple
+import re
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import pyodbc
 
@@ -101,6 +102,16 @@ def listar_empresas(conn: pyodbc.Connection, somente_ativas: bool = False) -> Li
         if cod:
             saida.append((cod, nome))
     return saida
+
+
+def cnpjs_das_empresas(conn: pyodbc.Connection, codigos: Sequence[str]) -> Dict[str, str]:
+    """{código: CNPJ só com dígitos} das empresas, do cadastro do ERP ('' se a empresa não tiver CNPJ)."""
+    if not codigos:
+        return {}
+    sql = ("SELECT CodEmpresa, CNPJ FROM dbo.Empresas WITH (NOLOCK) WHERE CodEmpresa IN ("
+           + ",".join("?" for _ in codigos) + ")")
+    return {str(cod).strip(): re.sub(r"\D", "", str(cnpj or ""))
+            for cod, cnpj in conn.cursor().execute(sql, tuple(codigos)).fetchall()}
 
 
 def empresas_do_usuario(conn: pyodbc.Connection, usuario: UsuarioErp,

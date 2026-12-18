@@ -44,7 +44,7 @@ def test_dicionario_malformado_e_recusado(tmp_path):
 def test_uma_rotina_da_area_libera_a_area():
     """Basta uma rotina liberada da área (aqui a consulta) para a área ficar liberada."""
     assert "contas_receber" not in _bloqueadas({"mnuCnsContasReceber"})
-    assert "contas_receber" in _bloqueadas({"mnuNotaSaida"})
+    assert "contas_receber" in _bloqueadas({"mnuNotaSaida"}, linhas=[("mnuCnsContasReceber", 0), ("mnuContasReceber", 0)])
 
 
 def test_consulta_bloqueada_em_um_sistema_bloqueia_a_area():
@@ -63,29 +63,97 @@ def test_sem_a_consulta_vale_qualquer_rotina_da_area():
 
 
 def test_area_com_varias_consultas_basta_uma_liberada_em_todos_os_sistemas():
-    """Vendas tem várias consultas: basta uma liberada em todos os sistemas do usuário; todas bloqueadas, bloqueia."""
-    banco = ROTINAS_DO_BANCO | {"mnuCnsNotaSaida", "mnuCnsPedidosFaturados"}
-    assert "vendas" not in _bloqueadas({"mnuCnsPedidosFaturados"}, banco, linhas=[("mnuCnsNotaSaida", 0)])
-    assert "vendas" in _bloqueadas({"mnuNotaSaida"}, banco,
-                                   linhas=[("mnuCnsNotaSaida", 0), ("mnuCnsPedidosFaturados", 1),
-                                           ("mnuCnsPedidosFaturados", 0)])
+    """Orçamentos tem duas consultas: basta uma liberada em todos os sistemas do usuário; as duas bloqueadas em
+    algum sistema, bloqueia."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsOrcamentos", "mnuCnsOrcamentosEncomenda"}
+    assert "orcamentos" not in _bloqueadas({"mnuCnsOrcamentosEncomenda"}, banco, linhas=[("mnuCnsOrcamentos", 0)])
+    assert "orcamentos" in _bloqueadas(set(), banco,
+                                       linhas=[("mnuCnsOrcamentos", 1), ("mnuCnsOrcamentos", 0),
+                                               ("mnuCnsOrcamentosEncomenda", 1), ("mnuCnsOrcamentosEncomenda", 0)])
+
+
+def test_notas_de_saida_bloqueadas_com_pedidos_orcamentos_e_vendas_liberados():
+    """Caso do banco LOCAL: a consulta de notas de saída bloqueada no WinConte fecha só as notas de saída; pedidos,
+    orçamentos e vendas seguem as suas próprias consultas. A view de vendas (CnsVendasRefPeriodo) segue vendas."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsNotaSaida", "mnuCNSNotaSaidaDadosExportacao", "mnuCnsNotasFiscais",
+                                "mnuCnsOrcamentos", "mnuCnsPedidosFaturados", "mnuCnsMediaVendas"}
+    bloq = _bloqueadas({"mnuCnsNotasFiscais", "mnuCnsOrcamentos", "mnuCnsPedidosFaturados", "mnuCnsMediaVendas"},
+                       banco, linhas=[("mnuCnsNotaSaida", 1), ("mnuCnsNotaSaida", 0),
+                                      ("mnuCNSNotaSaidaDadosExportacao", 1), ("mnuCNSNotaSaidaDadosExportacao", 0)])
+    assert "notas_saida" in bloq
+    assert not {"pedidos_venda", "orcamentos", "vendas"} & set(bloq)
+    p = permissoes.montar(AREAS, bloq)
+    assert p.area_do_objeto("CnsNotaSaidaAutorizadasDesconsiderandoOfflines") == "Comercial › Notas de saída"
+    assert p.area_do_objeto("CnsVendasRefPeriodo") is None
+    assert p.area_do_objeto("CnsPedidos") is None
+
+
+def test_consulta_que_nao_decide_nao_libera_a_area():
+    """mnuCnsNotasFiscais e as consultas secundárias de notas (mnuCNSNotaSaidaDadosExportacao,
+    mnuCNSNotaEntradaImportacaoPisCofins) ficam na área mas não decidem: liberadas, não salvam a consulta principal
+    bloqueada."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsNotaSaida", "mnuCnsNotasFiscais", "mnuCNSNotaSaidaDadosExportacao",
+                                "mnuCnsNotaEntrada", "mnuCNSNotaEntradaImportacaoPisCofins"}
+    assert "notas_saida" in _bloqueadas({"mnuCnsNotasFiscais", "mnuCNSNotaSaidaDadosExportacao"}, banco,
+                                        linhas=[("mnuCnsNotaSaida", 0)])
+    assert "notas_entrada" in _bloqueadas({"mnuCNSNotaEntradaImportacaoPisCofins"}, banco,
+                                          linhas=[("mnuCnsNotaEntrada", 1), ("mnuCnsNotaEntrada", 0)])
+    # sem nenhuma consulta que decide, vale a regra geral, e a rotina conta como qualquer outra
+    assert "notas_saida" not in _bloqueadas({"mnuCnsNotasFiscais"}, banco)
+
+
+def test_areas_divididas_seguem_a_propria_consulta():
+    """Compras, estoque e transportadores: cada parte segue a sua consulta."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsNotaEntrada", "mnuCnsCompras", "mnuCnsProdutosEstoque",
+                                "mnuCnsProdutosMovimento", "mnuCnsProdutosLotes", "mnuCnsTransportadores",
+                                "mnuCnsMotoristaAjudante"}
+    bloq = set(_bloqueadas({"mnuCnsCompras", "mnuCnsProdutosEstoque", "mnuCnsTransportadores"}, banco,
+                           linhas=[("mnuCnsNotaEntrada", 0), ("mnuCnsProdutosMovimento", 0),
+                                   ("mnuCnsProdutosLotes", 0), ("mnuCnsMotoristaAjudante", 0)]))
+    assert {"notas_entrada", "estoque_movimento", "estoque_lotes", "cad_motoristas"} <= bloq
+    assert not {"compras", "estoque_saldo", "cad_transportadores"} & bloq
+    p = permissoes.montar(AREAS, sorted(bloq))
+    assert p.area_do_objeto("CnsMovimentoEstoque") == "Estoque › Movimento de estoque"
+    assert p.area_do_objeto("CnsComprasRefPeriodo") is None
+    assert p.area_do_objeto("ProdutosEstoque") is None
 
 
 def test_relatorio_conjunto_paineis_e_botoes_nao_liberam():
     """mnuRelMensalPagarReceber, plTotaisReceber e CRGravar sozinhos não liberam receber nem pagar."""
-    bloq = _bloqueadas({"mnuRelMensalPagarReceber", "plTotaisReceber", "CRGravar"})
+    bloq = _bloqueadas({"mnuRelMensalPagarReceber", "plTotaisReceber", "CRGravar"},
+                       linhas=[("mnuContasReceber", 0), ("mnuCnsContasReceber", 0), ("mnuContasPagar", 0)])
     assert {"contas_receber", "contas_pagar"} <= set(bloq)
 
 
 def test_area_sem_rotinas_no_banco_nao_se_aplica():
     """Área cujas rotinas não existem neste banco (outra versão do ERP) não é bloqueada."""
-    assert "cad_veiculos" not in _bloqueadas(set())
-    assert "cad_veiculos" in _bloqueadas(set(), ROTINAS_DO_BANCO | {"mnuVeiculos"})
+    assert "cad_veiculos" not in _bloqueadas(set(), linhas=[("mnuProdutos", 0)])
+    assert "cad_veiculos" in _bloqueadas(set(), ROTINAS_DO_BANCO | {"mnuVeiculos"}, linhas=[("mnuVeiculos", 0)])
+
+
+def test_usuario_sem_nenhuma_rotina_da_area_nao_tem_a_area_aplicada():
+    """Pedidos de venda só existem no CSLogis e no CSPedido: quem não tem nenhuma rotina da área não usa o sistema
+    dela, e a área não se aplica. Quem tem a rotina bloqueada continua bloqueado."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsPedidosFaturados"}
+    assert "pedidos_venda" not in _bloqueadas({"mnuNotaSaida"}, banco)
+    assert "pedidos_venda" in _bloqueadas({"mnuNotaSaida"}, banco, linhas=[("mnuCnsPedidosFaturados", 0)])
+
+
+def test_usuario_sem_nenhuma_rotina_no_menu_fica_com_tudo_bloqueado():
+    """Sem nenhuma linha na MenuEstrutura, o usuário nunca recebeu permissões: todas as áreas aplicáveis bloqueiam."""
+    bloq = set(_bloqueadas(set()))
+    assert {"contas_receber", "contas_pagar", "caixa_bancos", "notas_saida", "clientes", "cad_produtos"} <= bloq
 
 
 def test_fornecedores_liberam_o_cadastro_de_clientes():
-    """Fornecedores ficam na tabela Clientes: a rotina de fornecedores libera a área de clientes e fornecedores."""
+    """Fornecedores ficam na tabela Clientes: sem consulta de clientes, a rotina de fornecedores libera a área."""
     assert "clientes" not in _bloqueadas({"mnuFornecedores"})
+
+
+def test_consulta_de_clientes_bloqueada_nao_e_salva_pela_de_fornecedores():
+    """Com a consulta de clientes bloqueada, a de fornecedores (que não decide) não libera a área."""
+    banco = ROTINAS_DO_BANCO | {"mnuCnsClientes", "mnuCnsFornecedores"}
+    assert "clientes" in _bloqueadas({"mnuCnsFornecedores", "mnuFornecedores"}, banco, linhas=[("mnuCnsClientes", 0)])
 
 
 def test_nomes_comparados_como_o_sql_server():

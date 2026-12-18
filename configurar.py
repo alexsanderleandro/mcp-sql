@@ -11,7 +11,9 @@ Passos:
      CSLogin.xml do ERP, nessa ordem.
   2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
      dbo.csspValidaSenha; o usuário precisa estar ativo (e ser gerente, salvo --nao-exigir-gerente).
-  3. Empresa: uma das empresas de EmpresasAutorizado do usuário. Vira o filtro obrigatório.
+  3. Empresa: uma das empresas de EmpresasAutorizado do usuário. Vira o filtro obrigatório. A licença de cada
+     empresa escolhida é conferida na CSAPI antes de gravar: empresa fora da licença (ou com o usuário fora dela)
+     não entra; escolha de novo entre as outras. Num perfil que já existe, Enter mantém as empresas atuais.
   4. Conta de leitura (csagente_leitura): a senha é testada e as permissões conferidas no banco;
      se a conta puder gravar ou ler a tabela Usuarios, a configuração é recusada.
   5. Grava %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\config.json com a senha cifrada e o selo.
@@ -30,8 +32,9 @@ Outros usos:
   python configurar.py --limite-exportacao 200000   muda o teto de linhas de uma planilha exportada para o
                                              Excel (0 = sem exportação), sem refazer o login
 
-Ao final da configuração, a licença também é validada; sem licença a configuração é gravada mesmo assim,
-mas o MCP fica indisponível nos aplicativos de IA até ela ser resolvida (ver mcpsql/licenca.py).
+Ao final da configuração, a licença é validada de novo. Sem o arquivo .key ou sem resposta da CSAPI, não dá para
+conferir no passo 3: a configuração é gravada mesmo assim, mas o MCP fica indisponível nos aplicativos de IA até a
+licença ser resolvida (ver mcpsql/licenca.py).
 """
 
 from __future__ import annotations
@@ -43,10 +46,12 @@ import getpass
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import pyodbc
 
@@ -139,15 +144,24 @@ def _numeros_escolhidos(resposta: str, total: int) -> Optional[List[int]]:
     return list(dict.fromkeys(int(p) - 1 for p in partes))  # sem repetir, na ordem digitada
 
 
-def _escolher_varias(titulo: str, opcoes: List[str]) -> List[int]:
-    """Lista numerada; devolve os índices escolhidos (um, vários ou todos)."""
+def _escolher_varias(titulo: str, opcoes: List[str], padrao: Sequence[int] = ()) -> List[int]:
+    """Lista numerada; devolve os índices escolhidos (um, vários ou todos). `padrao`: índices que o Enter mantém
+    (as empresas que o perfil já tem)."""
     print(f"\n{titulo}")
     for i, o in enumerate(opcoes, 1):
         print(f"  {i}. {o}")
     print("Uma empresa: o número (ex.: 1). Várias: os números separados por vírgula (ex.: 1,3). Todas: T.")
     print("Com várias, as consultas trazem os dados delas juntos, e a licença precisa incluir o CNPJ de cada uma.")
+    if padrao:
+        atuais = ",".join(str(i + 1) for i in padrao)
+        nova = next((i + 1 for i in range(len(opcoes)) if i not in padrao), None)
+        print(f"Enter mantém as empresas atuais deste perfil ({atuais})."
+              + (f" Para incluir uma empresa, digite as atuais e a nova (ex.: {atuais},{nova})." if nova else ""))
     while True:
-        escolha = _numeros_escolhidos(input("Número(s): "), len(opcoes))
+        resposta = input("Número(s): ")
+        if padrao and not resposta.strip():
+            return list(padrao)
+        escolha = _numeros_escolhidos(resposta, len(opcoes))
         if escolha:
             return escolha
         print("Opção inválida.")
@@ -486,6 +500,80 @@ def _testar(caminho: Path, perfil: str) -> None:
         sys.exit(2)
 
 
+def _empresas_anteriores(caminho: Path) -> List[str]:
+    """Códigos das empresas da configuração que já existe neste perfil (o Enter mantém na instalação complementar)."""
+    try:
+        return list(configuracao.carregar(caminho).sessao.empresas) if caminho.is_file() else []
+    except ConfiguracaoInvalida:
+        return []
+
+
+def _escolher_empresas(empresas: List[Tuple[str, str]], atuais: Sequence[str] = (),
+                       titulo: str = "Empresas autorizadas:") -> List[Tuple[str, str]]:
+    """Escolha das empresas do perfil entre `empresas` ((código, nome)); com uma só, ela é escolhida."""
+    if len(empresas) == 1:
+        print(f"\nEmpresa: {empresas[0][0]} - {empresas[0][1]}")
+        return list(empresas)
+    padrao = [i for i, (c, _) in enumerate(empresas) if c in atuais]
+    return [empresas[i] for i in _escolher_varias(titulo, [f"{c} - {n}" for c, n in empresas], padrao)]
+
+
+# Sem o .key ou sem resposta da CSAPI, a licença não pode ser conferida na escolha: só avisa.
+LICENCA_NAO_CONFERIDA = ("sem_arquivo", "sem_conexao")
+
+
+def _conferir_licenca_empresas(escolhidas: List[Tuple[str, str]], empresas: List[Tuple[str, str]],
+                               cnpjs: Dict[str, str], usuario: str, atuais: Sequence[str] = ()
+                               ) -> List[Tuple[str, str]]:
+    """Confere na CSAPI a licença de cada empresa escolhida, antes de gravar o perfil.
+
+    Empresa recusada (CNPJ fora da licença, usuário fora dela, licença vencida ou desativada, empresa sem CNPJ no
+    ERP) não entra: o usuário escolhe de novo entre as que não foram recusadas. Se não sobrar nenhuma, a
+    configuração termina com erro. Quando a licença for liberada, a empresa entra na instalação complementar.
+    """
+    pasta = Path(tempfile.mkdtemp(prefix="mcpsql-licenca-"))
+    registro = pasta / "licenca.json"  # a conferência não mexe no registro da última validação do perfil
+    vistas: Dict[str, licenca.Situacao] = {}
+    recusadas: Dict[str, str] = {}
+    avisou = False
+    try:
+        while True:
+            print("\nConferindo a licença das empresas escolhidas na CSAPI (pode levar até 1 minuto)...")
+            for cod, _ in escolhidas:
+                cnpj = cnpjs.get(cod, "")
+                if not cnpj:
+                    recusadas[cod] = "a empresa não tem CNPJ cadastrado no ERP."
+                    continue
+                s = vistas.get(cnpj)
+                if s is None:
+                    s = vistas[cnpj] = licenca.verificar(cnpj, usuario, registro=registro)
+                if s.liberada:
+                    continue
+                if s.motivo in LICENCA_NAO_CONFERIDA:
+                    if not avisou:
+                        print(f"AVISO: a licença não pôde ser conferida agora: {s.mensagem}")
+                        avisou = True
+                    continue
+                recusadas[cod] = s.mensagem
+            fora = [(c, n) for c, n in escolhidas if c in recusadas]
+            if not fora:
+                return escolhidas
+            print("\nA licença NÃO vale para:")
+            for c, n in fora:
+                print(f"  {c} - {n}: {recusadas[c]}")
+            restantes = [e for e in empresas if e[0] not in recusadas]
+            if not restantes:
+                _sair("Nenhuma empresa autorizada para este usuário tem licença válida. Peça à CEOSoftware para "
+                      "incluir o CNPJ da empresa e o usuário do ERP na licença e, depois, rode a instalação "
+                      "complementar deste perfil (instalar.ps1 -SomenteConfigurar -Perfil <nome>).")
+            print("Escolha entre as empresas abaixo (as recusadas ficaram de fora). Quando a licença for liberada, "
+                  "inclua a empresa com a instalação complementar deste perfil.")
+            escolhidas = _escolher_empresas(restantes, [c for c in atuais if c not in recusadas],
+                                            "Empresas autorizadas (sem as recusadas pela licença):")
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+
+
 def _regras_anteriores(caminho: Path) -> Optional[Regras]:
     """Regras da configuração que já existe neste perfil (para manter os tetos de uso ao refazer)."""
     try:
@@ -618,14 +706,18 @@ def main() -> None:
             _sair(str(e))
         except pyodbc.Error as e:
             _sair(f"Falha ao listar empresas: {e}")
+        try:
+            cnpjs: Optional[Dict[str, str]] = erp.cnpjs_das_empresas(conn_login, [c for c, _ in empresas])
+        except pyodbc.Error as e:
+            cnpjs = None
+            print(f"AVISO: não foi possível ler o CNPJ das empresas para conferir a licença agora: {e}")
 
-    # Só as empresas de EmpresasAutorizado do usuário (erp.empresas_do_usuario) podem ser escolhidas.
-    if len(empresas) == 1:
-        escolhidas = empresas
-        print(f"\nEmpresa: {empresas[0][0]} - {empresas[0][1]}")
-    else:
-        escolhidas = [empresas[i] for i in _escolher_varias("Empresas autorizadas:",
-                                                            [f"{c} - {n}" for c, n in empresas])]
+    # Só as empresas de EmpresasAutorizado do usuário (erp.empresas_do_usuario) podem ser escolhidas, e só
+    # as que a licença cobre (conferidas na CSAPI antes de gravar).
+    atuais = _empresas_anteriores(caminho)
+    escolhidas = _escolher_empresas(empresas, atuais)
+    if cnpjs is not None:
+        escolhidas = _conferir_licenca_empresas(escolhidas, empresas, cnpjs, usuario.nome, atuais)
     codempresa = ",".join(c for c, _ in escolhidas)
     nome_empresa = SEPARADOR_NOMES.join(n for _, n in escolhidas)
 

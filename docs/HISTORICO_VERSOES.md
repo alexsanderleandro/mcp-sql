@@ -5,6 +5,28 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.18 rev. 7 — 18/12/2026
+
+### Incluído
+- Instalação: a licença de cada empresa escolhida é conferida na CSAPI **antes** de gravar o perfil (antes da senha do `csagente_leitura`). Empresa fora da licença (CNPJ não licenciado, usuário fora da licença, licença vencida ou empresa sem CNPJ no ERP) aparece em "A licença NÃO vale para", com o motivo, e fica de fora; o instalador pede a escolha entre as outras. Se nenhuma sobrar, a configuração do perfil não termina. Sem o `.key` ou sem resposta da CSAPI, só avisa e continua.
+- Instalação complementar (`instalar.ps1 -SomenteConfigurar -Perfil <nome>`): na escolha das empresas, Enter mantém as empresas atuais do perfil; para incluir uma empresa liberada, digitam-se as atuais e a nova (ex.: `1,3,4`).
+- Dicionário de áreas: lista opcional `nao_decidem`, para consultas que ficam na área mas não decidem a liberação.
+
+### Modificado
+- Permissões do ERP: as áreas foram divididas, uma para cada consulta do menu (32 áreas). Comercial: notas de saída, pedidos de venda, orçamentos e propostas, vendas (faturamento e análises). Compras: notas de entrada, compras. Estoque: saldo, movimento, lotes e séries, inventário. Cadastros: transportadores separados de motoristas e ajudantes. Bloquear uma consulta (ex.: notas de saída) fecha só as views dela; a `cnsvendasrefperiodo` segue a área de vendas.
+- Não decidem a área: a `mnuCnsNotasFiscais` (notas de vários tipos), as consultas secundárias de notas (`mnuCNSNotaSaida...`, `mnuCNSNotaEntrada...`), a `mnuCnsMediaVendas` (vendas seguem também os relatórios de venda) e a `mnuCnsFornecedores` (clientes e fornecedores continuam numa área, porque ficam na mesma tabela).
+- Usuário sem **nenhuma** rotina de uma área (ex.: pedidos de venda, que só existem no CSLogis e no CSPedido) não tem a área aplicada: ele não usa o sistema dela. Usuário sem nenhuma rotina no menu fica com todas as áreas bloqueadas.
+- Recusa por permissão e instruções da IA: em vez de dizer que a liberação é feita no ERP, a IA orienta o usuário a pedir a liberação ao seu supervisor.
+
+### Corrigido
+- Bloquear a consulta de notas de saída não tinha efeito: a área "Vendas" juntava notas de saída, pedidos, orçamentos e vendas e continuava liberada pelas outras consultas.
+
+### Documentação
+- Guia HTML: Passo 5 (conferência da licença na escolha da empresa), caixa "Várias empresas", subseção "Incluir uma empresa num perfil" e seção "Permissões do ERP" (áreas divididas, consultas que não decidem, área sem rotina para o usuário, pedido ao supervisor).
+- README: reconfiguração de perfil e camada 4a. `docs/DICIONARIO_AREAS.md` gerado de novo.
+
+---
+
 ## 26.12.18 rev. 6 — 18/12/2026
 
 ### Modificado

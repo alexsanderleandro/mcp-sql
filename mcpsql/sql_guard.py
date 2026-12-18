@@ -85,7 +85,8 @@ class RegrasConsulta:
 def mensagem_sem_permissao(area: str) -> str:
     """Recusa por falta de permissão no ERP (rotinas do menu do usuário)."""
     return (f"Sem permissão no ERP: a área '{area}' não está liberada para este usuário. Não tente obter esses "
-            "dados por outras tabelas ou views; explique ao usuário que a liberação é feita no ERP.")
+            "dados por outras tabelas ou views; explique ao usuário que, se ele precisar dessas informações, deve pedir a "
+            "liberação ao seu supervisor.")
 
 
 def normalizar_nome(nome: Optional[str]) -> str:
