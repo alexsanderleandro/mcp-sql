@@ -418,6 +418,9 @@ REVERT;</pre></div>
     <li>Vale para <code>.key</code> substituído há até <b>180 dias</b>. Máquina que ficou mais tempo sem abrir o aplicativo recebe <code>token_invalido</code>: copie o <code>.key</code> novo.</li>
     <li>Salvar de novo <b>não bloqueia</b> o cliente. Para bloquear: desative a licença, mude a validade ou tire o usuário/CNPJ.</li>
     <li>Todos os usuários da máquina podem regravar os <code>.key</code> da pasta comum: o <code>instalar.ps1</code> libera isso a cada execução (mensagem "atualizacao automatica liberada para os usuarios").</li>
+    <li>O <code>.key</code> recebe sempre a licença do <b>mesmo registro</b> do CSLicenca, mesmo que um CNPJ dele esteja em outra licença. Se a CSAPI não tiver certeza de qual é o registro, responde <code>token_invalido</code>: copie o <code>.key</code> novo.</li>
+    <li>Antes de regravar, o MCP guarda uma cópia do <code>.key</code> anterior em <code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\licencas_anteriores</code> (as 10 últimas de cada arquivo, no usuário do Windows que estava usando). Para voltar uma cópia, copie-a para <code>C:\CEOSoftware\mcp-ceosoftware</code> com o nome original do <code>.key</code>.</li>
+    <li>O <code>.key</code> é lido ao abrir o aplicativo de IA e na virada do dia. Um <code>.key</code> copiado com o aplicativo aberto passa a valer quando ele for reiniciado (no Claude Desktop, sair pela bandeja).</li>
   </ul>
   <div class="box info"><b class="t">Máquinas instaladas antes desta versão</b>Rode o <code>instalar.ps1</code> uma vez, com o usuário do Windows que copiou a licença (ou como administrador), para liberar a gravação do <code>.key</code>. Sem isso, o MCP funciona normalmente com a licença atualizada, mas avisa na <code>situacao_licenca</code> que não conseguiu regravar o arquivo.</div>
 </section>

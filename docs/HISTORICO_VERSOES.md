@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 3 — 21/12/2026
+
+### Documentação
+- Guia HTML, seção "Atualização automática da licença": o `.key` recebe sempre a licença do mesmo registro do CSLicenca (`token_invalido` quando a CSAPI não tem certeza), cópia do `.key` anterior em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licencas_anteriores` e como voltar uma cópia, e quando o `.key` é lido (ao abrir o aplicativo de IA e na virada do dia).
+
+---
+
 ## 26.12.21 rev. 2 — 21/12/2026
 
 ### Incluído
