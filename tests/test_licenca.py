@@ -239,10 +239,11 @@ def csapi_local():
 
 def test_http_ok_envia_os_campos_sem_authorization(csapi_local):
     csapi_local["respostas"].append((200, {"ok": True, "cnpj": CNPJ}))
-    estado, dados = licenca.consultar_api(CNPJ, USUARIO, "tok", timeout=5, url=csapi_local["url"])
+    estado, dados = licenca.consultar_api(CNPJ, USUARIO, "tok", timeout=5, url=csapi_local["url"], perguntas_versao=4)
     cabecalhos, corpo = csapi_local["recebidos"][0]
     assert estado == "ok" and dados["cnpj"] == CNPJ
-    assert corpo == {"cnpj": CNPJ, "tipo_licenca": "Anthropic/OpenAI/Google", "usuario": USUARIO, "token": "tok"}
+    assert corpo == {"cnpj": CNPJ, "tipo_licenca": "Anthropic/OpenAI/Google", "usuario": USUARIO, "token": "tok",
+                     "perguntas_versao": 4}
     assert "Authorization" not in cabecalhos
 
 
@@ -467,3 +468,32 @@ def test_token_de_outro_key_da_pasta_nao_e_gravado(pastas):
     s = _verificar(pastas, Api({_token(meu): _ok_atualizada(outro_token), outro_token: _ok()}))
     assert s.liberada and "Licença atualizada" not in s.mensagem
     assert meu.read_bytes() == anterior and outro.read_bytes() == licenca.conteudo_arquivo(outro_token)
+
+
+# ------------------------------------------------------------------ perguntas prontas
+def _lista_perguntas(versao):
+    return {"versao": versao, "perguntas": [{"id": "geral", "titulo": "O que posso consultar?", "texto": "Explique."}]}
+
+
+def test_licenca_ok_grava_perguntas_novas(pastas):
+    caminho = _key(pastas[0])
+    estado, dados = _ok()
+    dados["perguntas_atualizadas"] = {"versao": 900, "conteudo": _lista_perguntas(900)}
+    s = _verificar(pastas, Api({_token(caminho): (estado, dados)}))
+    assert s.liberada and s.perguntas == "versão 900 gravada (1 perguntas)"
+    assert json.loads((pastas[0] / "perguntas.json").read_text(encoding="utf-8"))["versao"] == 900
+
+
+def test_perguntas_invalidas_nao_mudam_a_licenca(pastas):
+    caminho = _key(pastas[0])
+    estado, dados = _ok()
+    dados["perguntas_atualizadas"] = {"versao": 900, "conteudo": {"versao": "x"}}
+    s = _verificar(pastas, Api({_token(caminho): (estado, dados)}))
+    assert s.liberada and s.motivo == "ok" and s.perguntas.startswith("lista recusada")
+    assert not (pastas[0] / "perguntas.json").exists()
+
+
+def test_sem_perguntas_novas_nada_muda(pastas):
+    caminho = _key(pastas[0])
+    s = _verificar(pastas, Api({_token(caminho): _ok()}))
+    assert s.liberada and s.perguntas == ""

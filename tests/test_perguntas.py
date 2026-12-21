@@ -1,0 +1,181 @@
+"""Testes das perguntas prontas: formato, lista em uso, atualização vinda da CSAPI, filtro por área e aviso."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from mcpsql import perguntas, permissoes
+
+
+def _doc(versao=2, **extra):
+    p = {"id": "vendas_mes", "titulo": "Vendas do mês", "categoria": "Vendas", "area": "vendas",
+         "texto": "Total vendido em {periodo}.",
+         "argumentos": [{"nome": "periodo", "descricao": "Mês", "padrao": "o mês atual"}]}
+    p.update(extra)
+    return {"versao": versao, "atualizado_em": "2026-12-21",
+            "perguntas": [p, {"id": "geral", "titulo": "O que posso consultar?", "texto": "Explique."}]}
+
+
+@pytest.fixture
+def pastas(tmp_path):
+    comum = tmp_path / "comum"
+    comum.mkdir()
+    padrao = tmp_path / "padrao.json"
+    padrao.write_text(json.dumps(_doc(1)), encoding="utf-8")
+    return comum, padrao, tmp_path / "copias", tmp_path / "aviso.json"
+
+
+# ------------------------------------------------------------------ formato
+def test_pacote_traz_lista_valida_com_areas_do_dicionario():
+    dados = json.loads(perguntas.PADRAO.read_text(encoding="utf-8"))
+    cat = perguntas.validar(dados, permissoes.carregar_areas().keys())
+    assert cat.versao >= 1 and cat.perguntas
+
+
+def test_validar_aceita_e_usa_categoria_geral():
+    cat = perguntas.validar(_doc())
+    assert cat.versao == 2 and cat.pergunta("geral").categoria == "Geral"
+
+
+@pytest.mark.parametrize("mudar, trecho", [
+    (lambda d: d.update(versao=0), "versao"),
+    (lambda d: d.update(versao=True), "versao"),
+    (lambda d: d.update(perguntas={}), "lista"),
+    (lambda d: d["perguntas"][1].update(id="vendas_mes"), "repetido"),
+    (lambda d: d["perguntas"][0].update(id="Vendas Mês"), "minúsculas"),
+    (lambda d: d["perguntas"][0].update(titulo="x" * 81), "80"),
+    (lambda d: d["perguntas"][0].update(texto=""), "vazio"),
+    (lambda d: d["perguntas"][0].update(texto="Vendas em {mes}."), "{mes}"),
+    (lambda d: d["perguntas"][0].update(texto="Vendas do mês."), "não aparece"),
+    (lambda d: d["perguntas"][0].update(argumentos=[{"nome": "a"}] * 6), "até 5"),
+    (lambda d: d.update(perguntas=[{"id": f"p{i}", "titulo": "t", "texto": "x"} for i in range(201)]), "200"),
+])
+def test_validar_recusa_fora_do_formato(mudar, trecho):
+    dados = _doc()
+    mudar(dados)
+    with pytest.raises(perguntas.PerguntasInvalidas, match=None) as e:
+        perguntas.validar(dados)
+    assert trecho in str(e.value)
+
+
+def test_area_desconhecida_so_e_recusada_na_publicacao():
+    dados = _doc(area="nao_existe")
+    perguntas.validar(dados)  # no MCP: aceita e esconde
+    with pytest.raises(perguntas.PerguntasInvalidas, match="nao_existe"):
+        perguntas.validar(dados, areas={"vendas"})
+
+
+def test_montar_troca_argumentos_e_usa_padrao():
+    p = perguntas.validar(_doc()).pergunta("vendas_mes")
+    assert p.montar({"periodo": "11/2026"}) == "Total vendido em 11/2026."
+    assert p.montar({}) == "Total vendido em o mês atual."
+    assert p.resumo() == "Total vendido em periodo."
+
+
+def test_montar_exige_argumento_obrigatorio():
+    p = perguntas.validar(_doc(argumentos=[{"nome": "periodo", "obrigatorio": True}])).pergunta("vendas_mes")
+    with pytest.raises(ValueError, match="periodo"):
+        p.montar({"periodo": " "})
+
+
+# ------------------------------------------------------------------ lista em uso
+def test_ler_usa_a_de_versao_maior(pastas):
+    comum, padrao, _, _ = pastas
+    assert perguntas.ler(comum, padrao).versao == 1  # sem arquivo na pasta comum: a do pacote
+    (comum / perguntas.ARQUIVO).write_text(json.dumps(_doc(5)), encoding="utf-8")
+    assert perguntas.ler(comum, padrao).versao == 5
+    padrao.write_text(json.dumps(_doc(9)), encoding="utf-8")  # pacote mais novo que a pasta comum
+    assert perguntas.ler(comum, padrao).versao == 9
+
+
+def test_ler_ignora_arquivo_invalido(pastas):
+    comum, padrao, _, _ = pastas
+    (comum / perguntas.ARQUIVO).write_text("{nao e json", encoding="utf-8")
+    assert perguntas.ler(comum, padrao).versao == 1
+    padrao.write_text("[]", encoding="utf-8")
+    assert perguntas.ler(comum, padrao) == perguntas.VAZIO
+
+
+# ------------------------------------------------------------------ atualização vinda da CSAPI
+def test_atualizacao_grava_e_guarda_copia(pastas):
+    comum, padrao, copias, _ = pastas
+    destino = comum / perguntas.ARQUIVO
+    destino.write_text(json.dumps(_doc(2)), encoding="utf-8")
+    nota = perguntas.aplicar_atualizacao({"versao": 3, "conteudo": _doc(3)}, comum, copias, padrao)
+    assert nota == "versão 3 gravada (2 perguntas)"
+    assert json.loads(destino.read_text(encoding="utf-8"))["versao"] == 3
+    (copia,) = copias.glob("perguntas_*.json")
+    assert json.loads(copia.read_text(encoding="utf-8"))["versao"] == 2
+
+
+def test_atualizacao_aceita_conteudo_em_texto_e_cria_o_arquivo(pastas):
+    comum, padrao, copias, _ = pastas
+    nota = perguntas.aplicar_atualizacao({"versao": 4, "conteudo": json.dumps(_doc(4))}, comum, copias, padrao)
+    assert "gravada" in nota and perguntas.ler(comum, padrao).versao == 4
+
+
+def test_atualizacao_ignora_versao_igual_ou_menor(pastas):
+    comum, padrao, copias, _ = pastas
+    (comum / perguntas.ARQUIVO).write_text(json.dumps(_doc(3)), encoding="utf-8")
+    assert perguntas.aplicar_atualizacao({"versao": 3, "conteudo": _doc(3)}, comum, copias, padrao) == ""
+    assert perguntas.aplicar_atualizacao({"versao": 2, "conteudo": _doc(2)}, comum, copias, padrao) == ""
+    assert not copias.exists()
+
+
+def test_atualizacao_invalida_e_recusada_sem_mexer_no_arquivo(pastas):
+    comum, padrao, copias, _ = pastas
+    destino = comum / perguntas.ARQUIVO
+    destino.write_text(json.dumps(_doc(2)), encoding="utf-8")
+    ruim = _doc(3)
+    ruim["perguntas"][0]["texto"] = ""
+    assert perguntas.aplicar_atualizacao({"versao": 3, "conteudo": ruim}, comum, copias, padrao).startswith("lista recusada")
+    assert perguntas.aplicar_atualizacao({"versao": 7, "conteudo": _doc(3)}, comum, copias, padrao).startswith("lista recusada")
+    assert perguntas.aplicar_atualizacao("lixo", comum, copias, padrao).startswith("lista recusada")
+    assert json.loads(destino.read_text(encoding="utf-8"))["versao"] == 2
+
+
+def test_atualizacao_vazia_nao_faz_nada(pastas):
+    comum, padrao, copias, _ = pastas
+    assert perguntas.aplicar_atualizacao(None, comum, copias, padrao) == ""
+
+
+def test_copias_ficam_nas_mais_novas(pastas):
+    comum, padrao, copias, _ = pastas
+    (comum / perguntas.ARQUIVO).write_text(json.dumps(_doc(2)), encoding="utf-8")
+    for v in range(3, 11):
+        assert "gravada" in perguntas.aplicar_atualizacao({"versao": v, "conteudo": _doc(v)}, comum, copias, padrao)
+    assert len(list(copias.glob("perguntas_*.json"))) == perguntas.MAX_COPIAS
+
+
+# ------------------------------------------------------------------ filtro e aviso
+def test_liberadas_esconde_area_bloqueada_e_desconhecida():
+    cat = perguntas.validar({"versao": 1, "perguntas": [
+        {"id": "a", "titulo": "A", "texto": "a", "area": "vendas"},
+        {"id": "b", "titulo": "B", "texto": "b", "area": "contas_receber"},
+        {"id": "c", "titulo": "C", "texto": "c", "area": "sumiu"},
+        {"id": "d", "titulo": "D", "texto": "d"}]})
+    ids = [p.id for p in perguntas.liberadas(cat, {"vendas", "contas_receber"}, {"contas_receber"})]
+    assert ids == ["a", "d"]
+
+
+def test_aviso_uma_vez_por_versao_e_nunca_na_lista_da_instalacao(pastas):
+    comum, padrao, copias, aviso = pastas
+    acomp = perguntas.Acompanhamento(comum, aviso, padrao)
+    assert acomp.catalogo.versao == 1 and acomp.aviso() == ""  # primeira vez do usuário: sem aviso
+    assert not acomp.atualizar()
+    perguntas.aplicar_atualizacao({"versao": 2, "conteudo": _doc(2)}, comum, copias, padrao)
+    assert acomp.atualizar() and acomp.catalogo.versao == 2
+    texto = acomp.aviso()
+    assert "versão 2" in texto and "2 perguntas" in texto
+    assert acomp.aviso() == ""
+    # outro processo (outro perfil do mesmo usuário) já não avisa de novo
+    assert perguntas.Acompanhamento(comum, aviso, padrao).aviso() == ""
+
+
+def test_acompanhamento_nao_volta_para_versao_menor(pastas):
+    comum, padrao, copias, aviso = pastas
+    (comum / perguntas.ARQUIVO).write_text(json.dumps(_doc(5)), encoding="utf-8")
+    acomp = perguntas.Acompanhamento(comum, aviso, padrao)
+    (comum / perguntas.ARQUIVO).write_text("{gravando", encoding="utf-8")  # leitura no meio de uma gravação
+    assert not acomp.atualizar() and acomp.catalogo.versao == 5

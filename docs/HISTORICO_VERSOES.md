@@ -5,6 +5,32 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 7 — 21/12/2026
+
+### Incluído
+- Perguntas prontas da CEOSoftware (`mcpsql/perguntas.py`, lista do pacote em `mcpsql/perguntas_padrao.json`, com 21 perguntas):
+  - aparecem como prompts do MCP: no Claude Desktop, no botão "+" de cada perfil; no Claude Code, como `/mcp__<perfil>__<id>`. A pergunta escolhida leva o servidor e o banco do perfil;
+  - nova ferramenta `perguntas_prontas(categoria)`, para o Codex e o Antigravity, que não mostram o menu de prompts;
+  - a pergunta de uma área sem permissão no menu do ERP não aparece; com a licença recusada, nenhuma aparece;
+  - atualização pela CSAPI: na verificação da licença o MCP manda `perguntas_versao` e, havendo versão maior publicada pelo CSLicenca, regrava `C:\CEOSoftware\mcp-ceosoftware\perguntas.json` (cópia da anterior em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\perguntas_anteriores`). Lista inválida é recusada; as perguntas nunca mudam o resultado da licença;
+  - aviso de atualização na resposta seguinte de ferramenta (`aviso_ao_usuario`), uma vez por versão e por usuário do Windows; o servidor avisa o aplicativo (`prompts/list_changed`);
+  - `situacao_licenca` mostra a versão das perguntas; log com `perguntas_atualizadas`, `perguntas_erro` e `perguntas_carregadas`.
+- `instalar.ps1`: copia a lista do pacote para a pasta comum quando ela falta, é inválida ou é mais velha, com permissão de alteração para os Usuários (como nos `.key`).
+
+### Modificado
+- `mcpsql/licenca.py`: a resposta da CSAPI aceita até 512 KB (antes 64 KB), porque pode trazer a lista de perguntas.
+- Instruções do servidor: citam a ferramenta `perguntas_prontas` e pedem para repassar o `aviso_ao_usuario`.
+- `desinstalar.ps1`: a remoção completa apaga também o `perguntas_aviso.json`.
+
+### Documentação
+- README: seção "Perguntas prontas", a ferramenta nova e o `perguntas.json` na pasta comum.
+- Guia HTML: seção "Perguntas prontas" (onde aparecem em cada aplicativo, atualização, versão instalada e erro de permissão).
+- `Requisitos MCP SQL CEOSoftware.html` e `docs/REQUISITOS_cliente.txt`: menção às perguntas prontas.
+- `docs/INTERNO_licenca.md`: como publicar, voltar atrás e manter o pacote em dia.
+- Depende da CSAPI com o campo `perguntas_atualizadas` e da `migration_csagente_v5.sql` do CSLicenca no banco CSAgente. Sem elas, o MCP funciona com a lista do pacote.
+
+---
+
 ## 26.12.21 rev. 6 — 21/12/2026
 
 ### Documentação

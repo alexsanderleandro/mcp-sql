@@ -1,0 +1,268 @@
+{
+  "versao": 1,
+  "atualizado_em": "2026-12-21",
+  "perguntas": [
+    {
+      "id": "o_que_consultar",
+      "titulo": "O que posso consultar?",
+      "categoria": "Geral",
+      "texto": "Explique de forma resumida que tipos de informação do ERP eu posso consultar com você neste banco e dê 5 exemplos de perguntas úteis para o meu dia a dia."
+    },
+    {
+      "id": "vendas_mes_vendedor",
+      "titulo": "Vendas do período por vendedor",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Mostre o total vendido por vendedor, do maior para o menor, com a quantidade de notas e a % de participação de cada um (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "vendas_comparativo_ano",
+      "titulo": "Vendas mês a mês: este ano x ano anterior",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Compare o total vendido mês a mês neste ano com os mesmos meses do ano anterior, com a variação em % de cada mês e do acumulado."
+    },
+    {
+      "id": "vendas_por_dia",
+      "titulo": "Vendas dia a dia",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Mostre as vendas dia a dia, com o total e o número de notas de cada dia, e destaque o melhor e o pior dia (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "ranking_produtos_valor",
+      "titulo": "Produtos que mais faturaram",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Liste os {quantidade} produtos que mais faturaram, com quantidade, valor, preço médio e % de participação (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "quantidade",
+          "descricao": "Quantos produtos listar. Vazio: 20",
+          "obrigatorio": false,
+          "padrao": "20"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "ranking_clientes",
+      "titulo": "Clientes que mais compraram",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Liste os {quantidade} clientes que mais compraram, por valor, com o número de notas e o ticket médio (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "quantidade",
+          "descricao": "Quantos clientes listar. Vazio: 20",
+          "obrigatorio": false,
+          "padrao": "20"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "clientes_sem_compra",
+      "titulo": "Clientes que pararam de comprar",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Liste os clientes que compraram nos últimos 12 meses mas não compram há mais de {dias} dias, com a data da última compra e o total comprado nos 12 meses, do maior para o menor.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Dias sem comprar. Vazio: 90",
+          "obrigatorio": false,
+          "padrao": "90"
+        }
+      ]
+    },
+    {
+      "id": "notas_saida_periodo",
+      "titulo": "Notas de saída emitidas",
+      "categoria": "Vendas",
+      "area": "notas_saida",
+      "texto": "Quantas notas de saída foram emitidas? Separe as autorizadas das canceladas, com o valor total de cada grupo (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "pedidos_em_aberto",
+      "titulo": "Pedidos de venda em aberto",
+      "categoria": "Vendas",
+      "area": "pedidos_venda",
+      "texto": "Liste os pedidos de venda em aberto (ainda não faturados), com cliente, data, valor e há quantos dias estão abertos, do mais antigo para o mais novo."
+    },
+    {
+      "id": "orcamentos_em_aberto",
+      "titulo": "Orçamentos em aberto",
+      "categoria": "Vendas",
+      "area": "orcamentos",
+      "texto": "Liste os orçamentos e propostas em aberto emitidos nos últimos {dias} dias, com cliente, vendedor e valor, e o total por vendedor.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Emitidos nos últimos quantos dias. Vazio: 30",
+          "obrigatorio": false,
+          "padrao": "30"
+        }
+      ]
+    },
+    {
+      "id": "comissoes_periodo",
+      "titulo": "Comissões por vendedor",
+      "categoria": "Vendas",
+      "area": "comissoes",
+      "texto": "Mostre as comissões por vendedor, com a base de cálculo e o valor da comissão (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "receber_vencidos",
+      "titulo": "Contas a receber vencidas",
+      "categoria": "Financeiro",
+      "area": "contas_receber",
+      "texto": "Mostre as contas a receber vencidas e não pagas, agrupadas por faixa de atraso (1 a 30, 31 a 60, 61 a 90 e mais de 90 dias), com a quantidade de títulos e o valor de cada faixa. Depois liste os 10 clientes com maior valor vencido."
+    },
+    {
+      "id": "receber_a_vencer",
+      "titulo": "Recebimentos previstos",
+      "categoria": "Financeiro",
+      "area": "contas_receber",
+      "texto": "Quanto temos a receber nos próximos {dias} dias? Mostre o total por semana e os 10 maiores títulos.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Próximos quantos dias. Vazio: 30",
+          "obrigatorio": false,
+          "padrao": "30"
+        }
+      ]
+    },
+    {
+      "id": "pagar_a_vencer",
+      "titulo": "Contas a pagar dos próximos dias",
+      "categoria": "Financeiro",
+      "area": "contas_pagar",
+      "texto": "Liste as contas a pagar que vencem nos próximos {dias} dias, com fornecedor, vencimento e valor, e o total por dia.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Próximos quantos dias. Vazio: 7",
+          "obrigatorio": false,
+          "padrao": "7"
+        }
+      ]
+    },
+    {
+      "id": "pagar_vencidas",
+      "titulo": "Contas a pagar em atraso",
+      "categoria": "Financeiro",
+      "area": "contas_pagar",
+      "texto": "Liste as contas a pagar vencidas e não pagas, com fornecedor, vencimento, dias de atraso e valor, e o total em atraso."
+    },
+    {
+      "id": "saldo_caixa_bancos",
+      "titulo": "Saldo de caixa e bancos",
+      "categoria": "Financeiro",
+      "area": "caixa_bancos",
+      "texto": "Mostre o saldo atual de cada conta de caixa e banco e o total geral."
+    },
+    {
+      "id": "movimento_caixa_periodo",
+      "titulo": "Entradas e saídas de caixa e bancos",
+      "categoria": "Financeiro",
+      "area": "caixa_bancos",
+      "texto": "Resuma as entradas e saídas de caixa e bancos por conta, com o saldo do período (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "estoque_abaixo_minimo",
+      "titulo": "Produtos abaixo do estoque mínimo",
+      "categoria": "Estoque",
+      "area": "estoque_saldo",
+      "texto": "Liste os produtos com saldo de estoque abaixo do estoque mínimo cadastrado, com o saldo, o mínimo e quanto falta."
+    },
+    {
+      "id": "valor_estoque",
+      "titulo": "Valor do estoque",
+      "categoria": "Estoque",
+      "area": "estoque_saldo",
+      "texto": "Qual é o valor total do estoque atual pelo custo? Mostre também o valor por grupo de produto."
+    },
+    {
+      "id": "produtos_sem_saida",
+      "titulo": "Produtos parados no estoque",
+      "categoria": "Estoque",
+      "area": "estoque_movimento",
+      "texto": "Liste os produtos com saldo em estoque que não tiveram saída nos últimos {dias} dias, com o saldo e a data da última saída.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Dias sem saída. Vazio: 90",
+          "obrigatorio": false,
+          "padrao": "90"
+        }
+      ]
+    },
+    {
+      "id": "compras_por_fornecedor",
+      "titulo": "Compras por fornecedor",
+      "categoria": "Compras",
+      "area": "notas_entrada",
+      "texto": "Mostre o total das notas de entrada por fornecedor, do maior para o menor, com a quantidade de notas (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    }
+  ]
+}

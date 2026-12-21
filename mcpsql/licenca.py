@@ -41,7 +41,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from mcpsql import cofre
+from mcpsql import cofre, perguntas
 from mcpsql.configuracao import pasta_padrao, sufixo_perfil
 
 URL_API = "https://cscollectapi.onrender.com/csagente/validar-licenca"
@@ -53,7 +53,7 @@ MAX_ARQUIVO = 64 * 1024
 _log = logging.getLogger(__name__)
 PASTA_COPIAS = "licencas_anteriores"  # dentro da pasta do registro, uma por usuário do Windows
 MAX_COPIAS = 10                       # cópias guardadas de cada .key
-MAX_RESPOSTA = 64 * 1024
+MAX_RESPOSTA = 512 * 1024  # a resposta pode trazer a lista de perguntas prontas (até 256 KB)
 VERSAO_REGISTRO = 1
 SEM_VALIDADE = date(9999, 12, 31)
 
@@ -89,6 +89,7 @@ class Situacao:
     validade: Optional[str] = None
     arquivo: str = ""
     nome_cliente: str = ""
+    perguntas: str = ""  # o que aconteceu com a lista de perguntas prontas mandada pela CSAPI ("" = nada)
 
     def para_dict(self) -> Dict[str, Any]:
         """Forma mostrada pela ferramenta situacao_licenca e gravada no log."""
@@ -236,14 +237,22 @@ def ler_licencas(pasta: Optional[Path] = None) -> Tuple[List[ArquivoLicenca], Li
 
 # ------------------------------------------------------------------ CSAPI
 def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_API,
-                  url: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
-    """Valida na CSAPI. Devolve ("ok", resposta), ("negada", resposta) ou ("sem_conexao", {"mensagem": ...})."""
+                  url: Optional[str] = None, perguntas_versao: Optional[int] = None) -> Tuple[str, Dict[str, Any]]:
+    """Valida na CSAPI. Devolve ("ok", resposta), ("negada", resposta) ou ("sem_conexao", {"mensagem": ...}).
+
+    Manda também a versão das perguntas prontas em uso: havendo uma mais nova, a resposta traz perguntas_atualizadas."""
     url = url or URL_API
     try:
         from version import VERSION  # version.py fica na pasta do programa, fora do pacote
     except ImportError:
         VERSION = "?"
-    corpo = json.dumps({"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token}).encode()
+    if perguntas_versao is None:
+        try:
+            perguntas_versao = perguntas.versao_local()
+        except Exception:  # as perguntas nunca atrapalham a licença
+            perguntas_versao = 0
+    corpo = json.dumps({"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token,
+                        "perguntas_versao": perguntas_versao}).encode()
     req = urllib.request.Request(url, data=corpo, method="POST", headers={
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"mcp-sql/{VERSION}"})
     try:
@@ -386,8 +395,11 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                 gravar_registro(registro, hoje, cnpj, usuario, lic.token, validade)
             except OSError:
                 pass  # sem o registro, só a tolerância sem conexão deixa de valer hoje
+            # Perguntas prontas novas (só chegam com a licença validada); nunca mudam a situação da licença
+            nota_perguntas = perguntas.aplicar_atualizacao(dados.get("perguntas_atualizadas"), pasta,
+                                                           registro.parent / perguntas.PASTA_COPIAS)
             return Situacao(True, "ok", "Licença válida." + nota, hoje, validade, lic.caminho.name,
-                            str(dados.get("nome_cliente") or ""))
+                            str(dados.get("nome_cliente") or ""), nota_perguntas)
         if estado == "negada":
             apagar_registro(registro, lic.token)
             negada = negada or (lic, dados)
@@ -457,7 +469,8 @@ def verificar_empresas(empresas: Sequence[Tuple[str, str]], usuario: str, *, hoj
     return Situacao(True, tolerancia.motivo if tolerancia else "ok",
                     (tolerancia.mensagem if tolerancia else "Licença válida")
                     + ("" if tolerancia else f" para as {len(empresas)} empresas."),
-                    liberadas[0].dia, validades[0] if validades else None, arquivos, liberadas[0].nome_cliente)
+                    liberadas[0].dia, validades[0] if validades else None, arquivos, liberadas[0].nome_cliente,
+                    next((s.perguntas for s in liberadas if s.perguntas), ""))
 
 
 class ControleLicenca:

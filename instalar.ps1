@@ -31,6 +31,7 @@
 
   Pasta comum C:\CEOSoftware\mcp-ceosoftware (criada sem administrador, se o usuario puder):
     instalacao.json            servidor e banco; so quem gravou e os administradores alteram
+    perguntas.json             perguntas prontas da CEOSoftware (copiadas do pacote; a CSAPI manda as novas)
     *.key                      licenca do CSAgente (Anthropic/OpenAI/Google) gerada pelo CSLicenca; sem ela
                                o MCP fica indisponivel. -Licenca copia o arquivo com as permissoes certas
     Logs\mcp-sql_<usuario>.log logs de acesso, um por usuario
@@ -416,6 +417,55 @@ function Copy-Licenca([string]$origem) {
     }
     Write-Host "Licenca copiada para $destino" -ForegroundColor Green
     return $true
+}
+
+function Copy-PerguntasProntas {
+    <#
+    .SYNOPSIS
+    Copia as perguntas prontas do pacote (mcpsql\perguntas_padrao.json) para a pasta comum (perguntas.json).
+    .DESCRIPTION
+    So copia quando o arquivo da pasta comum nao existe, e invalido ou tem versao menor que a do pacote (a CSAPI
+    pode ja ter trazido uma lista mais nova). O grupo Usuarios recebe (R,W), como nos .key: o MCP de qualquer usuario
+    regrava o arquivo quando a CEOSoftware publica uma lista nova (sem apagar, renomear ou mudar permissoes).
+    #>
+    $origem = Join-Path $PSScriptRoot "mcpsql\perguntas_padrao.json"
+    $destino = Join-Path $pastaMcp "perguntas.json"
+    if (-not (Test-Path -LiteralPath $origem)) { return }
+    $versaoPacote = 0
+    $versaoAtual = 0
+    try { $versaoPacote = [int](Get-Content -LiteralPath $origem -Raw -Encoding UTF8 | ConvertFrom-Json).versao } catch { return }
+    $existia = Test-Path -LiteralPath $destino
+    if ($existia) {
+        try { $versaoAtual = [int](Get-Content -LiteralPath $destino -Raw -Encoding UTF8 | ConvertFrom-Json).versao } catch { $versaoAtual = 0 }
+    }
+    if ($versaoAtual -ge $versaoPacote) {
+        Write-Host "Perguntas prontas: versao $versaoAtual em $destino" -ForegroundColor Green
+    } else {
+        try {
+            # WriteAllBytes troca o conteudo e mantem as permissoes do arquivo que ja existia
+            [IO.File]::WriteAllBytes($destino, [IO.File]::ReadAllBytes($origem))
+            Write-Host "Perguntas prontas: versao $versaoPacote copiada para $destino" -ForegroundColor Green
+        } catch {
+            Write-Host "AVISO: nao foi possivel copiar as perguntas prontas para $destino ($($_.Exception.Message)). Vale a lista do pacote." -ForegroundColor Yellow
+            return
+        }
+    }
+    if (-not $existia) {
+        $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $ErrorActionPreference = "Continue"
+        icacls $destino /inheritance:r /grant:r "*${eu}:(F)" "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(R,W)" *> $null
+        $ErrorActionPreference = "Stop"
+    } elseif (-not (Test-UsuariosAlteram $destino)) {
+        $ErrorActionPreference = "Continue"
+        icacls $destino /grant "*S-1-5-32-545:(R,W)" *> $null
+        $ok = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = "Stop"
+        if (-not $ok) {
+            Write-Host "AVISO: as perguntas prontas nao se atualizam sozinhas para os outros usuarios desta maquina." -ForegroundColor Yellow
+            Write-Host "Rode o instalador com o usuario que instalou primeiro (ou como administrador) para liberar." -ForegroundColor Yellow
+            $script:avisos++
+        }
+    }
 }
 
 function Test-UsuariosAlteram([string]$caminho) {
@@ -1237,6 +1287,8 @@ if ($keys.Count -gt 0) {
     Write-Host "ate a licenca ser copiada:  .\instalar.ps1 -SomenteConfigurar -Licenca <arquivo .key do CSLicenca>" -ForegroundColor Yellow
     $script:avisos++
 }
+# Perguntas prontas (lista da CEOSoftware, atualizada depois pela CSAPI)
+if (Test-Path -LiteralPath $pastaMcp) { Copy-PerguntasProntas }
 
 # Passos 5 a 8 so para o perfil desta execucao (nenhum quando so atualiza o programa)
 if (-not $somentePrograma) {

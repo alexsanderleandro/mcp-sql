@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.21 rev. 6
+> Versão: 26.12.21 rev. 7
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -258,6 +258,7 @@ O instalador cria esta pasta, sem precisar de administrador quando o usuário po
 |---|---|---|
 | `instalacao.json` | servidor SQL e banco informados no formulário (sem senha), com data e usuário que gravou | só quem gravou e os administradores; os outros usuários só leem |
 | `*.key` | licença do CSAgente do tipo `Anthropic/OpenAI/Google` (ver "Licença") | só quem copiou e os administradores; os outros usuários só leem |
+| `perguntas.json` | perguntas prontas da CEOSoftware (ver "Perguntas prontas") | os usuários alteram o conteúdo (o MCP regrava quando chega uma versão nova); não apagam nem mudam as permissões |
 | `Logs\mcp-sql_<usuario>.log` | logs de acesso: um arquivo por usuário do Windows, que gira a cada 5 MB e guarda 5 cópias | cada usuário só o próprio; os administradores leem todos |
 | `Logs\instalacoes.log` | histórico de instalações, reconfigurações e desinstalações | os usuários só acrescentam linhas; não apagam nem alteram o histórico |
 
@@ -351,7 +352,8 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | `descrever_tabela(nome_tabela, colunas)` | Colunas no formato `Nome tipo` (`?` = aceita nulo). Aceita até 5 tabelas separadas por vírgula, e `colunas` (ex.: `'valor,data'`) devolve só as colunas que casam; se nenhuma casar, vêm todas. |
 | `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. Resultado maior que o limite: vem só o começo, com `total_linhas` (contado no banco, sem mandar as linhas para a IA) e um `aviso` que orienta a IA a explicar ao usuário e oferecer a planilha. |
 | `exportar_consulta(query, nome_arquivo)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. A IA só chama depois que o usuário confirma. |
-| `situacao_licenca()` | Situação da licença (ver "Licença"), o uso de hoje e as áreas sem permissão no ERP (`permissoes_erp`). |
+| `perguntas_prontas(categoria)` | As perguntas prontas da CEOSoftware que o usuário pode usar (id, título, categoria, texto e argumentos), sem as de áreas do ERP sem permissão. Para os aplicativos que não mostram o menu de prompts (ver "Perguntas prontas"). |
+| `situacao_licenca()` | Situação da licença (ver "Licença"), o uso de hoje, as áreas sem permissão no ERP (`permissoes_erp`) e a versão das perguntas prontas. |
 
 - **Conhecimento do ERP:** `mcpsql/conhecimento_erp.md` vai nas instruções do servidor, depois do aviso de segurança. Ele diz quais views usar (`cns...`) e as regras de empresa e de ranking. É cópia do `CSAgente/backend/conhecimento_erp.md`: altere os dois juntos (um teste compara os arquivos quando o CSAgente está ao lado do mcp-sql).
 - **Colunas das views principais:** ao abrir, o servidor lê do banco as colunas das views citadas no conhecimento do ERP e as põe nas instruções, para a IA consultá-las sem chamar o `descrever_tabela`. Só os nomes, sem as colunas sensíveis. Views com mais de 60 colunas (ex.: `cnsclientes`) aparecem só com a contagem. No banco de teste foram cerca de 2.300 caracteres a mais nas instruções, que vão para o cache. A leitura dessas colunas e das áreas do ERP sem permissão roda em segundo plano: o servidor atende o aplicativo de IA sem esperar o banco, e a resposta do `initialize` (que leva as instruções) espera essas leituras no máximo 3 s. Com o banco lento ou fora do ar, as instruções saem sem as duas listas, o log registra `colunas_instrucoes` com o motivo, e o servidor sobe do mesmo jeito; as ferramentas conferem as permissões a cada chamada e, se o banco não responder, devolvem o erro.
@@ -369,6 +371,24 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
     Group-Object Ferramenta | ForEach-Object { [pscustomobject]@{ Ferramenta = $_.Name; Chamadas = $_.Count
                                                                   Caracteres = ($_.Group | Measure-Object Caracteres -Sum).Sum } }
   ```
+
+### Perguntas prontas
+
+A CEOSoftware mantém uma lista de perguntas prontas (ex.: "Contas a receber vencidas", "Produtos que mais faturaram"), que o usuário escolhe em vez de digitar:
+
+| Aplicativo | Onde aparecem |
+|---|---|
+| Claude Desktop | Botão **+** da conversa, no item de cada perfil (`mcp-sql-ceosoftware-<perfil>`). Perguntas com argumentos (período, quantidade) abrem um formulário; vazio usa o padrão. |
+| Claude Code | Comandos `/mcp__mcp-sql-ceosoftware-<perfil>__<id>` (ex.: `/mcp__mcp-sql-ceosoftware-matriz__receber_vencidos`). |
+| Codex e Antigravity | Pedindo "quais perguntas prontas existem?": a IA usa a ferramenta `perguntas_prontas`. Esses aplicativos não mostram o menu de prompts do MCP. |
+
+- **Permissões:** a pergunta com área (`area`, a chave de `mcpsql/areas_erp.json`) some para quem não tem a área no ERP; sem área, aparece para todos. Com a licença recusada, nenhuma aparece.
+- **Perfil:** a pergunta escolhida no menu de um perfil leva o servidor e o banco dele, e a IA consulta por esse perfil.
+- **Arquivos:** a lista em uso é `C:\CEOSoftware\mcp-ceosoftware\perguntas.json`, comum aos usuários da máquina. O instalador copia a do pacote (`mcpsql\perguntas_padrao.json`) quando ela falta ou é mais velha, e dá aos Usuários permissão de alterar o conteúdo, como nos `.key`. Se o arquivo faltar ou for inválido, vale a do pacote.
+- **Atualização:** a CEOSoftware publica uma versão nova na aba "Perguntas prontas" do CSLicenca (tabela `csagente_perguntas` do banco CSAgente). Na verificação da licença (ao abrir o aplicativo e na virada do dia), o MCP manda à CSAPI a versão que tem e, se houver uma maior, regrava o `perguntas.json`, guardando a anterior em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\perguntas_anteriores` (5 cópias). Uma lista inválida é recusada e a atual continua. As perguntas nunca mudam o resultado da licença.
+- **Aviso ao usuário:** depois da atualização, a próxima resposta de ferramenta leva `aviso_ao_usuario`, que a IA repassa: uma vez por versão e por usuário do Windows (`perguntas_aviso.json`), mesmo com vários perfis. A lista que veio na instalação não gera aviso. O Claude Desktop pode só mostrar as perguntas novas no menu depois de reabrir.
+- **Log:** `perguntas_atualizadas` (lista nova gravada), `perguntas_erro` (lista recusada ou sem permissão para regravar) e `perguntas_carregadas` (o perfil passou a usar a lista nova).
+- **Formato:** veja o início de `mcpsql/perguntas.py`. Até 200 perguntas; `id` com letras minúsculas sem acento, números e `_`; título até 80 caracteres e texto até 2.000; até 5 argumentos por pergunta, usados no texto como `{nome}`.
 
 ## Segurança em camadas
 

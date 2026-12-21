@@ -79,10 +79,10 @@ if (-not $Perfil) {
     $nomesRemover += @($perfisExtras | ForEach-Object { "$nomeBase-$_" })
 }
 # Arquivos da configuracao a remover: os do perfil, ou todos (config*.json, licenca*.json, a contagem de uso
-# uso*.json com a trava .lock, e os .tmp)
+# uso*.json com a trava .lock, os .tmp e a ultima versao das perguntas prontas avisada ao usuario)
 $sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
 $filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp", "licenca$sufixoPerfil.empresa*.json", "uso$sufixoPerfil.json", "uso$sufixoPerfil.tmp", "uso$sufixoPerfil.lock") }
-                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp", "uso*.json", "uso*.tmp", "uso*.lock") })
+                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp", "uso*.json", "uso*.tmp", "uso*.lock", "perguntas_aviso.json") })
 
 function Test-Administrador {
     <#

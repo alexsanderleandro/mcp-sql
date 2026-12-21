@@ -940,6 +940,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "feitas nesta conversa. "
         "Lista maior que o limite de uma resposta: explique ao usuário que veio só uma parte e ofereça "
         "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
+        "Há perguntas prontas da CEOSoftware: se o usuário perguntar quais existem, use perguntas_prontas; se uma "
+        "resposta de ferramenta trouxer aviso_ao_usuario, repasse o aviso a ele. "
         "O uso depende de licença válida, conferida ao abrir o aplicativo e a cada dia: se uma ferramenta "
         "responder que o MCP está indisponível por licença, informe o motivo ao usuário (situacao_licenca "
         "mostra os detalhes) e não tente contornar."

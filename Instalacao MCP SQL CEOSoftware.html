@@ -91,6 +91,7 @@
   <a href="#perfis">Perfis</a>
   <a href="#limites">Limites</a>
   <a href="#permissoes">Permissões</a>
+  <a href="#perguntas">Perguntas prontas</a>
   <a href="#erros">Se algo der errado</a>
   <a href="#onde">Onde ficam as coisas</a>
 </div></nav>
@@ -488,6 +489,26 @@ REVERT;</pre></div>
   <div class="box warn"><b class="t">"Permissões ERP: AVISO: não foi possível ler as permissões"</b>Enquanto o MCP não conseguir ler o menu do ERP, a IA não consulta nenhuma área. Confira a conexão com o SQL Server com o <code>--testar</code>; o MCP tenta de novo a cada minuto.</div>
 </section>
 
+<section class="card" id="perguntas">
+  <h2>Perguntas prontas <span class="tag">para explicar ao usuário</span></h2>
+  <p>A CEOSoftware mantém uma lista de perguntas prontas (ex.: "Contas a receber vencidas", "Produtos que mais faturaram") que o usuário escolhe em vez de digitar. Ela vai no pacote e o instalador a copia para a pasta comum.</p>
+  <table>
+    <tr><th>Aplicativo</th><th>Onde o usuário encontra</th></tr>
+    <tr><td>Claude Desktop</td><td>Botão <b>+</b> da conversa, no item do perfil (ex.: <code>mcp-sql-ceosoftware-matriz</code>). Perguntas com período ou quantidade abrem um formulário; deixar vazio usa o padrão (ex.: mês atual).</td></tr>
+    <tr><td>Claude Code</td><td>Digitando <code>/mcp__</code> e escolhendo a pergunta do perfil (ex.: <code>/mcp__mcp-sql-ceosoftware-matriz__receber_vencidos</code>).</td></tr>
+    <tr><td>Codex e Antigravity</td><td>Perguntando <b>"quais perguntas prontas existem?"</b>. A IA mostra a lista e faz a que o usuário escolher.</td></tr>
+  </table>
+  <div class="box info"><b class="t">Como explicar ao usuário</b>Cada perfil tem as suas perguntas: escolhida no item de um perfil, a pergunta é feita naquele servidor e banco. As perguntas de áreas que o usuário não acessa no ERP (veja <a href="#permissoes">Permissões</a>) não aparecem para ele.</div>
+
+  <h3>Atualização</h3>
+  <p>A CEOSoftware publica uma versão nova na aba <b>"Perguntas prontas"</b> do CSLicenca. Na verificação da licença (ao abrir o aplicativo de IA e na virada do dia), o MCP baixa a versão nova e troca o arquivo da máquina, sem reinstalar. A IA avisa o usuário uma vez, na resposta seguinte: "as perguntas prontas foram atualizadas...".</p>
+  <div class="box warn"><b class="t">As perguntas novas não aparecem no menu</b>O Claude Desktop pode só mostrar a lista nova depois de reabrir: feche pela bandeja (Sair) e abra de novo. No Codex e no Antigravity, a lista nova vale na hora.</div>
+
+  <h3>Como ver a versão instalada</h3>
+  <p>Peça à IA a situação da licença (ferramenta <code>situacao_licenca</code>): o item <b>perguntas_prontas</b> mostra a versão e quantas perguntas a lista tem. O arquivo fica em <code>C:\CEOSoftware\mcp-ceosoftware\perguntas.json</code>; as listas substituídas ficam em <code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\perguntas_anteriores</code>.</p>
+  <div class="box warn"><b class="t">Log com "perguntas_erro ... sem permissão para regravar"</b>O arquivo da máquina foi criado sem a permissão de alteração para os usuários. Rode o instalador de novo com o usuário que instalou primeiro (ou como administrador), como no <a href="#p4">passo 4</a>.</div>
+</section>
+
 <section class="card" id="erros">
   <h2>Se algo der errado</h2>
 
@@ -545,7 +566,7 @@ REVERT;</pre></div>
     <tr><th>O quê</th><th>Onde</th></tr>
     <tr><td>Programa</td><td><code>C:\CEOSoftware\mcp-sql</code></td></tr>
     <tr><td>Configuração do usuário</td><td><code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_&lt;perfil&gt;.json</code></td></tr>
-    <tr><td>Licença e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
+    <tr><td>Licença, perguntas prontas e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
     <tr><td>Planilhas exportadas</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga)</span></td></tr>
   </table>
 </section>

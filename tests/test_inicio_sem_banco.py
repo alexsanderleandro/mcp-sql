@@ -200,6 +200,8 @@ def test_servidor_sobe_e_responde_com_o_banco_travado(tmp_path):
         assert r[0] - inicio < 9
         instrucoes = r[1]["result"]["instructions"]
         assert "SOMENTE LEITURA" in instrucoes and "Colunas das views principais" not in instrucoes
+        # Perguntas prontas: o aplicativo é avisado quando a lista muda
+        assert r[1]["result"]["capabilities"]["prompts"]["listChanged"] is True
         enviar({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
         # Ferramenta que depende do banco (licença ainda lendo o CNPJ) e, enquanto ela espera, ping e tools/list.
@@ -213,6 +215,10 @@ def test_servidor_sobe_e_responde_com_o_banco_travado(tmp_path):
         enviar({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
         r = _esperar(fila, pendentes, 3, 15)
         assert r is not None and r[0] - pedido_lista < 7 and r[1]["result"]["tools"]
+        assert "perguntas_prontas" in {t["name"] for t in r[1]["result"]["tools"]}
+        enviar({"jsonrpc": "2.0", "id": 4, "method": "prompts/list", "params": {}})
+        r = _esperar(fila, pendentes, 4, 30)
+        assert r is not None and isinstance(r[1]["result"]["prompts"], list)
 
         r = _esperar(fila, pendentes, 1, 60)
         assert r is not None, "a ferramenta não respondeu"

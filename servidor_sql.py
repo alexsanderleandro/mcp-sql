@@ -23,6 +23,11 @@ Início sem esperar o banco: nada é lido do banco antes de o servidor atender o
 principais e as áreas do ERP sem permissão (que entram nas instruções) são lidas em segundo plano, e o initialize
 espera por elas no máximo ESPERA_INSTRUCOES segundos; com o banco lento ou fora do ar, as instruções saem sem as
 duas listas e o servidor sobe do mesmo jeito (antes, o aplicativo de IA desistia do servidor por tempo esgotado).
+
+Perguntas prontas (mcpsql/perguntas.py): a lista da CEOSoftware aparece como prompts do MCP (menu de perguntas do
+aplicativo) e na ferramenta perguntas_prontas, sem as perguntas de áreas do ERP sem permissão. A lista nova chega
+na verificação da licença; o servidor relê o arquivo a cada chamada, avisa o aplicativo (prompts/list_changed) e
+manda, uma vez por usuário do Windows, o aviso de atualização na resposta da próxima ferramenta.
 """
 
 from __future__ import annotations
@@ -38,11 +43,11 @@ import anyio
 from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.stdio import stdio_server
-from mcp.types import ToolAnnotations
+from mcp.types import GetPromptResult, Prompt, PromptArgument, ToolAnnotations
 
-from mcpsql import configuracao, licenca, permissoes, uso
+from mcpsql import configuracao, licenca, perguntas, permissoes, uso
 from mcpsql.servidor import (
-    Ferramentas, LeiturasIniciais, criar_log_auditoria, destinos_log_padrao, instrucoes,
+    Ferramentas, LeiturasIniciais, criar_log_auditoria, destinos_log_padrao, instrucoes, nome_servidor_mcp,
 )
 from version import VERSION
 
@@ -110,6 +115,10 @@ def _registrar_licenca(s: licenca.Situacao) -> None:
     nivel = 20 if s.liberada else 30  # INFO / WARNING
     FERRAMENTAS._auditar(nivel, "licenca", liberada=s.liberada, motivo=s.motivo, validade=s.validade or "",
                          arquivo=s.arquivo, mensagem=s.mensagem)
+    if s.perguntas:  # lista de perguntas prontas mandada pela CSAPI: gravada ou recusada
+        gravada = "gravada" in s.perguntas
+        FERRAMENTAS._auditar(20 if gravada else 30, "perguntas_atualizadas" if gravada else "perguntas_erro",
+                             mensagem=s.perguntas)
 
 
 # Sem configuração não há CNPJ nem usuário: as ferramentas já respondem com o erro de configuração.
@@ -120,6 +129,8 @@ CONTROLE: Optional[licenca.ControleLicenca] = (
 # O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
 # aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.
 _LISTA_COMPLETA = True
+# Perguntas prontas em uso (arquivo comum da máquina, relido quando muda)
+PERGUNTAS = perguntas.Acompanhamento()
 
 
 def _json(obj: Any) -> str:
@@ -160,6 +171,7 @@ async def _avisar_mudanca(ctx: Context, s: Optional[licenca.Situacao]) -> None:
 async def _bloqueio_licenca(ctx: Context) -> Optional[str]:
     """Motivo para recusar a ferramenta de consulta por causa da licença (None = liberada)."""
     _identificar_cliente(ctx)
+    await _acompanhar_perguntas(ctx)
     if CONTROLE is None:
         return None
     s = await _situacao(ESPERA_FERRAMENTA)
@@ -172,8 +184,83 @@ async def _bloqueio_licenca(ctx: Context) -> Optional[str]:
     return None
 
 
+async def _acompanhar_perguntas(ctx: Optional[Context]) -> None:
+    """Relê as perguntas prontas se o arquivo mudou (atualização da CSAPI, feita por este ou por outro perfil) e
+    pede ao aplicativo para listar os prompts de novo."""
+    if not PERGUNTAS.atualizar():
+        return
+    cat = PERGUNTAS.catalogo
+    FERRAMENTAS._auditar(20, "perguntas_carregadas", versao=cat.versao, total=len(cat.perguntas))
+    if ctx is not None:
+        try:
+            await ctx.session.send_prompt_list_changed()
+        except Exception:  # aplicativo que não aceita o aviso: a lista nova vale ao reabrir
+            pass
+
+
+def _com_aviso(resultado: str) -> str:
+    """Acrescenta à resposta da ferramenta o aviso de perguntas atualizadas (uma vez por usuário do Windows)."""
+    aviso = PERGUNTAS.aviso()
+    if not aviso:
+        return resultado
+    try:
+        dados = json.loads(resultado)
+        if isinstance(dados, dict):
+            return _json({"aviso_ao_usuario": aviso, **dados})
+    except ValueError:
+        pass
+    return f"{aviso}\n\n{resultado}"
+
+
+def _perguntas_liberadas() -> List[perguntas.Pergunta]:
+    """Perguntas que este usuário pode ver: sem as de áreas do ERP sem permissão. Roda numa thread (as permissões
+    podem ser lidas do banco). Sem configuração válida, nenhuma."""
+    cat = PERGUNTAS.catalogo
+    if CFG is None or not cat.perguntas:
+        return []
+    areas = FERRAMENTAS._areas
+    bloqueadas: set = set()
+    if any(p.area for p in cat.perguntas):
+        nomes = set(FERRAMENTAS.permissoes_erp().bloqueadas)
+        bloqueadas = {k for k, a in areas.items() if permissoes.nome_completo(a) in nomes}
+    return perguntas.liberadas(cat, areas.keys(), bloqueadas)
+
+
+def _texto_prompt(p: perguntas.Pergunta, valores: Optional[dict]) -> str:
+    """Mensagem que o aplicativo coloca na conversa: a pergunta com o perfil (servidor e banco) dela."""
+    texto = p.montar(valores)
+    if CFG is None:
+        return texto
+    c = CFG.conexao
+    return (f"{texto}\n\n(Pergunta pronta \"{p.titulo}\": consulte pelo {nome_servidor_mcp(PERFIL)}, servidor "
+            f"{c.servidor}, banco {c.banco}.)")
+
+
 class ServidorLicenciado(MCPServer):
-    """MCPServer que esconde as ferramentas de consulta quando a licença foi recusada."""
+    """MCPServer que esconde as ferramentas de consulta quando a licença foi recusada e serve as perguntas prontas
+    como prompts."""
+
+    async def _prompts_liberados(self) -> List[perguntas.Pergunta]:
+        """Perguntas visíveis: nenhuma com a licença recusada hoje."""
+        await _acompanhar_perguntas(None)
+        if CONTROLE is not None:
+            s = await _situacao(ESPERA_LISTA)
+            if s is not None and not s.liberada:
+                return []
+        return await anyio.to_thread.run_sync(_perguntas_liberadas)
+
+    async def list_prompts(self):
+        return [Prompt(name=p.id, title=p.titulo, description=f"{p.categoria}: {p.resumo()}"[:300],
+                       arguments=[PromptArgument(name=a.nome, description=a.descricao or None, required=a.obrigatorio)
+                                  for a in p.argumentos] or None)
+                for p in await self._prompts_liberados()]
+
+    async def get_prompt(self, name, arguments=None, context=None):
+        p = next((x for x in await self._prompts_liberados() if x.id == name), None)
+        if p is None:
+            raise ValueError(f"Pergunta pronta não disponível: {name}")
+        return GetPromptResult(description=p.titulo, messages=[
+            {"role": "user", "content": {"type": "text", "text": _texto_prompt(p, arguments)}}])
 
     async def list_tools(self):
         """Todas as ferramentas, ou só a situacao_licenca quando a licença já foi recusada hoje."""
@@ -197,7 +284,7 @@ class ServidorLicenciado(MCPServer):
             colunas, areas = await anyio.to_thread.run_sync(LEITURAS.aguardar, ESPERA_INSTRUCOES)
             servidor.instructions = _instrucoes(colunas, areas)
             await servidor.run(leitura, escrita, servidor.create_initialization_options(
-                notification_options=NotificationOptions(tools_changed=True)))
+                notification_options=NotificationOptions(tools_changed=True, prompts_changed=True)))
 
 
 # Colunas das views principais (evita o descrever_tabela delas em cada conversa) e áreas do ERP sem permissão:
@@ -220,7 +307,7 @@ async def listar_tabelas(ctx: Context, filtro: str = "") -> str:
     'cnsreceber', 'cliente'): sem filtro, num banco grande, vem só um resumo."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return await anyio.to_thread.run_sync(FERRAMENTAS.listar_tabelas, filtro)
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.listar_tabelas, filtro))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
@@ -230,7 +317,7 @@ async def descrever_tabela(ctx: Context, nome_tabela: str, colunas: str = "") ->
     interessam. Colunas de dados pessoais são omitidas."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return await anyio.to_thread.run_sync(FERRAMENTAS.descrever_tabela, nome_tabela, colunas)
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.descrever_tabela, nome_tabela, colunas))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
@@ -242,7 +329,7 @@ async def consultar_sql(ctx: Context, query: str) -> str:
     Resultado maior que o limite: vem só o começo, com `total_linhas` e um `aviso` do que dizer ao usuário."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return await anyio.to_thread.run_sync(FERRAMENTAS.consultar_sql, query)
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.consultar_sql, query))
 
 
 @mcp.tool(annotations=EXPORTACAO)
@@ -255,7 +342,28 @@ async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "") ->
     do conteúdo (ex.: 'produtos_ncm'); data e hora são acrescentadas."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo)
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo))
+
+
+@mcp.tool(annotations=SOMENTE_LEITURA)
+async def perguntas_prontas(ctx: Context, categoria: str = "") -> str:
+    """Perguntas prontas da CEOSoftware que o usuário pode usar (as de áreas do ERP sem permissão ficam de fora).
+    Use quando ele perguntar quais perguntas prontas existem: mostre título e categoria e, quando ele escolher,
+    faça a pergunta escolhida trocando cada {argumento} do texto pelo que ele informar (pergunte o que faltar;
+    vazio usa o padrão). `categoria`: parte do nome da categoria (ex.: 'vendas') para listar só ela."""
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    lista = await anyio.to_thread.run_sync(_perguntas_liberadas)
+    filtro = categoria.strip().casefold()
+    if filtro:
+        lista = [x for x in lista if filtro in x.categoria.casefold()]
+    cat = PERGUNTAS.catalogo
+    return _com_aviso(_json({
+        "versao": cat.versao, "atualizado_em": cat.atualizado_em, "total": len(lista),
+        "perguntas": [{"id": x.id, "titulo": x.titulo, "categoria": x.categoria, "texto": x.texto,
+                       **({"argumentos": [{"nome": a.nome, "descricao": a.descricao, "obrigatorio": a.obrigatorio,
+                                           "padrao": a.padrao} for a in x.argumentos]} if x.argumentos else {})}
+                      for x in lista]}))
 
 
 @mcp.tool(annotations=CONSULTA_LICENCA)
@@ -264,6 +372,7 @@ async def situacao_licenca(ctx: Context) -> str:
     fazer, e o uso de hoje (teto de linhas por dia e de consultas por minuto). Quando a licença está
     recusada, verifica de novo na hora (ex.: depois de copiar o .key novo)."""
     _identificar_cliente(ctx)
+    await _acompanhar_perguntas(ctx)
     if CONTROLE is None:
         return _json({"liberada": False, "mensagem": ERRO_CONFIG})
     s = await _situacao(ESPERA_FERRAMENTA)
@@ -283,7 +392,10 @@ async def situacao_licenca(ctx: Context) -> str:
                        permissoes.DESLIGADO: "não se aplica (" + p.detalhe + ")",
                        permissoes.FALHA: "não conferidas: " + p.detalhe}.get(p.estado, p.estado),
             "areas_sem_permissao": list(p.bloqueadas) or "nenhuma"}
-    return _json(dados)
+    cat = PERGUNTAS.catalogo
+    dados["perguntas_prontas"] = ({"versao": cat.versao, "atualizado_em": cat.atualizado_em,
+                                   "total": len(cat.perguntas)} if cat.versao else "nenhuma lista instalada")
+    return _com_aviso(_json(dados))
 
 
 if __name__ == "__main__":

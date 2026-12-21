@@ -30,3 +30,13 @@ UPDATE clientes
 ```sql
 DELETE FROM clientes_tokens_anteriores WHERE cnpj LIKE '%<CNPJ só com números>%';
 ```
+
+## Perguntas prontas
+
+A lista de perguntas prontas do mcp-sql é publicada na aba **"Perguntas prontas"** do CSLicenca, depois de aplicada a `migration_csagente_v5.sql` no banco CSAgente (tabela `csagente_perguntas`).
+
+- **Publicar:** "Publicar arquivo..." escolhe o `perguntas.json`, confere o formato (as mesmas regras do mcp-sql, com as áreas do dicionário do ERP), mostra as perguntas novas, alteradas e removidas e grava como versão nova. O ponto de partida é "Baixar versão publicada..." ou o `mcpsql/perguntas_padrao.json` do repositório.
+- **Quando chega:** na verificação da licença de cada máquina (ao abrir o aplicativo de IA e na virada do dia). Só licenças válidas recebem a lista, no campo `perguntas_atualizadas` da resposta da CSAPI.
+- **Voltar atrás:** publique de novo o arquivo anterior. Ele vira uma versão nova, e as máquinas o recebem como atualização. Apagar a última linha da tabela não volta as máquinas que já receberam a versão.
+- **Pacote:** ao publicar uma versão nova, atualize também o `mcpsql/perguntas_padrao.json` com o mesmo conteúdo e a mesma versão, para as instalações novas já saírem com ela.
+- **Áreas novas no dicionário do ERP:** atualize a lista `AREAS_ERP` do `perguntas_prontas.py` do CSLicenca, senão uma pergunta com a área nova é recusada na publicação.

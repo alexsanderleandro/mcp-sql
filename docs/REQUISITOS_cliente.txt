@@ -5,7 +5,9 @@ O MCP SQL CEOSoftware permite fazer perguntas sobre os dados do ERP em linguagem
 aplicativo de inteligência artificial (IA), por exemplo: "qual o total de vendas deste mês?" ou
 "quais clientes compraram mais no trimestre?". A IA consulta o banco do ERP somente para leitura:
 ela não altera nenhum dado, e cada usuário só vê as empresas e as áreas (financeiro, vendas,
-compras, cadastros...) que tem liberadas no menu do ERP.
+compras, cadastros...) que tem liberadas no menu do ERP. O MCP traz também perguntas prontas
+preparadas pela CEOSoftware (ex.: "contas a receber vencidas"), que o usuário escolhe em vez de
+digitar; a lista é atualizada pela CEOSoftware e chega sozinha aos computadores.
 
 Para usar, são necessárias duas coisas, contratadas separadamente:
   1. A licença do MCP SQL, com a CEOSoftware.
