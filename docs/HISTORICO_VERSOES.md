@@ -5,6 +5,20 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 2 — 21/12/2026
+
+### Incluído
+- Atualização automática do `.key`: antes de regravar, uma cópia do conteúdo anterior vai para `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licencas_anteriores` (as 10 últimas de cada arquivo). Sem a cópia, o `.key` não é regravado.
+- Um token devolvido pela CSAPI que já está em outro `.key` da pasta não é gravado (é de outra licença).
+
+### Corrigido
+- O `.key` podia ser regravado com a licença de outro registro que tem um CNPJ em comum. A causa estava na CSAPI (commit `c441f3b`), que agora troca o token anterior só pelo do registro que o substituiu (`migration_csagente_v4.sql` e commit `dd7a803` do CSLicenca).
+
+### Documentação
+- `docs/INTERNO_licenca.md`: troca do token pelo registro certo e cópia do `.key` anterior.
+
+---
+
 ## 26.12.21 rev. 1 — 21/12/2026
 
 ### Modificado

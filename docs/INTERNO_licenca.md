@@ -23,6 +23,8 @@ UPDATE clientes
 - **Use a data de São Paulo**, como no comando acima, e não `CURRENT_DATE`: o Neon trabalha em UTC, e depois das 21h o `CURRENT_DATE` já é o dia seguinte, o que adiaria o bloqueio em um dia.
 - **Alcance:** vale para o registro inteiro (todos os CNPJs e usuários dessa licença) e também para o CSAgente desse cliente, que usa a mesma licença.
 - **Gerar de novo no CSLicenca** (para incluir CNPJ ou usuário, por exemplo) troca o token, mas **não bloqueia**: com a `migration_csagente_v3.sql` aplicada, o token antigo fica guardado em `clientes_tokens_anteriores` e continua aceito por 180 dias. Na verificação seguinte, a CSAPI devolve o token novo e o mcp-sql regrava o `.key` do cliente sozinho. Não é preciso copiar o `.key` novo.
+  - Com a `migration_csagente_v4.sql`, o token antigo aponta para o registro que o substituiu (`chave_atual`), e a CSAPI só devolve o token desse registro, mesmo que o CNPJ esteja em outra licença. Token guardado antes da v4 cuja lista de CNPJs mudou depois não é trocado: copie o `.key` novo.
+  - Antes de regravar, o mcp-sql guarda uma cópia do `.key` em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\licencas_anteriores` (as 10 últimas de cada arquivo), e não grava um token que já está em outro `.key` da pasta.
 - **Gerar de novo não serve para bloquear.** Para bloquear, use a validade (acima), desative a licença ou tire o usuário/CNPJ. Para invalidar também os tokens antigos de um cliente:
 
 ```sql

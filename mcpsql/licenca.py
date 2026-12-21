@@ -16,7 +16,9 @@ Antigravity).
   Atualização cada gravação no CSLicenca gera um token novo. Quando o .key ainda tem um token anterior da
               mesma licença, a CSAPI valida a licença atual e devolve o token novo (`licenca_atualizada`):
               o .key é regravado aqui, sem ninguém copiar o arquivo. Os usuários podem alterar o conteúdo
-              dos .key da pasta comum (instalar.ps1), mas não criar nem apagar arquivos nela.
+              dos .key da pasta comum (instalar.ps1), mas não criar nem apagar arquivos nela. Antes de
+              regravar, uma cópia do .key vai para %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licencas_anteriores
+              (as 10 últimas de cada arquivo), e um token que já está em outro .key da pasta não é gravado.
 
 Por que online: o token é assinado com HMAC e a MASTER_KEY do CSLicenca. Quem tem a chave para conferir a
 assinatura também consegue gerar licenças, então ela não pode ficar na máquina do cliente.
@@ -35,7 +37,7 @@ import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -48,6 +50,9 @@ APLICATIVO = "CSAgente"
 TIPO_LICENCA = "Anthropic/OpenAI/Google"
 TIMEOUT_API = 75  # a CSAPI no Render pode levar perto de 1 minuto para responder quando está parada
 MAX_ARQUIVO = 64 * 1024
+_log = logging.getLogger(__name__)
+PASTA_COPIAS = "licencas_anteriores"  # dentro da pasta do registro, uma por usuário do Windows
+MAX_COPIAS = 10                       # cópias guardadas de cada .key
 MAX_RESPOSTA = 64 * 1024
 VERSAO_REGISTRO = 1
 SEM_VALIDADE = date(9999, 12, 31)
@@ -176,11 +181,26 @@ def _regravar(caminho: Path, conteudo: bytes) -> None:
         f.truncate()
 
 
-def atualizar_arquivo(lic: ArquivoLicenca, token_novo: str) -> ArquivoLicenca:
+def guardar_copia(caminho: Path, conteudo: bytes, pasta: Path) -> Path:
+    """Guarda o conteúdo anterior de um .key antes de regravá-lo e mantém só as MAX_COPIAS mais novas."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    copia = pasta / f"{caminho.stem}_{datetime.now():%Y%m%d-%H%M%S-%f}.key"
+    copia.write_bytes(conteudo)
+    for antiga in sorted(pasta.glob(f"{caminho.stem}_*.key"))[:-MAX_COPIAS]:
+        try:
+            antiga.unlink()
+        except OSError:
+            pass
+    return copia
+
+
+def atualizar_arquivo(lic: ArquivoLicenca, token_novo: str, pasta_copias: Optional[Path] = None) -> ArquivoLicenca:
     """Regrava o .key com o token atual devolvido pela CSAPI e confere lendo de novo; se o arquivo não ficar
-    certo, volta o conteúdo anterior. Levanta PermissionError/OSError/ValueError."""
+    certo, volta o conteúdo anterior. Antes, guarda uma cópia do conteúdo anterior (sem a cópia, não regrava).
+    Levanta PermissionError/OSError/ValueError."""
     conteudo = conteudo_arquivo(token_novo)
     anterior = lic.caminho.read_bytes()
+    guardar_copia(lic.caminho, anterior, pasta_copias or (pasta_padrao() / PASTA_COPIAS))
     _regravar(lic.caminho, conteudo)
     try:
         lida = ler_arquivo(lic.caminho)
@@ -302,16 +322,23 @@ def _tolerancia(reg: Optional[Dict[str, Any]], lic: ArquivoLicenca, cnpj: str, u
     return validade_api is not None and validade_api >= hoje
 
 
-def _aplicar_atualizacao(lic: ArquivoLicenca, novo: Any) -> Tuple[ArquivoLicenca, str]:
+def _aplicar_atualizacao(lic: ArquivoLicenca, novo: Any, outras: Sequence[ArquivoLicenca] = (),
+                         pasta_copias: Optional[Path] = None) -> Tuple[ArquivoLicenca, str]:
     """Grava no .key o token atual que a CSAPI devolveu para um token anterior. A validação já valeu: uma
-    falha na gravação só vira aviso (o token anterior continua sendo trocado na próxima verificação)."""
+    falha na gravação só vira aviso (o token anterior continua sendo trocado na próxima verificação).
+    Um token que já está em outro .key da pasta é de outra licença: não é gravado."""
     if not isinstance(novo, dict) or not isinstance(novo.get("token"), str):
         return lic, ""
     token = novo["token"].strip()
     if not token or token == lic.token:
         return lic, ""
+    if any(o.token == token for o in outras if o.caminho != lic.caminho):
+        _log.warning("licença atualizada não gravada em %s: o token já está em outro .key da pasta",
+                     lic.caminho.name)
+        return lic, ""
     try:
-        return atualizar_arquivo(lic, token), f" Licença atualizada no arquivo {lic.caminho.name}."
+        return (atualizar_arquivo(lic, token, pasta_copias),
+                f" Licença atualizada no arquivo {lic.caminho.name}.")
     except PermissionError:
         return lic, (f" Há uma licença atualizada, mas este usuário do Windows não pode gravar em "
                      f"{lic.caminho.name}: rode o instalar.ps1 com o usuário que copiou a licença (ou como "
@@ -353,7 +380,8 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                 sem_conexao.append((lic, "resposta da CSAPI não confere com a licença"))
                 continue
             validade = dados.get("validade") or None
-            lic, nota = _aplicar_atualizacao(lic, dados.get("licenca_atualizada"))
+            lic, nota = _aplicar_atualizacao(lic, dados.get("licenca_atualizada"), licencas,
+                                             registro.parent / PASTA_COPIAS)
             try:
                 gravar_registro(registro, hoje, cnpj, usuario, lic.token, validade)
             except OSError:

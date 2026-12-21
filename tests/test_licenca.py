@@ -424,3 +424,46 @@ def test_mesmo_token_nao_regrava(pastas, monkeypatch):
     caminho = _key(pastas[0])
     monkeypatch.setattr(licenca, "_regravar", lambda *a: pytest.fail("não devia gravar"))
     assert _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token(caminho))})).mensagem == "Licença válida."
+
+
+# ------------------------------------------------------------------ proteção do .key na atualização
+def test_atualizacao_guarda_copia_do_key_anterior(pastas):
+    caminho = _key(pastas[0])
+    anterior = caminho.read_bytes()
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token_novo())}))
+    assert s.liberada and "Licença atualizada" in s.mensagem
+    copias = list((pastas[1].parent / licenca.PASTA_COPIAS).glob("Licenca_*.key"))
+    assert len(copias) == 1 and copias[0].read_bytes() == anterior
+
+
+def test_copias_guardadas_ficam_nas_mais_novas(tmp_path):
+    origem = tmp_path / "Licenca.key"
+    for i in range(licenca.MAX_COPIAS + 3):
+        licenca.guardar_copia(origem, f"v{i}".encode(), tmp_path / "copias")
+    copias = sorted((tmp_path / "copias").glob("Licenca_*.key"))
+    assert len(copias) == licenca.MAX_COPIAS
+    assert copias[-1].read_bytes() == f"v{licenca.MAX_COPIAS + 2}".encode()
+
+
+def test_sem_copia_o_key_nao_e_regravado(pastas, monkeypatch):
+    caminho = _key(pastas[0])
+    anterior = caminho.read_bytes()
+    def falha(*a, **k):
+        raise PermissionError("sem acesso")
+    monkeypatch.setattr(licenca, "guardar_copia", falha)
+    s = _verificar(pastas, Api({_token(caminho): _ok_atualizada(_token_novo())}))
+    assert s.liberada and "não pode gravar" in s.mensagem
+    assert caminho.read_bytes() == anterior
+
+
+def test_token_de_outro_key_da_pasta_nao_e_gravado(pastas):
+    keys = pastas[0]
+    meu = _key(keys)
+    outro = keys / "Outra.key"
+    outro_token = _token_novo(cnpjs=(CNPJ, "99999999000199"))
+    outro.write_bytes(licenca.conteudo_arquivo(outro_token))
+    anterior = meu.read_bytes()
+    # a CSAPI (com o erro já corrigido) devolveria o token da outra licença para o .key antigo
+    s = _verificar(pastas, Api({_token(meu): _ok_atualizada(outro_token), outro_token: _ok()}))
+    assert s.liberada and "Licença atualizada" not in s.mensagem
+    assert meu.read_bytes() == anterior and outro.read_bytes() == licenca.conteudo_arquivo(outro_token)
