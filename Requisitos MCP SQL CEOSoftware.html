@@ -62,7 +62,6 @@
 
 <nav><div class="in">
   <a href="#sobre">O que é</a>
-  <a href="#licenca">Licença</a>
   <a href="#ia">Aplicativo de IA</a>
   <a href="#computador">Computador</a>
   <a href="#servidor">Servidor SQL</a>
@@ -81,16 +80,8 @@
   <div class="box info"><b class="t">São necessárias duas coisas, contratadas separadamente</b>1. A licença do MCP SQL, com a CEOSoftware.<br>2. Uma conta num aplicativo de IA, contratada pela sua empresa direto com o fornecedor.</div>
 </section>
 
-<section class="card" id="licenca">
-  <h2>1. Licença do MCP SQL <span class="tag">CEOSoftware</span></h2>
-  <ul>
-    <li>É calculada somando os usuários e os CNPJs: cada usuário do ERP que vai usar conta uma, e cada empresa (CNPJ) liberada conta uma. Exemplo: 2 usuários e 3 CNPJs = 5 licenças.</li>
-    <li>A licença é conferida pela internet uma vez por dia. Sem a renovação, o MCP para de responder.</li>
-  </ul>
-</section>
-
 <section class="card" id="ia">
-  <h2>2. Conta num aplicativo de IA <span class="tag">contratada com o fornecedor</span></h2>
+  <h2>1. Conta num aplicativo de IA <span class="tag">contratada com o fornecedor</span></h2>
   <p>O MCP funciona com três aplicativos. Basta um deles:</p>
   <table>
     <tr><th>Aplicativo</th><th>Fornecedor</th><th>Plano recomendado</th><th>Para uso intenso</th></tr>
@@ -108,18 +99,18 @@
 </section>
 
 <section class="card" id="computador">
-  <h2>3. Computador de cada usuário</h2>
+  <h2>2. Computador de cada usuário</h2>
   <ul>
     <li>Windows 10 ou 11, com o usuário do Windows de quem vai usar a IA (o MCP é configurado para esse usuário).</li>
     <li>Acesso ao servidor SQL do ERP pela rede da empresa (o mesmo acesso que o ERP já usa).</li>
-    <li>Acesso à internet, para a IA e para a conferência diária da licença.</li>
+    <li>Acesso à internet.</li>
     <li>O aplicativo de IA escolhido instalado e com a conta do usuário conectada.</li>
     <li>Servidor de terminais (TS/RDS) também funciona: cada usuário configura o seu acesso.</li>
   </ul>
 </section>
 
 <section class="card" id="servidor">
-  <h2>4. Servidor SQL <span class="tag">equipe de TI</span></h2>
+  <h2>3. Servidor SQL <span class="tag">equipe de TI</span></h2>
   <ul>
     <li>Antes da instalação, a CEOSoftware cria no servidor SQL duas contas de acesso próprias do MCP, sem permissão para alterar dados e sem acesso às senhas e aos dados sensíveis do ERP.</li>
     <li>Para isso, é preciso alguém com acesso de administrador ao SQL Server durante a instalação.</li>
@@ -128,7 +119,7 @@
 </section>
 
 <section class="card" id="limites">
-  <h2>5. Limites de uso</h2>
+  <h2>4. Limites de uso</h2>
   <p>A IA foi feita para responder perguntas, não para copiar o banco. Por isso existem limites, que a própria IA explica na conversa quando são atingidos:</p>
   <table>
     <tr><th>Limite</th><th>Padrão</th><th>Na prática</th></tr>
@@ -144,7 +135,7 @@
 </section>
 
 <section class="card" id="celular">
-  <h2>6. Uso pelo celular <span class="tag">opcional</span></h2>
+  <h2>5. Uso pelo celular <span class="tag">opcional</span></h2>
   <p>Dá para fazer as perguntas pelo celular quando o usuário estiver fora da empresa:</p>
   <ul>
     <li>O computador do usuário fica ligado na empresa, com o aplicativo de IA aberto. O celular só envia as perguntas e mostra as respostas.</li>
@@ -154,7 +145,7 @@
 </section>
 
 <section class="card" id="privacidade">
-  <h2>7. Privacidade</h2>
+  <h2>6. Privacidade</h2>
   <ul>
     <li>O acesso ao banco, as senhas e a licença ficam no computador da empresa.</li>
     <li>As perguntas e os resultados das consultas passam pelo fornecedor da IA, como qualquer conversa com ela. CPF, CNPJ, e-mail e telefone chegam à IA mascarados.</li>
@@ -167,7 +158,7 @@
   <h2>Antes da instalação, providencie</h2>
   <p class="muted">Clique para marcar o que já está pronto.</p>
   <ul class="check">
-    <li><label><input type="checkbox"><span>Licença do MCP SQL contratada com a CEOSoftware <small>Usuários e CNPJs.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Licença do MCP SQL contratada com a CEOSoftware</span></label></li>
     <li><label><input type="checkbox"><span>Conta de IA (de preferência paga) para cada usuário, com o aplicativo instalado no computador dele</span></label></li>
     <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
     <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação</span></label></li>

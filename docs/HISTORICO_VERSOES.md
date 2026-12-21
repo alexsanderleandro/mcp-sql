@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 6 — 21/12/2026
+
+### Documentação
+- `Requisitos MCP SQL CEOSoftware.html` e `docs/REQUISITOS_cliente.txt`: removida a seção da licença do MCP SQL (cálculo por usuários e CNPJs e conferência diária); as seções foram renumeradas.
+
+---
+
 ## 26.12.21 rev. 5 — 21/12/2026
 
 ### Documentação
