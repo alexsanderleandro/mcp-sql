@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 11 — 21/12/2026
+
+### Documentação
+- Plano da atualização automática do programa pela API (pausado, nada implementado): `docs/PLANO_atualizacao_automatica.md`, de uso interno, fora do pacote.
+
+---
+
 ## 26.12.21 rev. 10 — 21/12/2026
 
 ### Modificado
