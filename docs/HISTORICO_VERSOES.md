@@ -5,6 +5,18 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 1 — 21/12/2026
+
+### Modificado
+- Início do servidor sem esperar o banco: o servidor responde ao `initialize` e ao `tools/list` logo ao abrir o aplicativo de IA. As colunas das views principais e as áreas do ERP são lidas em segundo plano; o `initialize` espera no máximo 3 segundos por elas. Com o banco lento ou fora do ar, as instruções saem sem essas duas listas e o log registra `colunas_instrucoes`.
+- Permissões do ERP lidas uma vez só quando o início do servidor e uma ferramenta coincidem.
+- Permissões, limites, licença e auditoria continuam iguais.
+
+### Documentação
+- README atualizado.
+
+---
+
 ## 26.12.18 rev. 7 — 18/12/2026
 
 ### Incluído
