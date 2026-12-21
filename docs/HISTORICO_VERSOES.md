@@ -5,6 +5,16 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 10 — 21/12/2026
+
+### Modificado
+- Conhecimento do ERP (`mcpsql/conhecimento_erp.md`, igual ao do CSAgente): orientação para perguntas sobre impostos (ICMS, ST, FCP, DIFAL, IPI, PIS, COFINS, IBS, CBS e IS).
+  - Tabelas por item: MovimentoEstoque (PIS e COFINS), MovimentoEstoqueICMS e MovimentoEstoqueIPI (pelo NumRegistro), MovimentoEstoquePISCOFINS (códigos) e MovimentoEstoqueUB (IBS, CBS e IS).
+  - Totais por nota: NotaSaidaUB e NotaEntradaUB, que já são a soma dos itens. A IA usa a nota ou os itens, nunca os dois somados.
+  - Não usa as cópias de ICMS, ST e IPI do MovimentoEstoque. Orçamentos e pré-vendas ficam de fora.
+
+---
+
 ## 26.12.21 rev. 9 — 21/12/2026
 
 ### Modificado

@@ -14,3 +14,14 @@ Conhecimento do ERP CEOSoftware (use para escolher onde consultar):
   - Se a pergunta não deixar claro o critério, valor ou quantidade, PERGUNTE ao usuário antes de consultar, oferecendo as duas opções. Não escolha sozinho.
   - O critério está claro quando a pergunta fala em valor, faturamento, receita ou "que mais faturaram" (valor) ou em quantidade, unidades ou volume (quantidade).
   - Na resposta, informe o critério usado e mostre as duas medidas (quantidade e valor), como o relatório "Ranking de Produtos por Valor" do ERP, que também traz o preço médio e a % de participação.
+- Impostos (ICMS, ST, FCP, DIFAL, IPI, PIS, COFINS e os da reforma tributária: IBS, CBS e IS): use estas tabelas, sem duplicar valores.
+  - Por item de nota, a base é MovimentoEstoque (uma linha por item; TipoOrigem 'S' = saída, 'E' = entrada; data em DataMovimento). Cada tabela de imposto tem no máximo uma linha por item:
+    - ICMS, ST, FCP e DIFAL: MovimentoEstoqueICMS. IPI: MovimentoEstoqueIPI. Junte ao item pelo NumRegistro.
+    - PIS e COFINS: os valores ficam no próprio MovimentoEstoque (BasePIS, ValorPIS, BaseCOFINS, ValorCOFINS). MovimentoEstoquePISCOFINS só traz os códigos (CST, natureza do crédito) e IRPJ/CSLL.
+    - IBS, CBS e IS: MovimentoEstoqueUB.
+    - MovimentoEstoquePISCOFINS e MovimentoEstoqueUB se ligam ao item por CodEmpresa + TipoOrigem + Numero + CodCliente + OrdemItem.
+  - Por nota: NotaSaidaUB (chave Numero) e NotaEntradaUB (chave Numero + CodCredor) trazem os totais de IBS, CBS e IS da nota, que já são a soma dos itens. Use a nota OU os itens, nunca os dois somados.
+  - Para não duplicar:
+    - Não use as colunas de ICMS, ST e IPI do MovimentoEstoque (Aliquota_ICM, BaseSubstituicao, ValorSubstituicao, Aliquota_IPI, Valor_IPI_Pre): são cópias; use as tabelas próprias.
+    - Juntar uma nota (NotaSaidaUB, NotaEntradaUB) aos seus itens repete o total da nota em cada item: some só os itens, ou some a nota sem juntar os itens.
+  - Só entram documentos fiscais: os orçamentos e pré-vendas do MovimentoEstoque (SerieOrigem 'OR' e 'PRE') não têm imposto, e as notas canceladas não têm linhas nessas tabelas. Partir da tabela do imposto (ou exigir a linha em MovimentoEstoqueICMS) já deixa de fora o que não é nota fiscal.
