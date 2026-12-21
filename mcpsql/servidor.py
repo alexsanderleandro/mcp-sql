@@ -27,6 +27,7 @@ import difflib
 import json
 import os
 import re
+import threading
 import time
 from contextlib import closing
 import logging
@@ -220,6 +221,7 @@ class Ferramentas:
         self._areas_erro: Optional[str] = None
         self._perm: Optional[permissoes.Permissoes] = None
         self._perm_ate = 0.0
+        self._perm_trava = threading.Lock()  # uma leitura das permissões por vez (início em segundo plano e ferramentas)
         if cfg is not None:
             try:
                 self._areas = permissoes.carregar_areas()
@@ -337,26 +339,31 @@ class Ferramentas:
         Mudanças no menu do ERP valem em até 10 minutos, sem reabrir o aplicativo. Erro ao ler: mantém a última
         leitura boa; se nunca leu, bloqueia todas as áreas do dicionário (falha fechada). Banco sem a
         MenuEstrutura: nada é bloqueado. Cada mudança de estado ou de áreas fica na auditoria.
+
+        Uma leitura por vez: quem chega durante uma leitura (ex.: a primeira ferramenta enquanto a leitura do
+        início, em segundo plano, ainda corre) espera e usa o resultado dela, sem repetir a consulta nem o registro.
         """
-        agora = time.monotonic()
-        if self._perm is not None and agora < self._perm_ate:
-            return self._perm
-        try:
-            with closing(self._conectar()) as conn:
-                nova = permissoes.ler_permissoes(conn, self.cfg.sessao.codusuario, self._areas)
-            self._perm_ate = agora + PERMISSOES_VALIDADE
-        except pyodbc.Error as e:
-            self._perm_ate = agora + PERMISSOES_RETENTAR
-            if self._perm is not None and self._perm.estado != permissoes.FALHA:
-                self._auditar(logging.WARNING, "permissoes_erro", erro=self._erro(e), acao="mantida a última leitura")
+        with self._perm_trava:
+            agora = time.monotonic()
+            if self._perm is not None and agora < self._perm_ate:
                 return self._perm
-            nova = permissoes.falha_fechada(self._areas, f"não foi possível ler as permissões: {self._erro(e)}")
-        if self._perm is None or (nova.estado, nova.bloqueadas) != (self._perm.estado, self._perm.bloqueadas):
-            self._auditar(logging.INFO if nova.estado == permissoes.ATIVO else logging.WARNING, "permissoes",
-                          estado=nova.estado, areas_bloqueadas=", ".join(nova.bloqueadas) or "nenhuma",
-                          detalhe=nova.detalhe)
-        self._perm = nova
-        return nova
+            try:
+                with closing(self._conectar()) as conn:
+                    nova = permissoes.ler_permissoes(conn, self.cfg.sessao.codusuario, self._areas)
+                self._perm_ate = agora + PERMISSOES_VALIDADE
+            except pyodbc.Error as e:
+                self._perm_ate = agora + PERMISSOES_RETENTAR
+                if self._perm is not None and self._perm.estado != permissoes.FALHA:
+                    self._auditar(logging.WARNING, "permissoes_erro", erro=self._erro(e),
+                                  acao="mantida a última leitura")
+                    return self._perm
+                nova = permissoes.falha_fechada(self._areas, f"não foi possível ler as permissões: {self._erro(e)}")
+            if self._perm is None or (nova.estado, nova.bloqueadas) != (self._perm.estado, self._perm.bloqueadas):
+                self._auditar(logging.INFO if nova.estado == permissoes.ATIVO else logging.WARNING, "permissoes",
+                              estado=nova.estado, areas_bloqueadas=", ".join(nova.bloqueadas) or "nenhuma",
+                              detalhe=nova.detalhe)
+            self._perm = nova
+            return nova
 
     def regras_consulta(self) -> RegrasConsulta:
         """Regras do sql_guard para esta configuração."""
@@ -807,6 +814,58 @@ class Ferramentas:
         except Exception:  # a dica é opcional: o erro original continua sendo devolvido
             return None
         return None
+
+
+class LeiturasIniciais:
+    """Leituras do banco que entram nas instruções do servidor: colunas das views principais e áreas do ERP sem
+    permissão. Rodam numa thread ao iniciar, para o initialize do MCP não ficar preso ao banco.
+
+    O aplicativo de IA desiste do servidor se o initialize demorar (30 s no Claude Code); com o SQL Server lento
+    (ex.: memória paginada) essas leituras já passaram de 1 minuto. `aguardar` espera no máximo o tempo dado:
+    com o banco rápido as instruções saem completas, como antes; senão saem sem as duas listas e o log registra
+    `colunas_instrucoes` com o motivo. As ferramentas não dependem disto: conferem as permissões a cada chamada.
+    """
+
+    def __init__(self, ferramentas: Ferramentas):
+        self.ferramentas = ferramentas
+        self._pronto = threading.Event()
+        self._resultado: Tuple[str, Tuple[str, ...]] = ("", ())
+        self._thread: Optional[threading.Thread] = None
+
+    def iniciar(self) -> None:
+        """Começa as leituras em segundo plano (sem configuração válida não há o que ler)."""
+        if self.ferramentas.cfg is None:
+            self._pronto.set()
+            return
+        self._thread = threading.Thread(target=self._executar, name="mcp-sql-instrucoes", daemon=True)
+        self._thread.start()
+
+    def _executar(self) -> None:
+        try:
+            colunas = self.ferramentas.colunas_views_principais()  # registra colunas_instrucoes (ok ou erro)
+            self._resultado = (colunas, self._areas_sem_permissao())
+        finally:
+            self._pronto.set()
+
+    def _areas_sem_permissao(self) -> Tuple[str, ...]:
+        """Só a leitura bem-sucedida entra: uma falha passageira ao abrir não pode ficar no texto (fixo) da sessão;
+        as consultas continuam barradas de qualquer jeito."""
+        try:
+            p = self.ferramentas.permissoes_erp()
+        except Exception:  # noqa: BLE001 - o servidor sobe do mesmo jeito; as ferramentas conferem de novo
+            return ()
+        return p.bloqueadas if p.estado == permissoes.ATIVO else ()
+
+    def aguardar(self, espera: float) -> Tuple[str, Tuple[str, ...]]:
+        """(colunas das views principais, áreas sem permissão), esperando as leituras até `espera` segundos;
+        ("", ()) se elas ainda não terminaram (a thread continua e deixa as permissões prontas para as ferramentas)."""
+        if self._pronto.wait(espera):
+            return self._resultado
+        self.ferramentas._auditar(
+            logging.WARNING, "colunas_instrucoes",
+            erro=f"o banco não respondeu em {espera:g} s ao abrir: instruções sem a lista de colunas e sem as áreas "
+                 "do ERP (as ferramentas conferem as permissões a cada chamada)")
+        return "", ()
 
 
 def _texto_perfis(cfg: Configuracao, perfil: str, outros_perfis: Sequence[str]) -> str:

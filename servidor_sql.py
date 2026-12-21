@@ -18,6 +18,11 @@ Licença (mcpsql/licenca.py): verificada em segundo plano ao iniciar, ou seja, c
 de IA abre, e de novo quando o dia vira. Com a licença recusada, a lista de ferramentas mostra só a
 situacao_licenca e as ferramentas de consulta respondem que o MCP está indisponível. Enquanto a
 verificação ainda não terminou, as ferramentas aparecem e a primeira chamada espera o resultado.
+
+Início sem esperar o banco: nada é lido do banco antes de o servidor atender o protocolo. As colunas das views
+principais e as áreas do ERP sem permissão (que entram nas instruções) são lidas em segundo plano, e o initialize
+espera por elas no máximo ESPERA_INSTRUCOES segundos; com o banco lento ou fora do ar, as instruções saem sem as
+duas listas e o servidor sobe do mesmo jeito (antes, o aplicativo de IA desistia do servidor por tempo esgotado).
 """
 
 from __future__ import annotations
@@ -36,13 +41,18 @@ from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 
 from mcpsql import configuracao, licenca, permissoes, uso
-from mcpsql.servidor import Ferramentas, criar_log_auditoria, destinos_log_padrao, instrucoes
+from mcpsql.servidor import (
+    Ferramentas, LeiturasIniciais, criar_log_auditoria, destinos_log_padrao, instrucoes,
+)
 from version import VERSION
 
 # Quanto esperar pela verificação da licença: ao listar as ferramentas (o aplicativo está abrindo) e ao
 # chamar uma ferramenta (a CSAPI pode levar perto de 1 minuto para responder quando está parada).
 ESPERA_LISTA = 5.0
 ESPERA_FERRAMENTA = 90.0
+# Quanto o initialize espera pelas leituras do banco que entram nas instruções (feitas em segundo plano). Com o
+# banco normal elas levam 1 a 2 s; o Claude Code desiste do servidor se o initialize passar de 30 s.
+ESPERA_INSTRUCOES = 3.0
 FERRAMENTA_LICENCA = "situacao_licenca"
 
 
@@ -178,32 +188,29 @@ class ServidorLicenciado(MCPServer):
         return ferramentas if _LISTA_COMPLETA else [f for f in ferramentas if f.name == FERRAMENTA_LICENCA]
 
     async def run_stdio_async(self) -> None:
-        """Como o MCPServer, mas anunciando que a lista de ferramentas pode mudar (licença na virada do dia)."""
+        """Como o MCPServer, mas anunciando que a lista de ferramentas pode mudar (licença na virada do dia).
+
+        As instruções vão na resposta do initialize: aqui elas ganham as colunas das views principais e as áreas sem
+        permissão, se as leituras em segundo plano terminarem em até ESPERA_INSTRUCOES segundos."""
         async with stdio_server() as (leitura, escrita):
             servidor = self._lowlevel_server
+            colunas, areas = await anyio.to_thread.run_sync(LEITURAS.aguardar, ESPERA_INSTRUCOES)
+            servidor.instructions = _instrucoes(colunas, areas)
             await servidor.run(leitura, escrita, servidor.create_initialization_options(
                 notification_options=NotificationOptions(tools_changed=True)))
 
 
-# Colunas das views principais, lidas do banco ao iniciar (evita o descrever_tabela delas em cada conversa).
-COLUNAS_INSTRUCOES = FERRAMENTAS.colunas_views_principais()
+# Colunas das views principais (evita o descrever_tabela delas em cada conversa) e áreas do ERP sem permissão:
+# lidas do banco em segundo plano (LEITURAS.iniciar, no __main__), nunca antes de o servidor atender o protocolo.
+LEITURAS = LeiturasIniciais(FERRAMENTAS)
 
 
-def _areas_sem_permissao() -> tuple:
-    """Áreas do ERP sem permissão para o usuário, para as instruções. Só a leitura bem-sucedida entra: uma falha
-    passageira ao abrir não pode ficar no texto (fixo) da sessão; as consultas continuam barradas de qualquer jeito."""
-    if CFG is None:
-        return ()
-    try:
-        p = FERRAMENTAS.permissoes_erp()
-    except Exception:  # noqa: BLE001 - o servidor sobe do mesmo jeito; as ferramentas conferem de novo
-        return ()
-    return p.bloqueadas if p.estado == permissoes.ATIVO else ()
+def _instrucoes(colunas: str = "", areas: tuple = ()) -> str:
+    """Instruções do servidor para a IA, com as listas lidas do banco quando já estiverem prontas."""
+    return instrucoes(CFG, ERRO_CONFIG, colunas, PERFIL, OUTROS_PERFIS, areas)
 
 
-mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION,
-                         instructions=instrucoes(CFG, ERRO_CONFIG, COLUNAS_INSTRUCOES, PERFIL, OUTROS_PERFIS,
-                                                 _areas_sem_permissao()))
+mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION, instructions=_instrucoes())
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)
@@ -280,6 +287,7 @@ async def situacao_licenca(ctx: Context) -> str:
 
 
 if __name__ == "__main__":
+    LEITURAS.iniciar()  # colunas e permissões para as instruções, em segundo plano
     if CONTROLE is not None:
         CONTROLE.iniciar()  # verificação ao abrir o aplicativo de IA, em paralelo com o início do protocolo
     mcp.run()
