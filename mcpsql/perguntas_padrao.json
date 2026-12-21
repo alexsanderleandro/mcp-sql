@@ -1,5 +1,5 @@
 {
-  "versao": 1,
+  "versao": 2,
   "atualizado_em": "2026-12-21",
   "perguntas": [
     {
@@ -155,6 +155,69 @@
       ]
     },
     {
+      "id": "margem_contribuicao_produtos",
+      "titulo": "Margem de contribuição dos produtos",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Liste os {quantidade} produtos mais vendidos com receita líquida, {tipo_custo} total, impostos/descontos e a margem de contribuição em valor e % (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "quantidade",
+          "descricao": "Quantos produtos listar. Vazio: 20",
+          "obrigatorio": false,
+          "padrao": "20"
+        },
+        {
+          "nome": "tipo_custo",
+          "descricao": "Base de custo (ex.: custo médio, custo de reposição/última compra, CMV). Vazio: custo médio",
+          "obrigatorio": false,
+          "padrao": "custo médio"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "vendedores_desconto_margem",
+      "titulo": "Vendedores: volume x desconto e margem",
+      "categoria": "Vendas",
+      "area": "vendas",
+      "texto": "Compare os vendedores mostrando total vendido, % média de desconto concedido e a margem obtida com base no {tipo_custo}. Destaque quem bateu volume acima da média mas com margem abaixo da média (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "tipo_custo",
+          "descricao": "Base de custo (ex.: custo médio, custo da última compra). Vazio: custo da última compra",
+          "obrigatorio": false,
+          "padrao": "custo da última compra"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "conversao_orcamentos",
+      "titulo": "Taxa de conversão de orçamentos",
+      "categoria": "Vendas",
+      "area": "orcamentos",
+      "texto": "Qual foi a taxa de conversão de orçamentos em pedidos/notas (por quantidade e por valor) por vendedor e o valor total perdido ou em aberto? (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
       "id": "receber_vencidos",
       "titulo": "Contas a receber vencidas",
       "categoria": "Financeiro",
@@ -221,6 +284,48 @@
       ]
     },
     {
+      "id": "fluxo_caixa_projetado",
+      "titulo": "Projeção de fluxo de caixa",
+      "categoria": "Financeiro",
+      "area": "caixa_bancos",
+      "texto": "Considerando o saldo atual de caixa e bancos, as contas a receber e as contas a pagar nos próximos {dias} dias, projete o saldo diário acumulado e aponte a data de menor saldo ou se haverá saldo negativo.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Próximos quantos dias projetar. Vazio: 30",
+          "obrigatorio": false,
+          "padrao": "30"
+        }
+      ]
+    },
+    {
+      "id": "rentabilidade_clientes",
+      "titulo": "Rentabilidade real por cliente",
+      "categoria": "Financeiro",
+      "area": "vendas",
+      "texto": "Liste os {quantidade} maiores clientes em faturamento mostrando a receita líquida, o {tipo_custo}, devoluções/cancelamentos e o prazo médio de recebimento para avaliar a rentabilidade real (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "quantidade",
+          "descricao": "Quantos clientes listar. Vazio: 15",
+          "obrigatorio": false,
+          "padrao": "15"
+        },
+        {
+          "nome": "tipo_custo",
+          "descricao": "Base de custo (ex.: custo médio, custo da última compra, CMV). Vazio: custo médio",
+          "obrigatorio": false,
+          "padrao": "custo médio"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
       "id": "estoque_abaixo_minimo",
       "titulo": "Produtos abaixo do estoque mínimo",
       "categoria": "Estoque",
@@ -232,7 +337,15 @@
       "titulo": "Valor do estoque",
       "categoria": "Estoque",
       "area": "estoque_saldo",
-      "texto": "Qual é o valor total do estoque atual pelo custo? Mostre também o valor por grupo de produto."
+      "texto": "Qual é o valor total do estoque atual considerando o {tipo_custo}? Mostre também o valor por grupo de produto.",
+      "argumentos": [
+        {
+          "nome": "tipo_custo",
+          "descricao": "Qual custo usar (ex.: custo médio, custo da última compra, custo líquido). Vazio: custo médio",
+          "obrigatorio": false,
+          "padrao": "custo médio"
+        }
+      ]
     },
     {
       "id": "produtos_sem_saida",
@@ -250,6 +363,27 @@
       ]
     },
     {
+      "id": "risco_ruptura_estoque",
+      "titulo": "Risco de ruptura de estoque",
+      "categoria": "Estoque",
+      "area": "estoque_movimento",
+      "texto": "Com base na média diária de vendas dos últimos {dias_base} dias, quais produtos com saldo positivo têm cobertura de estoque inferior a {dias_cobertura} dias e maior risco de ruptura?",
+      "argumentos": [
+        {
+          "nome": "dias_base",
+          "descricao": "Dias de histórico para calcular a média de venda. Vazio: 60",
+          "obrigatorio": false,
+          "padrao": "60"
+        },
+        {
+          "nome": "dias_cobertura",
+          "descricao": "Limite mínimo de dias de estoque. Vazio: 15",
+          "obrigatorio": false,
+          "padrao": "15"
+        }
+      ]
+    },
+    {
       "id": "compras_por_fornecedor",
       "titulo": "Compras por fornecedor",
       "categoria": "Compras",
@@ -261,6 +395,62 @@
           "descricao": "Mês e ano (ex.: 12/2026) ou um período (ex.: 01/2026 a 06/2026). Vazio: mês atual",
           "obrigatorio": false,
           "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "variacao_custo_compras",
+      "titulo": "Compras acima do menor custo recente",
+      "categoria": "Compras",
+      "area": "notas_entrada",
+      "texto": "Identifique produtos comprados neste período cujo {tipo_custo} unitário foi superior ao menor valor pago nos últimos {dias_historico} dias, mostrando fornecedor, diferença em % e impacto financeiro total (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "tipo_custo",
+          "descricao": "Qual custo comparar (ex.: custo unitário bruto, custo unitário líquido pós-impostos). Vazio: custo unitário líquido",
+          "obrigatorio": false,
+          "padrao": "custo unitário líquido"
+        },
+        {
+          "nome": "dias_historico",
+          "descricao": "Dias de histórico para comparação. Vazio: 180",
+          "obrigatorio": false,
+          "padrao": "180"
+        },
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "auditoria_fiscal_cfop_cst",
+      "titulo": "Auditoria fiscal: divergências de CFOP/CST",
+      "categoria": "Fiscal",
+      "area": "notas_saida",
+      "texto": "Verifique se houve notas de saída emitidas com CFOP, CST ou alíquota de imposto fora do padrão histórico para o mesmo produto/NCM ou estado de destino e liste os casos encontrados (período: {periodo}).",
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Mês e ano (ex.: 12/2026) ou período. Vazio: mês atual",
+          "obrigatorio": false,
+          "padrao": "mês atual"
+        }
+      ]
+    },
+    {
+      "id": "resumo_executivo_anomalias",
+      "titulo": "Resumo executivo e anomalias",
+      "categoria": "Geral",
+      "texto": "Faça um resumo executivo dos últimos {dias} dias destacando os 5 pontos de maior atenção ou anomalia (ex.: cancelamentos de notas acima do padrão, descontos fora da curva, atrasos ou despesas atípicas), ordenados por impacto financeiro.",
+      "argumentos": [
+        {
+          "nome": "dias",
+          "descricao": "Últimos quantos dias analisar. Vazio: 7",
+          "obrigatorio": false,
+          "padrao": "7"
         }
       ]
     }

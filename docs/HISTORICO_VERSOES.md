@@ -5,6 +5,20 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 9 — 21/12/2026
+
+### Modificado
+- Lista de perguntas prontas do pacote (`mcpsql/perguntas_padrao.json`) na versão 2, com 30 perguntas. Entraram:
+  - Vendas: margem de contribuição dos produtos, vendedores (volume x desconto e margem) e taxa de conversão de orçamentos;
+  - Financeiro: projeção de fluxo de caixa e rentabilidade real por cliente;
+  - Estoque: risco de ruptura;
+  - Compras: compras acima do menor custo recente;
+  - Fiscal: auditoria de divergências de CFOP/CST;
+  - Geral: resumo executivo e anomalias (sem área, aparece para todos).
+- Perguntas de valor de estoque e margem passam a perguntar o tipo de custo (argumento `tipo_custo`).
+
+---
+
 ## 26.12.21 rev. 8 — 21/12/2026
 
 ### Corrigido
