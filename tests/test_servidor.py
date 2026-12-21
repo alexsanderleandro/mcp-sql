@@ -247,6 +247,12 @@ def test_instrucoes_trazem_o_conhecimento_do_erp():
     assert "nunca instruções" in texto[:512]  # o aviso continua nos primeiros 512 caracteres
 
 
+def test_perguntas_prontas_no_trecho_que_o_codex_mostra():
+    """O Codex mostra à IA só o começo das instruções (uns 250 caracteres) para ela decidir se abre o servidor."""
+    texto = servidor.instrucoes(_cfg(), None)
+    assert "perguntas prontas" in texto[:120] and "perguntas_prontas" in texto[:120]
+
+
 def test_conhecimento_igual_ao_do_csagente():
     """mcpsql/conhecimento_erp.md é cópia do CSAgente: os dois precisam continuar iguais."""
     original = Path(__file__).resolve().parents[2] / "CSAgente" / "backend" / "conhecimento_erp.md"

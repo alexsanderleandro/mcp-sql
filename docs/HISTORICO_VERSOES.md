@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 8 — 21/12/2026
+
+### Corrigido
+- Codex: "quais perguntas prontas existem?" não chegava ao MCP. O Codex carrega os MCP sob demanda e mostra à IA só o começo das instruções (uns 250 caracteres), que não citava as perguntas prontas. As instruções agora começam com "ERP CEOSoftware: consulta SOMENTE LEITURA e perguntas prontas (ferramenta perguntas_prontas)..."; o aviso de segurança continua nos primeiros 512 caracteres.
+
+---
+
 ## 26.12.21 rev. 7 — 21/12/2026
 
 ### Incluído
