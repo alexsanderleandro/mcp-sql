@@ -5,6 +5,14 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 4 — 21/12/2026
+
+### Documentação
+- Guia HTML: nova seção "Requisitos do cliente", a primeira da página: licença (usuários + CNPJs), conta num aplicativo de IA (planos recomendados e por que um plano pago), computador do usuário, servidor SQL, uso pelo celular, privacidade e a lista do que o cliente deve providenciar.
+- `docs/REQUISITOS_cliente.txt`: a IA orienta pedir a liberação da área ao supervisor.
+
+---
+
 ## 26.12.21 rev. 3 — 21/12/2026
 
 ### Documentação

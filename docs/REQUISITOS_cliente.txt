@@ -88,8 +88,8 @@ própria IA explica na conversa quando são atingidos:
   contagem volta a zero à meia-noite.
 - Os limites podem ser ajustados pela CEOSoftware, por usuário.
 - A IA só consulta as áreas que o usuário acessa no menu do ERP. Se ele pedir um assunto que não
-  acessa (ex.: contas a receber), a IA explica que a área não está liberada. A liberação é feita no
-  próprio ERP e vale em até 10 minutos.
+  acessa (ex.: contas a receber), a IA explica que a área não está liberada e orienta pedir a
+  liberação ao supervisor. A liberação é feita no próprio ERP e vale em até 10 minutos.
 
 
 7. PRIVACIDADE

@@ -78,6 +78,7 @@
 </header>
 
 <nav><div class="in">
+  <a href="#requisitos">Requisitos</a>
   <a href="#pacote">Pacote</a>
   <a href="#conferir">Conferir</a>
   <a href="#p0">Passo 0</a>
@@ -95,6 +96,63 @@
 </div></nav>
 
 <main>
+
+<section class="card" id="requisitos">
+  <h2>Requisitos do cliente <span class="tag">antes de agendar a instalação</span></h2>
+  <p>O MCP SQL permite fazer perguntas sobre os dados do ERP em linguagem natural, num aplicativo de IA (ex.: "qual o total de vendas deste mês?"). A IA só lê o banco: não altera nenhum dado, e cada usuário só vê as empresas e as áreas que tem liberadas no ERP. O cliente precisa de duas coisas, contratadas separadamente: a <b>licença do MCP SQL</b>, com a CEOSoftware, e uma <b>conta num aplicativo de IA</b>, direto com o fornecedor.</p>
+
+  <h3>Licença do MCP SQL</h3>
+  <ul>
+    <li>Soma de usuários e CNPJs: cada usuário do ERP que vai usar conta uma, e cada empresa (CNPJ) liberada conta uma. Exemplo: 2 usuários e 3 CNPJs = 5 licenças.</li>
+    <li>É conferida pela internet uma vez por dia. Sem a renovação, o MCP para de responder.</li>
+  </ul>
+
+  <h3>Conta num aplicativo de IA</h3>
+  <p>Basta um dos três. Cada usuário deve ter a <b>sua</b> conta: não compartilhe a mesma conta entre pessoas.</p>
+  <table>
+    <tr><th>Aplicativo</th><th>Fornecedor</th><th>Plano recomendado</th><th>Para uso intenso</th></tr>
+    <tr><td>Claude Desktop ou Claude Code</td><td>Anthropic</td><td>Claude Pro</td><td>Claude Max</td></tr>
+    <tr><td>Codex</td><td>OpenAI</td><td>ChatGPT Plus</td><td>ChatGPT Pro</td></tr>
+    <tr><td>Antigravity</td><td>Google</td><td>Google AI Pro</td><td>Google AI Ultra</td></tr>
+  </table>
+  <div class="box warn"><b class="t">Recomende um plano pago</b>Cada pergunta faz várias consultas (a IA procura as tabelas, lê a estrutura e busca os dados) e consome bem mais que uma conversa comum. Nos planos gratuitos, o usuário costuma atingir o limite em poucas perguntas e espera horas, às vezes dias, para continuar. Os planos de entrada atendem o uso do dia a dia; quem usa o tempo todo ou faz análises longas deve considerar os maiores. Empresas com vários usuários podem preferir os planos para equipes (Claude Team, ChatGPT Business, Google Workspace), com controle central das contas e da cobrança.</div>
+  <p class="muted">Valores e limites são definidos pelos fornecedores e mudam com frequência: claude.com/pricing, chatgpt.com/pricing e one.google.com.</p>
+
+  <h3>Computador de cada usuário</h3>
+  <ul>
+    <li>Windows 10 ou 11, com o usuário do Windows de quem vai usar a IA (o MCP é configurado para esse usuário). Servidor de terminais (TS/RDS) também funciona: cada usuário configura o seu acesso.</li>
+    <li>Acesso ao servidor SQL do ERP pela rede (o mesmo que o ERP já usa) e à internet (IA e conferência diária da licença).</li>
+    <li>O aplicativo de IA instalado e com a conta do usuário conectada.</li>
+  </ul>
+
+  <h3>Servidor SQL (TI do cliente)</h3>
+  <ul>
+    <li>Alguém com acesso de administrador ao SQL Server no dia da instalação, para criar as duas contas do MCP (<a href="#p0">Passo 0</a>). Elas não alteram dados e não leem senhas nem dados sensíveis do ERP.</li>
+    <li>O servidor precisa aceitar contas SQL (modo misto). Se hoje aceitar só usuários do Windows, a mudança exige reiniciar o serviço do SQL Server, num horário sem uso do ERP.</li>
+  </ul>
+
+  <h3>Uso pelo celular (opcional)</h3>
+  <ul>
+    <li>O computador do usuário fica ligado na empresa, com o aplicativo de IA aberto; o celular só envia as perguntas e mostra as respostas.</li>
+    <li>O celular usa o app do mesmo fornecedor, com a mesma conta (no Antigravity, pelo navegador). No Claude, exige plano pago (Pro, Max, Team ou Enterprise).</li>
+  </ul>
+
+  <h3>Privacidade</h3>
+  <ul>
+    <li>O acesso ao banco, as senhas e a licença ficam no computador da empresa.</li>
+    <li>As perguntas e os resultados passam pelo fornecedor da IA, como qualquer conversa com ela. CPF, CNPJ, e-mail e telefone chegam mascarados, também nas planilhas exportadas, que ficam só no computador do usuário.</li>
+    <li>Recomende conferir, nas configurações de privacidade da conta de IA, se as conversas podem ser usadas para treinar os modelos, e desligar essa opção. Os planos para equipes costumam vir com ela desligada.</li>
+  </ul>
+  <p>Os limites de uso que o usuário precisa conhecer estão em <a href="#limites">Limites de uso</a>.</p>
+
+  <h3>O cliente deve providenciar</h3>
+  <ul class="check">
+    <li><label><input type="checkbox"><span>Licença do MCP SQL contratada com a CEOSoftware <small>Usuários e CNPJs.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Conta de IA para cada usuário, de preferência paga, com o aplicativo instalado no computador dele</span></label></li>
+    <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
+    <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação</span></label></li>
+  </ul>
+</section>
 
 <section class="card" id="pacote">
   <h2>Pacote</h2>
