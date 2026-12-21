@@ -5,6 +5,14 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.21 rev. 5 — 21/12/2026
+
+### Documentação
+- Novo `Requisitos MCP SQL CEOSoftware.html`, para enviar ao cliente: o que é, licença, conta num aplicativo de IA (planos recomendados e por que um plano pago), computador do usuário, servidor SQL, limites de uso, celular, privacidade e o que providenciar antes da instalação. Vai para `dist\` junto com o guia, fora do zip.
+- Guia HTML: a seção "Requisitos do cliente" ficou resumida, com o arquivo a enviar ao cliente e a lista a confirmar antes de agendar.
+
+---
+
 ## 26.12.21 rev. 4 — 21/12/2026
 
 ### Documentação

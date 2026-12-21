@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP SQL CEOSoftware - O que é preciso para usar</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2933; --muted:#616e7c; --line:#e1e5ea;
+    --accent:#1d5fd1; --accent-soft:#e8f0fd; --ok:#1a7f4b; --ok-soft:#e6f5ec;
+    --warn:#a15c00; --warn-soft:#fff4e0; --err:#b42318; --err-soft:#fdecea;
+    --code:#0f1b2d; --code-ink:#e6edf7;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:70px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header.top{background:#12233f;color:#fff;padding:28px 20px 24px}
+  header.top .in{max-width:900px;margin:0 auto}
+  header.top h1{margin:0 0 6px;font-size:1.6rem}
+  header.top p{margin:0;color:#b9c7dc}
+  nav{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line)}
+  nav .in{max-width:900px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 12px}
+  nav a{white-space:nowrap;text-decoration:none;color:var(--ink);font-size:.88rem;padding:6px 11px;border-radius:999px;background:var(--bg)}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  main{max-width:900px;margin:0 auto;padding:22px 16px 80px}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 22px 18px;margin:0 0 18px}
+  h2{margin:0;font-size:1.25rem}
+  h3{margin:20px 0 8px;font-size:1.02rem}
+  p{margin:8px 0}
+  ul,ol{padding-left:22px;margin:8px 0}
+  li{margin:4px 0}
+  .muted{color:var(--muted)}
+  .box{border-radius:10px;padding:12px 14px;margin:12px 0;border:1px solid}
+  .box.info{background:var(--accent-soft);border-color:#c5d8f7}
+  .box.warn{background:var(--warn-soft);border-color:#f2d9a8}
+  .box.ok{background:var(--ok-soft);border-color:#bfe3cd}
+  .box b.t{display:block;margin-bottom:2px}
+  .check{list-style:none;padding:0;margin:8px 0}
+  .check li{margin:0;border-bottom:1px solid var(--line)}
+  .check li:last-child{border:0}
+  .check label{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;cursor:pointer}
+  .check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--ok)}
+  .check input:checked + span{color:var(--muted);text-decoration:line-through}
+  .check small{display:block;color:var(--muted);text-decoration:none}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.93rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--bg);font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  td:first-child{white-space:nowrap}
+  code{font-family:Consolas,"SF Mono",Menlo,monospace;font-size:.88em;background:#eef1f5;padding:1px 6px;border-radius:5px}
+  .tag{display:inline-block;font-size:.72rem;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;vertical-align:middle}
+  @media print{nav{display:none}body{background:#fff}section.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="in">
+    <h1>MCP SQL CEOSoftware</h1>
+    <p>O que é preciso para usar</p>
+  </div>
+</header>
+
+<nav><div class="in">
+  <a href="#sobre">O que é</a>
+  <a href="#licenca">Licença</a>
+  <a href="#ia">Aplicativo de IA</a>
+  <a href="#computador">Computador</a>
+  <a href="#servidor">Servidor SQL</a>
+  <a href="#limites">Limites</a>
+  <a href="#celular">Celular</a>
+  <a href="#privacidade">Privacidade</a>
+  <a href="#providenciar">Providenciar</a>
+</div></nav>
+
+<main>
+
+<section class="card" id="sobre">
+  <h2>O que é</h2>
+  <p>O MCP SQL CEOSoftware permite fazer perguntas sobre os dados do ERP em linguagem natural, num aplicativo de inteligência artificial (IA). Por exemplo: "qual o total de vendas deste mês?" ou "quais clientes compraram mais no trimestre?".</p>
+  <p>A IA consulta o banco do ERP <b>somente para leitura</b>: ela não altera nenhum dado. Cada usuário só vê as empresas e as áreas (financeiro, vendas, compras, cadastros...) que tem liberadas no menu do ERP.</p>
+  <div class="box info"><b class="t">São necessárias duas coisas, contratadas separadamente</b>1. A licença do MCP SQL, com a CEOSoftware.<br>2. Uma conta num aplicativo de IA, contratada pela sua empresa direto com o fornecedor.</div>
+</section>
+
+<section class="card" id="licenca">
+  <h2>1. Licença do MCP SQL <span class="tag">CEOSoftware</span></h2>
+  <ul>
+    <li>É calculada somando os usuários e os CNPJs: cada usuário do ERP que vai usar conta uma, e cada empresa (CNPJ) liberada conta uma. Exemplo: 2 usuários e 3 CNPJs = 5 licenças.</li>
+    <li>A licença é conferida pela internet uma vez por dia. Sem a renovação, o MCP para de responder.</li>
+  </ul>
+</section>
+
+<section class="card" id="ia">
+  <h2>2. Conta num aplicativo de IA <span class="tag">contratada com o fornecedor</span></h2>
+  <p>O MCP funciona com três aplicativos. Basta um deles:</p>
+  <table>
+    <tr><th>Aplicativo</th><th>Fornecedor</th><th>Plano recomendado</th><th>Para uso intenso</th></tr>
+    <tr><td>Claude Desktop ou Claude Code</td><td>Anthropic</td><td>Claude Pro</td><td>Claude Max</td></tr>
+    <tr><td>Codex</td><td>OpenAI</td><td>ChatGPT Plus</td><td>ChatGPT Pro</td></tr>
+    <tr><td>Antigravity</td><td>Google</td><td>Google AI Pro</td><td>Google AI Ultra</td></tr>
+  </table>
+  <div class="box warn"><b class="t">Recomendamos um plano pago</b>Cada pergunta ao banco faz várias consultas: a IA procura as tabelas certas, lê a estrutura delas e depois busca os dados. Isso consome bem mais do que uma conversa comum. Nos planos gratuitos, o usuário costuma atingir o limite em poucas perguntas e precisa esperar horas (às vezes dias) para continuar.</div>
+  <ul>
+    <li>Os planos de entrada (Claude Pro, ChatGPT Plus, Google AI Pro) atendem o uso normal do dia a dia. Quem usa o tempo todo, ou faz análises longas, deve considerar os planos maiores.</li>
+    <li>Empresas com vários usuários podem preferir os planos para equipes (Claude Team, ChatGPT Business, Google Workspace), que dão controle centralizado das contas e da cobrança.</li>
+    <li><b>Cada usuário deve ter a sua conta.</b> Não compartilhe a mesma conta entre pessoas.</li>
+  </ul>
+  <p class="muted">Os valores e os limites de cada plano são definidos pelos fornecedores e mudam com frequência. Consulte antes de contratar: claude.com/pricing, chatgpt.com/pricing e one.google.com.</p>
+</section>
+
+<section class="card" id="computador">
+  <h2>3. Computador de cada usuário</h2>
+  <ul>
+    <li>Windows 10 ou 11, com o usuário do Windows de quem vai usar a IA (o MCP é configurado para esse usuário).</li>
+    <li>Acesso ao servidor SQL do ERP pela rede da empresa (o mesmo acesso que o ERP já usa).</li>
+    <li>Acesso à internet, para a IA e para a conferência diária da licença.</li>
+    <li>O aplicativo de IA escolhido instalado e com a conta do usuário conectada.</li>
+    <li>Servidor de terminais (TS/RDS) também funciona: cada usuário configura o seu acesso.</li>
+  </ul>
+</section>
+
+<section class="card" id="servidor">
+  <h2>4. Servidor SQL <span class="tag">equipe de TI</span></h2>
+  <ul>
+    <li>Antes da instalação, a CEOSoftware cria no servidor SQL duas contas de acesso próprias do MCP, sem permissão para alterar dados e sem acesso às senhas e aos dados sensíveis do ERP.</li>
+    <li>Para isso, é preciso alguém com acesso de administrador ao SQL Server durante a instalação.</li>
+    <li>O servidor precisa aceitar contas SQL (modo misto de autenticação). Se hoje ele aceitar só usuários do Windows, a mudança exige reiniciar o serviço do SQL Server, num horário sem uso do ERP.</li>
+  </ul>
+</section>
+
+<section class="card" id="limites">
+  <h2>5. Limites de uso</h2>
+  <p>A IA foi feita para responder perguntas, não para copiar o banco. Por isso existem limites, que a própria IA explica na conversa quando são atingidos:</p>
+  <table>
+    <tr><th>Limite</th><th>Padrão</th><th>Na prática</th></tr>
+    <tr><td>Linhas por resposta</td><td>500</td><td>Para análises, peça totais, rankings e contagens (ex.: "vendas por mês", "10 produtos mais vendidos").</td></tr>
+    <tr><td>Planilha do Excel</td><td>até 100.000 linhas</td><td>Listas maiores (ex.: "todos os produtos com o NCM"): a IA avisa quantas linhas a lista tem e, se o usuário confirmar, grava a planilha completa em <code>Documentos\CEOSoftware\Exportacoes</code>, no computador dele.</td></tr>
+    <tr><td>Linhas por dia</td><td>20.000</td><td>Na conversa; as planilhas não contam. A contagem volta a zero à meia-noite.</td></tr>
+    <tr><td>Consultas por minuto</td><td>30</td><td>Acima disso, a IA espera um minuto para consultar de novo.</td></tr>
+  </table>
+  <ul>
+    <li>Os limites podem ser ajustados pela CEOSoftware, por usuário.</li>
+    <li>A IA só consulta as áreas que o usuário acessa no menu do ERP. Se ele pedir um assunto que não acessa (ex.: contas a receber), a IA explica que a área não está liberada e orienta pedir a liberação ao supervisor. A liberação é feita no próprio ERP e vale em até 10 minutos.</li>
+  </ul>
+</section>
+
+<section class="card" id="celular">
+  <h2>6. Uso pelo celular <span class="tag">opcional</span></h2>
+  <p>Dá para fazer as perguntas pelo celular quando o usuário estiver fora da empresa:</p>
+  <ul>
+    <li>O computador do usuário fica ligado na empresa, com o aplicativo de IA aberto. O celular só envia as perguntas e mostra as respostas.</li>
+    <li>O celular usa o app do mesmo fornecedor, com a mesma conta (no Antigravity, pelo navegador).</li>
+    <li>No Claude, o acesso pelo celular exige plano pago (Pro, Max, Team ou Enterprise).</li>
+  </ul>
+</section>
+
+<section class="card" id="privacidade">
+  <h2>7. Privacidade</h2>
+  <ul>
+    <li>O acesso ao banco, as senhas e a licença ficam no computador da empresa.</li>
+    <li>As perguntas e os resultados das consultas passam pelo fornecedor da IA, como qualquer conversa com ela. CPF, CNPJ, e-mail e telefone chegam à IA mascarados.</li>
+    <li>As planilhas exportadas ficam no computador do usuário: o conteúdo delas não passa pela IA. CPF, CNPJ, e-mail e telefone saem mascarados também na planilha.</li>
+    <li>Recomendamos conferir, nas configurações de privacidade da conta de IA, se as conversas podem ser usadas para treinar os modelos do fornecedor, e desligar essa opção. Os planos para equipes costumam vir com essa opção desligada.</li>
+  </ul>
+</section>
+
+<section class="card" id="providenciar">
+  <h2>Antes da instalação, providencie</h2>
+  <p class="muted">Clique para marcar o que já está pronto.</p>
+  <ul class="check">
+    <li><label><input type="checkbox"><span>Licença do MCP SQL contratada com a CEOSoftware <small>Usuários e CNPJs.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Conta de IA (de preferência paga) para cada usuário, com o aplicativo instalado no computador dele</span></label></li>
+    <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
+    <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação</span></label></li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>
