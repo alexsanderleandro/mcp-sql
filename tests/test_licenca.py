@@ -242,8 +242,9 @@ def test_http_ok_envia_os_campos_sem_authorization(csapi_local):
     estado, dados = licenca.consultar_api(CNPJ, USUARIO, "tok", timeout=5, url=csapi_local["url"], perguntas_versao=4)
     cabecalhos, corpo = csapi_local["recebidos"][0]
     assert estado == "ok" and dados["cnpj"] == CNPJ
+    from version import VERSION
     assert corpo == {"cnpj": CNPJ, "tipo_licenca": "Anthropic/OpenAI/Google", "usuario": USUARIO, "token": "tok",
-                     "perguntas_versao": 4}
+                     "perguntas_versao": 4, "programa_versao": VERSION}
     assert "Authorization" not in cabecalhos
 
 
@@ -497,3 +498,94 @@ def test_sem_perguntas_novas_nada_muda(pastas):
     caminho = _key(pastas[0])
     s = _verificar(pastas, Api({_token(caminho): _ok()}))
     assert s.liberada and s.perguntas == ""
+
+
+# ------------------------------------------------------------------ falha temporária verificada de novo
+class Cronometro:
+    def __init__(self):
+        self.agora = 1000.0
+
+    def __call__(self):
+        return self.agora
+
+
+@pytest.mark.parametrize("motivo", ["sem_conexao", "erro"])
+def test_controle_falha_temporaria_e_verificada_de_novo_depois_de_um_minuto(motivo):
+    """Banco ou CSAPI fora do ar ao abrir o aplicativo: depois de 1 minuto, a próxima chamada verifica de novo
+    (antes, a recusa valia o dia todo, até reabrir o aplicativo)."""
+    chamadas = []
+
+    def verificar_fn(cnpj, usuario, hoje):
+        chamadas.append(1)
+        if len(chamadas) == 1:
+            return licenca.Situacao(False, motivo, "fora do ar", hoje)
+        return licenca.Situacao(True, "ok", "Licença válida.", hoje)
+
+    cron = Cronometro()
+    c = licenca.ControleLicenca(lambda: (CNPJ, USUARIO), verificar_fn=verificar_fn, hoje=Relogio(HOJE), relogio=cron)
+    assert not c.atual(5).liberada
+    cron.agora += 30
+    assert not c.atual(5).liberada and len(chamadas) == 1  # antes de 1 minuto: não insiste
+    cron.agora += licenca.RETENTAR_FALHA
+    assert c.atual(5).liberada and len(chamadas) == 2
+
+
+def test_controle_recusa_da_csapi_nao_e_verificada_de_novo_no_mesmo_dia():
+    chamadas = []
+
+    def verificar_fn(cnpj, usuario, hoje):
+        chamadas.append(1)
+        return licenca.Situacao(False, "licenca_expirada", "Licença expirada.", hoje)
+
+    cron = Cronometro()
+    c = licenca.ControleLicenca(lambda: (CNPJ, USUARIO), verificar_fn=verificar_fn, hoje=Relogio(HOJE), relogio=cron)
+    assert not c.atual(5).liberada
+    cron.agora += 10 * licenca.RETENTAR_FALHA
+    assert not c.atual(5).liberada and len(chamadas) == 1
+
+
+def test_controle_ultima_nao_dispara_verificacao():
+    c = licenca.ControleLicenca(lambda: (CNPJ, USUARIO), verificar_fn=lambda *a, **k: None, hoje=Relogio(HOJE))
+    assert c.ultima() is None and c._thread is None
+
+
+# ------------------------------------------------------------------ aviso de vencimento
+def _liberada(validade, arquivo="Licenca.key"):
+    return licenca.Situacao(True, "ok", "Licença válida.", HOJE, validade, arquivo)
+
+
+@pytest.mark.parametrize("dias,trecho", [(0, "vale só até hoje (14/12/2026)"), (1, "vence amanhã"),
+                                         (15, "vence em 15 dias: vale até 29/12/2026")])
+def test_aviso_vencimento_nos_ultimos_15_dias(tmp_path, dias, trecho):
+    s = _liberada((HOJE + timedelta(days=dias)).isoformat())
+    aviso = licenca.aviso_vencimento(s, HOJE, tmp_path / "aviso.json")
+    assert aviso.startswith("AVISO AO USUÁRIO") and trecho in aviso and "renovação" in aviso
+    assert s.para_dict()["dias_para_vencer"] == dias
+
+
+@pytest.mark.parametrize("validade", [(HOJE + timedelta(days=16)).isoformat(), None, "9999-12-31",
+                                      (HOJE - timedelta(days=1)).isoformat()])
+def test_sem_aviso_fora_da_janela_ou_sem_validade(tmp_path, validade):
+    assert licenca.aviso_vencimento(_liberada(validade), HOJE, tmp_path / "aviso.json") == ""
+
+
+def test_sem_aviso_com_licenca_recusada(tmp_path):
+    s = licenca.Situacao(False, "sem_conexao", "x", HOJE, (HOJE + timedelta(days=3)).isoformat())
+    assert licenca.aviso_vencimento(s, HOJE, tmp_path / "aviso.json") == ""
+    assert licenca.aviso_vencimento(None, HOJE, tmp_path / "aviso.json") == ""
+
+
+def test_aviso_vencimento_uma_vez_por_dia_e_por_licenca(tmp_path):
+    arq = tmp_path / "aviso.json"
+    a = _liberada((HOJE + timedelta(days=5)).isoformat(), "A.key")
+    b = _liberada((HOJE + timedelta(days=9)).isoformat(), "B.key")
+    assert licenca.aviso_vencimento(a, HOJE, arq)
+    assert licenca.aviso_vencimento(a, HOJE, arq) == ""  # outro perfil, mesma licença: não repete hoje
+    assert licenca.aviso_vencimento(b, HOJE, arq)       # outra licença: avisa
+    assert licenca.aviso_vencimento(a, HOJE + timedelta(days=1), arq)  # dia seguinte: avisa de novo
+
+
+def test_aviso_vencimento_com_arquivo_corrompido(tmp_path):
+    arq = tmp_path / "aviso.json"
+    arq.write_text("{nao é json", encoding="utf-8")
+    assert licenca.aviso_vencimento(_liberada((HOJE + timedelta(days=2)).isoformat()), HOJE, arq)

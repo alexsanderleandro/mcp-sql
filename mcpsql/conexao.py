@@ -75,6 +75,36 @@ def conectar(conexao: Conexao, usuario: Optional[str], senha: Optional[str], tim
     return conn
 
 
+def mensagem_falha_conexao(e: BaseException, servidor: str, banco: str) -> Optional[str]:
+    """Explicação simples, para o usuário, quando o erro é de acesso ao SQL Server: servidor fora do ar ou sem rede,
+    conta recusada, banco indisponível, driver ausente ou consulta que passou do tempo. None quando é outro erro
+    (ex.: SQL inválido), que segue com a mensagem técnica para a IA corrigir a consulta.
+
+    Usa o SQLSTATE e os números de erro entre parênteses, que não mudam com o idioma do driver."""
+    if not isinstance(e, pyodbc.Error):
+        return None
+    estado = str(e.args[0]) if e.args else ""
+    texto = " ".join(str(a) for a in e.args)
+    baixo = texto.lower()
+    if estado == "IM002" or "data source name not found" in baixo:
+        return ("O driver ODBC do SQL Server não está instalado neste computador. Peça ao responsável pela "
+                "instalação para rodar o instalador do MCP SQL de novo.")
+    if "(4060)" in texto:
+        return (f"O banco {banco} não está disponível no servidor {servidor} (pode estar em manutenção, sendo "
+                "restaurado ou ter mudado de nome). Tente de novo mais tarde; se continuar, chame o responsável pelo "
+                "SQL Server.")
+    if estado == "28000" or "(18456)" in texto:
+        return (f"O SQL Server {servidor} recusou a conta de acesso do MCP SQL: a senha pode ter sido trocada ou a "
+                "conta desativada. Peça ao responsável pela instalação para reconfigurar este perfil.")
+    if estado in ("08001", "08S01", "08004") or (estado == "HYT00" and "login" in baixo):
+        return (f"O servidor {servidor} não respondeu. Confira se este computador está na rede da empresa (ou "
+                "conectado à VPN) e se o servidor está ligado. Se continuar, chame o suporte de TI.")
+    if estado in ("HYT00", "HYT01"):
+        return ("A consulta passou do tempo limite e foi cancelada. Refaça com um período menor, mais filtros ou "
+                "resumida (agrupada), ou ofereça ao usuário exportar para o Excel.")
+    return None
+
+
 @dataclass(frozen=True)
 class Diagnostico:
     """Resultado da conferência da conta: `graves` impedem o uso; `avisos` só são registrados."""

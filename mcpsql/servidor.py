@@ -41,7 +41,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from mcpsql.conexao import conectar, problemas_conta_leitura
+from mcpsql.conexao import conectar, mensagem_falha_conexao, problemas_conta_leitura
 from mcpsql import exportacao, permissoes
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.uso import ControleUso, _milhar
@@ -247,6 +247,24 @@ class Ferramentas:
         texto = str(e)
         return mascarar_texto(texto) if (self.cfg is None or self.cfg.regras.mascarar_conteudo) else texto
 
+    def _falha_acesso(self, e: Exception) -> Optional[str]:
+        """Explicação para o usuário quando o erro é de acesso ao SQL Server (servidor fora do ar, conta recusada,
+        banco indisponível, tempo esgotado); None quando é outro erro. Fica registrada na auditoria."""
+        if self.cfg is None:
+            return None
+        c = self.cfg.conexao
+        amigavel = mensagem_falha_conexao(e, c.servidor, c.banco)
+        if amigavel:
+            self._auditar(logging.WARNING, "acesso_erro", erro=e)
+        return amigavel
+
+    def _resposta_falha(self, e: Exception, prefixo: str) -> str:
+        """Erro em JSON: a explicação simples (com o detalhe técnico à parte) ou o prefixo com a mensagem técnica."""
+        amigavel = self._falha_acesso(e)
+        if amigavel:
+            return _json({"erro": amigavel, "detalhe_tecnico": self._erro(e)})
+        return _json({"erro": f"{prefixo}: {self._erro(e)}"})
+
     def cnpjs_empresas(self) -> List[Tuple[str, str]]:
         """(código, CNPJ só com dígitos) de cada empresa configurada, lidos do ERP com a conta de leitura;
         usados na licença.
@@ -262,6 +280,9 @@ class Ferramentas:
                 with closing(self._conectar()) as conn:
                     linhas = conn.cursor().execute(sql, tuple(empresas)).fetchall()
             except pyodbc.Error as e:
+                amigavel = self._falha_acesso(e)
+                if amigavel:
+                    raise RuntimeError(f"o banco do ERP não está acessível. {amigavel}") from e
                 raise RuntimeError(f"não foi possível ler o CNPJ da empresa no ERP: {self._erro(e)}") from e
             lidos = {str(cod).strip(): re.sub(r"\D", "", str(cnpj or "")) for cod, cnpj in linhas}
             saida = []
@@ -303,7 +324,7 @@ class Ferramentas:
         except ConfiguracaoInvalida as e:
             return str(e)
         except pyodbc.Error as e:
-            return f"Não foi possível conectar ao SQL Server: {self._erro(e)}"
+            return self._falha_acesso(e) or f"Não foi possível conectar ao SQL Server: {self._erro(e)}"
         for aviso in diag.avisos:
             self._auditar(logging.WARNING, "conta_aviso", detalhe=aviso)
         if diag.graves:
@@ -491,7 +512,7 @@ class Ferramentas:
             with closing(self._conectar()) as conn:
                 linhas = conn.cursor().execute(sql, (f"%{filtro}%",)).fetchall()
         except pyodbc.Error as e:
-            return _json({"erro": f"Falha ao listar tabelas: {self._erro(e)}"})
+            return self._resposta_falha(e, "Falha ao listar tabelas")
         itens = [(schema, tabela, "view" if tipo == "VIEW" else "tabela", situacao)
                  for schema, tabela, tipo in linhas if (situacao := self._situacao(schema, tabela))]
         perm = self.permissoes_erp()
@@ -550,7 +571,7 @@ class Ferramentas:
                 for nome in nomes:
                     blocos.append(self._descrever_uma(conn, nome, filtros))
         except pyodbc.Error as e:
-            return _json({"erro": f"Falha ao descrever tabela: {self._erro(e)}"})
+            return self._resposta_falha(e, "Falha ao descrever tabela")
         if len(blocos) == 1 and blocos[0][1]:
             return _json({"erro": blocos[0][1]})
         return "\n\n".join(texto if texto else f"{nome}: {erro}" for nome, (texto, erro) in zip(nomes, blocos))
@@ -605,7 +626,7 @@ class Ferramentas:
             self._auditar(logging.WARNING, "consulta_recusada", motivo=e, sql=query[:2000])
             return _json({"erro": f"Consulta recusada: {self._erro(e)}"}), "", {}
         except pyodbc.Error as e:
-            return _json({"erro": f"Falha ao preparar a consulta: {self._erro(e)}"}), "", {}
+            return self._resposta_falha(e, "Falha ao preparar a consulta"), "", {}
         # Em vez de devolver o SQL reescrito inteiro (repetiria a consulta a cada resposta), só diz onde o
         # filtro de empresa entrou. O SQL final completo fica na auditoria e volta nas respostas de erro.
         filtradas = [_nome_exibicao(s, t) for s, t in self._tabelas_da_consulta(query)
@@ -643,6 +664,9 @@ class Ferramentas:
     def _erro_sql(self, e: pyodbc.Error, query: str, sql_final: str, evento: str) -> str:
         """Resposta de erro do SQL Server (mascarada), com nomes parecidos quando é coluna ou tabela."""
         self._auditar(logging.WARNING, evento, erro=e, sql=sql_final)
+        c = self.cfg.conexao
+        if (amigavel := mensagem_falha_conexao(e, c.servidor, c.banco)):
+            return _json({"erro": amigavel, "detalhe_tecnico": self._erro(e), "sql_executado": sql_final})
         resposta = {"erro": f"Erro do SQL Server: {self._erro(e)}", "sql_executado": sql_final}
         if (dica := self._dica_erro(e, query)):
             resposta["dica"] = dica
@@ -707,10 +731,34 @@ class Ferramentas:
             total += len(lote)
         return teto, True
 
-    def exportar_consulta(self, query: str, nome_arquivo: str = "") -> str:
+    def _linhas_sobre(self, query: str, descricao: str, total: int) -> List[Tuple[str, str]]:
+        """Aba "Sobre" da planilha: o que ela contém e de onde vieram os dados (textos mascarados)."""
+        s, c = self.cfg.sessao, self.cfg.conexao
+        try:
+            from version import VERSION  # version.py fica na pasta do programa
+        except ImportError:
+            VERSION = ""
+        linhas = []
+        if descricao.strip():
+            linhas.append(("Conteúdo", mascarar_texto(descricao.strip()[:300])))
+        linhas += [
+            ("Gerada em", dt.datetime.now().strftime("%d/%m/%Y %H:%M")),
+            ("Linhas", _milhar(total)),
+            ("Empresa", f"{'empresa' if len(s.empresas) == 1 else 'empresas'} {s.descricao_empresas()}"),
+            ("Origem", f"servidor {c.servidor}, banco {c.banco}"),
+            ("Usuário do ERP", s.usuario_erp),
+            ("Consulta (SQL)", mascarar_texto(query.strip())),
+        ]
+        if self.cfg.regras.mascarar_conteudo:
+            linhas.append(("Observação", "Dados pessoais (CPF, CNPJ, e-mail, telefone) aparecem mascarados por "
+                                         "política da empresa."))
+        linhas.append(("Gerada por", f"MCP SQL CEOSoftware {VERSION}".strip()))
+        return linhas
+
+    def exportar_consulta(self, query: str, nome_arquivo: str = "", descricao: str = "") -> str:
         """Grava o resultado COMPLETO numa planilha do Excel em Documentos\\CEOSoftware\\Exportacoes e devolve o
         caminho, o total de linhas e uma amostra. Mesmas barreiras do consultar_sql; as linhas não vão para a IA
-        (não contam no limite diário, só no limite por minuto)."""
+        (não contam no limite diário, só no limite por minuto). `descricao` vai para a aba "Sobre"."""
         erro, sql_final, extra = self._preparar(query)
         if erro:
             return erro
@@ -729,6 +777,7 @@ class Ferramentas:
                 if not cursor.description:
                     return _json({"erro": "A consulta não retornou colunas: nenhuma planilha foi gravada."})
                 colunas = [col[0] for col in cursor.description]
+                tipos = [exportacao.tipo_coluna(col[1] if len(col) > 1 else None) for col in cursor.description]
 
                 def lotes():
                     while (lote := cursor.fetchmany(LOTE_LEITURA)):
@@ -737,7 +786,8 @@ class Ferramentas:
                                            for row in lote[:AMOSTRA_EXPORTACAO - len(amostra)])
                         yield [[self._valor_planilha(v, colunas[i]) for i, v in enumerate(row)] for row in lote]
 
-                total = exportacao.gravar_planilha(caminho, colunas, lotes(), r.max_linhas_exportacao)
+                total = exportacao.gravar_planilha(caminho, colunas, lotes(), r.max_linhas_exportacao, tipos,
+                                                   lambda n: self._linhas_sobre(query, descricao or "", n))
         except pyodbc.Error as e:
             return self._erro_sql(e, query, sql_final, "exportacao_erro")
         except exportacao.PlanilhaExcedeu:
@@ -751,10 +801,13 @@ class Ferramentas:
             return _json({"erro": f"Não foi possível gravar a planilha em {caminho.parent}: {self._erro(e)}"})
         self._registrar_uso(len(amostra))
         self._auditar(logging.INFO, "exportacao", linhas=total, arquivo=caminho.name, sql=sql_final)
-        return _json({"arquivo": str(caminho), "linhas": total, "colunas": colunas, "amostra": amostra, **extra,
-                      "mensagem": "Planilha do Excel gravada no computador do usuário. Informe o caminho do arquivo e "
-                                  "quantas linhas ele tem. Só a amostra veio nesta resposta: o conteúdo completo está "
-                                  "no arquivo."})
+        return _json({"arquivo": str(caminho), "link_arquivo": caminho.as_uri(), "linhas": total, "colunas": colunas,
+                      "amostra": amostra, **extra,
+                      "mensagem": "Planilha do Excel gravada no computador do usuário. Informe o caminho do arquivo "
+                                  "(e, se o aplicativo aceitar links, também como link para abrir: "
+                                  "[nome do arquivo](link_arquivo)) e quantas linhas ele tem. A aba Sobre da planilha "
+                                  "diz o que ela contém e de onde vieram os dados. Só a amostra veio nesta resposta: o "
+                                  "conteúdo completo está no arquivo."})
 
     @staticmethod
     def _tabelas_da_consulta(query: str) -> List[Tuple[str, str]]:
@@ -943,6 +996,11 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "feitas nesta conversa. "
         "Lista maior que o limite de uma resposta: explique ao usuário que veio só uma parte e ofereça "
         "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
+        "Ao responder com números do banco, termine com uma linha curta de conferência: período, empresa (e "
+        "servidor/banco, quando houver vários perfis) e o critério usado (ex.: 'Base: vendas líquidas de 01/12 a "
+        "21/12/2026, empresa 1, ranking por valor'), para o usuário conferir se a pergunta foi entendida. "
+        "Erro com detalhe_tecnico (servidor fora do ar, conta recusada, tempo esgotado): repasse ao usuário a "
+        "explicação do campo erro, com as mesmas palavras e sem os detalhes técnicos. "
         "Há perguntas prontas da CEOSoftware: se o usuário perguntar quais existem, use perguntas_prontas; se uma "
         "resposta de ferramenta trouxer aviso_ao_usuario, repasse o aviso a ele. "
         "O uso depende de licença válida, conferida ao abrir o aplicativo e a cada dia: se uma ferramenta "

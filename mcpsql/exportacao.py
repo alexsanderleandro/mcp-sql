@@ -14,6 +14,10 @@ exportar_consulta, que grava TODAS as linhas numa planilha no computador do usu�
     Documentos\\CEOSoftware\\Exportacoes do usuário do Windows.
   - Texto é gravado sempre como texto: um valor do banco começando com '=' nunca vira fórmula.
   - Teto por arquivo: `max_linhas_exportacao` das regras seladas (padrão 100.000; 0 desliga a exportação).
+  - Colunas de valor (decimal ou float no banco) saem com separador de milhar e casas decimais; códigos e outros
+    inteiros ficam sem formatação, para um código 12345 não virar "12.345".
+  - Aba "Sobre": o que a planilha contém, quando foi gerada, de onde vieram os dados e a consulta usada, para quem
+    receber o arquivo saber o que está vendo.
 """
 
 from __future__ import annotations
@@ -23,12 +27,14 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Iterable, List, Optional, Sequence, Tuple
 
 LIMITE_EXCEL = 1_048_575          # linhas de dados numa planilha (fora o cabeçalho)
 MAX_TEXTO_CELULA = 32_000         # o Excel aceita até 32.767 caracteres numa célula
 MAX_NOME = 60
 NUMERO_EXATO = 10 ** 15           # inteiros maiores perdem dígitos no Excel: vão como texto
+FORMATO_VALOR = "#,##0.00##"      # 2 a 4 casas; o Excel mostra no padrão do Windows (1.234,56 no Brasil)
+DECIMAL = "decimal"               # tipo de coluna que recebe FORMATO_VALOR
 SUBPASTA = Path("CEOSoftware") / "Exportacoes"
 _DOCUMENTOS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"  # FOLDERID_Documents
 
@@ -99,9 +105,20 @@ def _largura(valor: Any) -> int:
     return min(len(str(valor)) if valor is not None else 0, 60)
 
 
+def tipo_coluna(tipo_banco: Any) -> Optional[str]:
+    """DECIMAL para colunas decimal/numeric/money/float (type_code do cursor.description do pyodbc); None para o
+    resto (inteiros, textos, datas)."""
+    import decimal
+    return DECIMAL if tipo_banco in (decimal.Decimal, float) else None
+
+
 def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Sequence[Sequence[Any]]],
-                    limite: int) -> int:
+                    limite: int, tipos: Optional[Sequence[Optional[str]]] = None,
+                    sobre: Optional[Callable[[int], Sequence[Tuple[str, str]]]] = None) -> int:
     """Grava cabeçalho e linhas (já mascaradas) em `caminho` e devolve o total de linhas.
+
+    `tipos`: um por coluna (DECIMAL recebe o formato de valor). `sobre`: recebe o total de linhas e devolve as linhas
+    (rótulo, valor) da aba "Sobre", gravada depois da aba dos dados.
 
     `lotes` traz as linhas em blocos (fetchmany), para não carregar o resultado inteiro na memória. Passou de
     `limite` linhas: apaga o arquivo e levanta PlanilhaExcedeu. Grava num nome temporário e só renomeia no fim,
@@ -121,6 +138,9 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
         negrito = livro.add_format({"bold": True, "bg_color": "#D9E1F2", "border": 1})
         fmt_data = livro.add_format({"num_format": "dd/mm/yyyy"})
         fmt_data_hora = livro.add_format({"num_format": "dd/mm/yyyy hh:mm:ss"})
+        fmt_valor = livro.add_format({"num_format": FORMATO_VALOR})
+        formatos = [fmt_valor if tipos and i < len(tipos) and tipos[i] == DECIMAL else None
+                    for i in range(len(colunas))]
         larguras: List[int] = [len(str(c)) for c in colunas]
         primeiro = True
         for lote in lotes:
@@ -138,11 +158,13 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
                 if total > limite:
                     raise PlanilhaExcedeu(limite)
                 for i, v in enumerate(linha):
-                    _gravar_celula(folha, total, i, v, fmt_data, fmt_data_hora)
+                    _gravar_celula(folha, total, i, v, fmt_data, fmt_data_hora, formatos[i] if i < len(formatos) else None)
         if primeiro:  # nenhuma linha: só o cabeçalho
             folha.write_row(0, 0, [str(c) for c in colunas], negrito)
         if colunas:
             folha.autofilter(0, 0, max(total, 1), len(colunas) - 1)
+        if sobre is not None:
+            _gravar_sobre(livro, sobre(total))
         livro.close()
     except BaseException:
         try:
@@ -155,16 +177,29 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
     return total
 
 
-def _gravar_celula(folha: Any, linha: int, coluna: int, v: Any, fmt_data: Any, fmt_data_hora: Any) -> None:
+def _gravar_sobre(livro: Any, linhas: Sequence[Tuple[str, str]]) -> None:
+    """Aba "Sobre": rótulo em negrito e valor como texto (nunca fórmula), com quebra de linha."""
+    folha = livro.add_worksheet("Sobre")
+    rotulo = livro.add_format({"bold": True, "valign": "top"})
+    valor = livro.add_format({"text_wrap": True, "valign": "top"})
+    folha.set_column(0, 0, 22)
+    folha.set_column(1, 1, 100)
+    for i, (r, v) in enumerate(linhas):
+        folha.write_string(i, 0, str(r), rotulo)
+        folha.write_string(i, 1, str(v)[:MAX_TEXTO_CELULA], valor)
+
+
+def _gravar_celula(folha: Any, linha: int, coluna: int, v: Any, fmt_data: Any, fmt_data_hora: Any,
+                   fmt_numero: Any = None) -> None:
     """Grava pelo tipo: número como número, data como data, todo o resto como texto (nunca fórmula)."""
     if v is None:
         return
     if isinstance(v, bool):
         folha.write_boolean(linha, coluna, v)
     elif isinstance(v, int) and abs(v) < NUMERO_EXATO:
-        folha.write_number(linha, coluna, v)
+        folha.write_number(linha, coluna, v, fmt_numero)
     elif isinstance(v, float) and v == v and v not in (float("inf"), float("-inf")):
-        folha.write_number(linha, coluna, v)
+        folha.write_number(linha, coluna, v, fmt_numero)
     elif isinstance(v, dt.datetime):
         folha.write_datetime(linha, coluna, v.replace(tzinfo=None), fmt_data_hora)
     elif isinstance(v, dt.date):

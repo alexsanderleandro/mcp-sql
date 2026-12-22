@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP SQL CEOSoftware - Guia do usuário</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2933; --muted:#616e7c; --line:#e1e5ea;
+    --accent:#1d5fd1; --accent-soft:#e8f0fd; --ok:#1a7f4b; --ok-soft:#e6f5ec;
+    --warn:#a15c00; --warn-soft:#fff4e0; --err:#b42318; --err-soft:#fdecea;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:70px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header.top{background:#12233f;color:#fff;padding:28px 20px 24px}
+  header.top .in{max-width:900px;margin:0 auto}
+  header.top h1{margin:0 0 6px;font-size:1.6rem}
+  header.top p{margin:0;color:#b9c7dc}
+  nav{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line)}
+  nav .in{max-width:900px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 12px}
+  nav a{white-space:nowrap;text-decoration:none;color:var(--ink);font-size:.88rem;padding:6px 11px;border-radius:999px;background:var(--bg)}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  main{max-width:900px;margin:0 auto;padding:22px 16px 80px}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 22px 18px;margin:0 0 18px}
+  h2{margin:0;font-size:1.25rem}
+  h3{margin:20px 0 8px;font-size:1.02rem}
+  p{margin:8px 0}
+  ul,ol{padding-left:22px;margin:8px 0}
+  li{margin:4px 0}
+  .muted{color:var(--muted)}
+  .box{border-radius:10px;padding:12px 14px;margin:12px 0;border:1px solid}
+  .box.info{background:var(--accent-soft);border-color:#c5d8f7}
+  .box.warn{background:var(--warn-soft);border-color:#f2d9a8}
+  .box.ok{background:var(--ok-soft);border-color:#bfe3cd}
+  .box b.t{display:block;margin-bottom:2px}
+  .ex{border-left:3px solid var(--accent);background:var(--accent-soft);padding:8px 12px;margin:6px 0;border-radius:0 8px 8px 0}
+  .ex.ruim{border-left-color:var(--err);background:var(--err-soft)}
+  .ex small{display:block;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.93rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--bg);font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  code{font-family:Consolas,"SF Mono",Menlo,monospace;font-size:.88em;background:#eef1f5;padding:1px 6px;border-radius:5px}
+  .tag{display:inline-block;font-size:.72rem;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;vertical-align:middle}
+  @media print{nav{display:none}body{background:#fff}section.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="in">
+    <h1>MCP SQL CEOSoftware</h1>
+    <p>Guia do usuário: como consultar os dados do ERP conversando com a IA</p>
+  </div>
+</header>
+
+<nav><div class="in">
+  <a href="#comecar">Começar</a>
+  <a href="#perguntar">Como perguntar</a>
+  <a href="#exemplos">Exemplos</a>
+  <a href="#prontas">Perguntas prontas</a>
+  <a href="#bases">Bases e empresas</a>
+  <a href="#excel">Listas e Excel</a>
+  <a href="#conferir">Conferir</a>
+  <a href="#mensagens">Mensagens</a>
+  <a href="#privacidade">Privacidade</a>
+</div></nav>
+
+<main>
+
+<section class="card" id="comecar">
+  <h2>Começar</h2>
+  <p>Com o MCP SQL, você pergunta sobre os dados do ERP em português, no aplicativo de IA que já usa (Claude, Codex ou Antigravity), e a IA consulta o banco e responde. Por exemplo: "qual o total de vendas deste mês?".</p>
+  <ul>
+    <li>A IA só <b>lê</b> os dados: ela não altera, não inclui e não apaga nada no ERP.</li>
+    <li>Você vê as mesmas empresas e as mesmas áreas que acessa no menu do ERP.</li>
+    <li>Para começar, abra o aplicativo de IA e pergunte: <b>"O que posso consultar no ERP?"</b></li>
+  </ul>
+  <div class="box info"><b class="t">Primeira pergunta do dia</b>Ao abrir o aplicativo, a licença é conferida pela internet. A primeira resposta pode levar até um minuto; as seguintes são mais rápidas.</div>
+</section>
+
+<section class="card" id="perguntar">
+  <h2>Como perguntar bem</h2>
+  <p>Pergunte como perguntaria a um colega que conhece o ERP. Quanto mais clara a pergunta, mais certa a resposta:</p>
+  <ul>
+    <li><b>Diga o período:</b> "em dezembro de 2026", "nos últimos 90 dias", "neste ano".</li>
+    <li><b>Diga o critério:</b> por valor ou por quantidade, vendas líquidas ou brutas, só notas autorizadas...</li>
+    <li><b>Diga como quer ver:</b> total, por mês, por vendedor, os 10 maiores, em tabela.</li>
+    <li><b>Peça uma coisa por vez</b> e vá refinando: "agora só do grupo X", "compare com o ano passado".</li>
+  </ul>
+  <div class="ex ruim">"Me mostra as vendas"<small>Vago: de quando? Total, por produto, por cliente? Lista de todas as notas?</small></div>
+  <div class="ex">"Total vendido em novembro de 2026 por vendedor, do maior para o menor, com a % de cada um"<small>Período, agrupamento e ordem claros.</small></div>
+  <p>Se faltar alguma informação (por exemplo, se o ranking é por valor ou por quantidade), a IA pergunta antes de consultar. Responda e ela segue.</p>
+</section>
+
+<section class="card" id="exemplos">
+  <h2>Exemplos por área</h2>
+  <table>
+    <tr><th>Área</th><th>Exemplos</th></tr>
+    <tr><td>Vendas</td><td>"Faturamento por mês em 2026, comparado com 2025"<br>"Os 20 produtos que mais faturaram no trimestre"<br>"Clientes que compravam e não compram há mais de 90 dias"</td></tr>
+    <tr><td>Financeiro</td><td>"Contas a receber vencidas, por faixa de atraso (até 30, 31 a 60, mais de 60 dias)"<br>"O que vence para pagar nesta semana"<br>"Saldo de cada conta bancária hoje"</td></tr>
+    <tr><td>Compras e estoque</td><td>"Notas de entrada do mês por fornecedor"<br>"Produtos com estoque abaixo do mínimo"<br>"Produtos sem movimento há mais de 180 dias"</td></tr>
+    <tr><td>Impostos</td><td>"ICMS, ST e IPI das compras de novembro"<br>"PIS e COFINS das vendas do mês"<br>"Total de IBS e CBS das notas de saída do mês"</td></tr>
+  </table>
+  <p class="muted">O que aparece depende das áreas liberadas para você no ERP.</p>
+</section>
+
+<section class="card" id="prontas">
+  <h2>Perguntas prontas</h2>
+  <p>A CEOSoftware prepara perguntas prontas para as dúvidas mais comuns. Você escolhe uma em vez de digitar, e a lista é atualizada sozinha quando a CEOSoftware publica perguntas novas.</p>
+  <table>
+    <tr><th>Aplicativo</th><th>Onde ficam</th></tr>
+    <tr><td>Claude Desktop</td><td>Botão <b>+</b> da conversa, no item do MCP SQL (<code>mcp-sql-ceosoftware-…</code>). A pergunta escolhida entra na conversa como anexo: clique em enviar.</td></tr>
+    <tr><td>Claude Code</td><td>Digite <code>/</code> e procure pelos comandos que começam com <code>mcp__mcp-sql-ceosoftware</code>.</td></tr>
+    <tr><td>Codex e Antigravity</td><td>Pergunte: <b>"Quais perguntas prontas existem?"</b> e escolha uma da lista.</td></tr>
+  </table>
+  <p>Algumas perguntas pedem um detalhe, como o período ou a quantidade de itens. Deixando em branco, vale o padrão (por exemplo, o mês atual).</p>
+</section>
+
+<section class="card" id="bases">
+  <h2>Mais de uma base ou empresa</h2>
+  <p>Se você consulta mais de um banco do ERP (por exemplo, matriz e filial em servidores diferentes) ou mais de uma empresa, a IA pergunta qual considerar quando a pergunta não disser. Para ir direto, diga na pergunta:</p>
+  <div class="ex">"No banco da matriz, empresa 1, qual o faturamento de dezembro?"</div>
+  <p>A IA mantém a escolha nas próximas perguntas da conversa, até você mudar. Ela nunca soma bases diferentes sem você pedir.</p>
+</section>
+
+<section class="card" id="excel">
+  <h2>Listas grandes e planilha do Excel</h2>
+  <p>Cada resposta traz no máximo 500 linhas. Para análises, isso basta: peça totais, rankings e contagens. Quando você pede uma lista maior (por exemplo, "todos os produtos com o NCM"), a IA:</p>
+  <ol>
+    <li>avisa quantas linhas a lista tem e que só veio uma parte;</li>
+    <li>oferece gravar a lista completa numa planilha do Excel;</li>
+    <li>com a sua confirmação, grava o arquivo em <code>Documentos\CEOSoftware\Exportacoes</code> e informa o caminho.</li>
+  </ol>
+  <ul>
+    <li>A planilha tem a aba <b>Sobre</b>, que diz o que ela contém, quando foi gerada e de onde vieram os dados. Útil para quem recebe o arquivo.</li>
+    <li>O conteúdo da planilha não passa pela IA, e a exportação não conta no limite diário.</li>
+    <li>Limite de 100.000 linhas por planilha. Acima disso, filtre por período, grupo ou situação, ou divida em partes.</li>
+  </ul>
+</section>
+
+<section class="card" id="conferir">
+  <h2>Conferir a resposta</h2>
+  <p>A IA é rápida, mas pode entender a pergunta de um jeito diferente do que você quis dizer. Por isso:</p>
+  <ul>
+    <li>No fim das respostas com números, ela mostra uma <b>linha de conferência</b> com o período, a empresa e o critério usados (ex.: "Base: vendas líquidas de 01/12 a 21/12/2026, empresa 1"). Confira se é isso mesmo.</li>
+    <li>Antes de uma decisão importante, compare um total com o relatório do ERP do mesmo período.</li>
+    <li>Se algo parecer estranho, pergunte: "como você chegou nesse valor?" ou "quais filtros usou?". A IA explica a consulta que fez.</li>
+  </ul>
+</section>
+
+<section class="card" id="mensagens">
+  <h2>Mensagens comuns e o que fazer</h2>
+  <table>
+    <tr><th>A IA diz que...</th><th>O que fazer</th></tr>
+    <tr><td>a área não está liberada para você no ERP</td><td>Você não acessa essa área no menu do ERP. Se precisar, peça a liberação ao seu supervisor. Depois de liberada no ERP, vale em até 10 minutos.</td></tr>
+    <tr><td>o servidor não respondeu</td><td>Confira se o computador está na rede da empresa (ou na VPN) e se o ERP abre normalmente. Se o ERP também não abrir, chame o suporte de TI.</td></tr>
+    <tr><td>a licença vence em alguns dias</td><td>Avise o responsável na sua empresa para renovar com a CEOSoftware antes do vencimento.</td></tr>
+    <tr><td>o MCP está indisponível por licença</td><td>Leia o motivo que a IA mostra e repasse ao responsável. Se for falta de internet, tente de novo em instantes.</td></tr>
+    <tr><td>a consulta passou do tempo limite</td><td>Peça um período menor ou um resumo (por mês, por grupo) em vez da lista completa.</td></tr>
+    <tr><td>o limite diário foi atingido</td><td>A contagem volta a zero à meia-noite. Para listas grandes, prefira a planilha do Excel, que não conta no limite.</td></tr>
+    <tr><td>há muitas consultas em pouco tempo</td><td>Aguarde um minuto e pergunte de novo.</td></tr>
+  </table>
+  <div class="box info"><b class="t">Ainda com dúvida?</b>Pergunte à própria IA: "qual a situação da licença do MCP?". Ela mostra se a licença está liberada, até quando vale, quais áreas você acessa e o uso de hoje. Se o problema continuar, fale com o responsável pelo ERP na sua empresa.</div>
+</section>
+
+<section class="card" id="privacidade">
+  <h2>Privacidade e bons hábitos</h2>
+  <ul>
+    <li>CPF, CNPJ, e-mail e telefone chegam à IA mascarados, também nas planilhas.</li>
+    <li>As perguntas e os resultados passam pelo fornecedor da IA, como qualquer conversa com ela. Não cole na conversa senhas nem dados que não devam sair da empresa.</li>
+    <li>Cada pessoa deve usar a sua própria conta de IA e o seu próprio usuário do Windows.</li>
+    <li>Tudo o que a IA consulta fica registrado, com o usuário, a data e a consulta feita.</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

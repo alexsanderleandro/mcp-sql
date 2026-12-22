@@ -5,6 +5,27 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.22 rev. 1 — 22/12/2026
+
+### Incluído
+- **Guia do usuário** (`Guia do Usuario MCP SQL CEOSoftware.html`), para quem vai perguntar à IA: como perguntar, exemplos por área, perguntas prontas em cada aplicativo, bases e empresas, listas grandes e Excel, conferir a resposta, mensagens comuns e privacidade. Vai no pacote e em `dist\`.
+- **Aviso de vencimento da licença:** a partir de 15 dias antes, uma vez por dia por usuário (`aviso_vencimento.json`); `situacao_licenca` mostra `dias_para_vencer`.
+- **Planilha do Excel:** formato de valor com milhar e decimais nas colunas decimais, aba "Sobre" (conteúdo, data, linhas, empresa, origem, usuário do ERP, consulta) e link para abrir o arquivo; `exportar_consulta` ganhou o parâmetro `descricao`.
+- **Versão instalada:** a verificação diária da licença envia `programa_versao`; a CSAPI grava a versão e o último uso por usuário (migration v6 no Neon) e o CSLicenca mostra na aba "Acessos do mcp-sql".
+
+### Modificado
+- **Erros de acesso ao banco em linguagem simples** (servidor fora do ar ou fora da VPN, conta recusada, banco indisponível, driver ausente, tempo limite), com o detalhe técnico separado.
+- Instruções: linha curta de conferência no fim das respostas com números (período, empresa, servidor/banco, critério) e orientação para repassar os erros de acesso.
+
+### Corrigido
+- Falha passageira na verificação da licença (banco ou internet fora ao abrir o aplicativo) bloqueava as consultas o dia todo; agora é conferida de novo depois de 1 minuto.
+
+### Documentação
+- Guia do analista: entrega do guia do usuário, aviso de vencimento, nova tentativa da licença e tabela das mensagens de acesso ao banco.
+- README (pacote com o guia do usuário) e `docs/INTERNO_licenca.md` (acessos e aviso de vencimento).
+
+---
+
 ## 26.12.21 rev. 11 — 21/12/2026
 
 ### Documentação

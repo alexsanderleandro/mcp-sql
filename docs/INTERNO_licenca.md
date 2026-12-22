@@ -40,3 +40,15 @@ A lista de perguntas prontas do mcp-sql é publicada na aba **"Perguntas prontas
 - **Voltar atrás:** publique de novo o arquivo anterior. Ele vira uma versão nova, e as máquinas o recebem como atualização. Apagar a última linha da tabela não volta as máquinas que já receberam a versão.
 - **Pacote:** ao publicar uma versão nova, atualize também o `mcpsql/perguntas_padrao.json` com o mesmo conteúdo e a mesma versão, para as instalações novas já saírem com ela.
 - **Áreas novas no dicionário do ERP:** atualize a lista `AREAS_ERP` do `perguntas_prontas.py` do CSLicenca, senão uma pergunta com a área nova é recusada na publicação.
+
+## Acessos do mcp-sql (versão instalada e último uso)
+
+Na verificação da licença, o mcp-sql manda a versão do programa (`programa_versao`). Com a licença validada, a CSAPI grava na tabela `csagente_acessos` (criada pela `migration_csagente_v6.sql` no banco CSAgente) uma linha por usuário e CNPJ, com a versão e a data do último uso.
+
+- **Onde ver:** CSLicenca, aba "Painel CSAgente" > "Acessos do mcp-sql". "Dias sem uso" alto: o usuário parou de usar (bom momento para contato comercial). "Versão" antiga: o cliente precisa do pacote novo.
+- **Quando atualiza:** uma vez por dia por usuário, ao abrir o aplicativo de IA e na virada do dia.
+- **Sem a migration v6:** a CSAPI só deixa de registrar. A licença funciona igual.
+
+## Aviso de vencimento
+
+A partir de 15 dias antes da validade, a IA avisa o usuário uma vez por dia que a licença vai vencer e orienta pedir a renovação. Ao renovar no CSLicenca (nova validade), o `.key` da máquina é atualizado sozinho na próxima verificação.

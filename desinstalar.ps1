@@ -82,7 +82,7 @@ if (-not $Perfil) {
 # uso*.json com a trava .lock, os .tmp e a ultima versao das perguntas prontas avisada ao usuario)
 $sufixoPerfil = $(if ($Perfil) { "_$Perfil" } else { "" })
 $filtrosConfig = $(if ($Perfil) { @("config$sufixoPerfil.json", "config$sufixoPerfil.tmp", "licenca$sufixoPerfil.json", "licenca$sufixoPerfil.tmp", "licenca$sufixoPerfil.empresa*.json", "uso$sufixoPerfil.json", "uso$sufixoPerfil.tmp", "uso$sufixoPerfil.lock") }
-                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp", "uso*.json", "uso*.tmp", "uso*.lock", "perguntas_aviso.json") })
+                   else { @("config*.json", "config*.tmp", "licenca*.json", "licenca*.tmp", "uso*.json", "uso*.tmp", "uso*.lock", "perguntas_aviso.json", "aviso_vencimento.json") })
 
 function Test-Administrador {
     <#

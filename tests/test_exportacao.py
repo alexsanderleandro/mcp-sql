@@ -172,3 +172,53 @@ def test_comando_limite_exportacao(tmp_path, monkeypatch, capsys):
     assert configuracao.carregar(caminho).regras.max_linhas_exportacao == 200000  # o selo confere
     assert "até 200.000 linhas por planilha" in capsys.readouterr().out
     assert any(x.startswith("limite_exportacao_alterado ") for x in registros)
+
+
+# ------------------------------------------------------------------ formato dos valores e aba Sobre
+def _xml(caminho, nome):
+    with zipfile.ZipFile(caminho) as z:
+        return z.read(nome).decode("utf-8") if nome in z.namelist() else ""
+
+
+def test_colunas_de_valor_com_separador_e_codigos_sem(tmp_path):
+    caminho = tmp_path / "p.xlsx"
+    linhas = [[12345, 1234.5], [7, 10.0]]
+    exportacao.gravar_planilha(caminho, ["CodProduto", "Valor"], [linhas], 100,
+                               [exportacao.tipo_coluna(int), exportacao.tipo_coluna(decimal.Decimal)])
+    estilos = _xml(caminho, "xl/styles.xml")
+    assert exportacao.FORMATO_VALOR in estilos.replace("&quot;", '"')
+    folha = _xml(caminho, "xl/worksheets/sheet1.xml")
+    # código sem estilo (s="..."): só a coluna B (valor) recebe o formato
+    assert '<c r="A2" t="n"' not in folha or ' s=' not in folha.split('<c r="A2"')[1].split(">")[0]
+    assert ' s=' in folha.split('<c r="B2"')[1].split(">")[0]
+
+
+def test_tipo_coluna():
+    assert exportacao.tipo_coluna(decimal.Decimal) == exportacao.DECIMAL
+    assert exportacao.tipo_coluna(float) == exportacao.DECIMAL
+    assert exportacao.tipo_coluna(int) is None and exportacao.tipo_coluna(str) is None
+    assert exportacao.tipo_coluna(None) is None
+
+
+def test_planilha_tem_aba_sobre_com_o_total(tmp_path):
+    caminho = tmp_path / "p.xlsx"
+    total = exportacao.gravar_planilha(caminho, ["Nome"], [[["a"], ["b"]]], 100,
+                                       sobre=lambda n: [("Linhas", str(n)), ("Conteúdo", "=teste")])
+    assert total == 2
+    livro = _xml(caminho, "xl/workbook.xml")
+    assert 'name="Consulta"' in livro and 'name="Sobre"' in livro
+    assert livro.index('name="Consulta"') < livro.index('name="Sobre"')  # abre nos dados
+    sobre = _xml(caminho, "xl/worksheets/sheet2.xml") + _xml(caminho, "xl/sharedStrings.xml")
+    assert "=teste" in sobre and "<f>" not in sobre and "Linhas" in sobre
+
+
+def test_exportacao_grava_sobre_e_devolve_link(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    banco = _Banco(linhas=[(f"Cliente {i}", f"CPF {CPF}") for i in range(3)])
+    f = _ferramentas(banco, tmp_path, monkeypatch)
+    saida = json.loads(f.exportar_consulta(SQL, "clientes", f"Clientes ativos do CPF {CPF}"))
+    assert saida["link_arquivo"].startswith("file:///") and "link_arquivo" in saida["mensagem"]
+    caminho = tmp_path / "Exportacoes" / saida["arquivo"].split("\\")[-1].split("/")[-1]
+    textos = _xml(caminho, "xl/worksheets/sheet2.xml") + _xml(caminho, "xl/sharedStrings.xml")
+    assert "Clientes ativos" in textos and "Gerada em" in textos and "SELECT Nome, Documento FROM Clientes" in textos
+    assert "empresa 7" in textos and "servidor SRV, banco ERP" in textos and "mascarados" in textos
+    assert CPF not in textos

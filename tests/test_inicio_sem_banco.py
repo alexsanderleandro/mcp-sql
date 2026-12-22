@@ -223,7 +223,8 @@ def test_servidor_sobe_e_responde_com_o_banco_travado(tmp_path):
         r = _esperar(fila, pendentes, 1, 60)
         assert r is not None, "a ferramenta não respondeu"
         texto = r[1]["result"]["content"][0]["text"]
-        assert "erro" in texto and ("não foi possível ler o CNPJ" in texto or "Não foi possível conectar" in texto)
+        assert "erro" in texto and ("não foi possível ler o CNPJ" in texto or "Não foi possível conectar" in texto
+                                    or "não está acessível" in texto)
     finally:
         p.kill()
         p.wait(10)

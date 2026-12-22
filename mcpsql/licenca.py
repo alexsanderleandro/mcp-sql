@@ -10,6 +10,12 @@ Antigravity).
               A CSAPI confere no banco se a licença do CNPJ da empresa configurada existe, se o token é o
               atual, se está ativa, se está na validade e se o usuário do ERP está na lista.
   Quando      ao iniciar o servidor (cada vez que o aplicativo de IA abre) e de novo quando o dia vira.
+              Falha que pode passar sozinha (CSAPI ou banco do ERP sem responder) é verificada de novo na
+              próxima chamada depois de 1 minuto, sem esperar o dia virar nem reabrir o aplicativo.
+  Vencimento  a partir de 15 dias antes da validade, a resposta da ferramenta traz o aviso para a IA repassar
+              (uma vez por dia e por licença, para cada usuário do Windows: aviso_vencimento.json).
+  Versão      a requisição leva a versão do programa (programa_versao), que a CSAPI registra no painel de
+              acessos do CSLicenca (última versão e último uso de cada usuário).
   Sem conexão vale a última validação bem-sucedida, se foi NO MESMO DIA e a validade não venceu
               (registro em %LOCALAPPDATA%\\CEOSoftware\\mcp-sql\\licenca.json, ou licenca_<perfil>.json,
               selado com DPAPI).
@@ -34,6 +40,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, replace
@@ -56,6 +63,12 @@ MAX_COPIAS = 10                       # cópias guardadas de cada .key
 MAX_RESPOSTA = 512 * 1024  # a resposta pode trazer a lista de perguntas prontas (até 256 KB)
 VERSAO_REGISTRO = 1
 SEM_VALIDADE = date(9999, 12, 31)
+DIAS_AVISO_VENCIMENTO = 15            # a partir de quantos dias antes do vencimento o usuário é avisado
+ARQUIVO_AVISO_VENCIMENTO = "aviso_vencimento.json"  # na pasta do registro: licenças já avisadas hoje
+# Falhas que podem passar sozinhas (CSAPI ou banco do ERP sem responder): verificadas de novo depois deste tempo,
+# sem esperar a virada do dia. As recusas da CSAPI (licença vencida, desativada...) continuam valendo o dia todo.
+MOTIVOS_TRANSITORIOS = {"sem_conexao", "erro"}
+RETENTAR_FALHA = 60.0
 
 # Respostas da CSAPI que negam a licença. As demais falhas (rede, timeout, HTTP 5xx...) são "sem conexão".
 MOTIVOS_NEGADA = {"parametro_invalido", "licenca_nao_encontrada", "token_invalido", "licenca_desativada",
@@ -91,12 +104,68 @@ class Situacao:
     nome_cliente: str = ""
     perguntas: str = ""  # o que aconteceu com a lista de perguntas prontas mandada pela CSAPI ("" = nada)
 
+    def dias_para_vencer(self, hoje: Optional[date] = None) -> Optional[int]:
+        """Dias até a validade (0 = vence hoje, último dia de uso); None sem validade ou sem licença liberada."""
+        validade = _data(self.validade) if self.liberada and self.validade else None
+        if validade is None or validade == SEM_VALIDADE:
+            return None
+        return (validade - (hoje or self.dia)).days
+
     def para_dict(self) -> Dict[str, Any]:
         """Forma mostrada pela ferramenta situacao_licenca e gravada no log."""
-        return {"liberada": self.liberada, "motivo": self.motivo, "mensagem": self.mensagem,
-                "verificada_em": self.dia.isoformat(),
-                "validade": self.validade or ("sem validade" if self.liberada else ""),
-                "arquivo": self.arquivo, "cliente": self.nome_cliente}
+        dados = {"liberada": self.liberada, "motivo": self.motivo, "mensagem": self.mensagem,
+                 "verificada_em": self.dia.isoformat(),
+                 "validade": self.validade or ("sem validade" if self.liberada else ""),
+                 "arquivo": self.arquivo, "cliente": self.nome_cliente}
+        dias = self.dias_para_vencer()
+        if dias is not None and dias >= 0:
+            dados["dias_para_vencer"] = dias
+        return dados
+
+
+# ------------------------------------------------------------------ aviso de vencimento
+def caminho_aviso_vencimento() -> Path:
+    return pasta_padrao() / ARQUIVO_AVISO_VENCIMENTO
+
+
+def _texto_vencimento(dias: int, validade: date) -> str:
+    quando = validade.strftime("%d/%m/%Y")
+    if dias == 0:
+        prazo = f"vale só até hoje ({quando})"
+    elif dias == 1:
+        prazo = f"vence amanhã: vale até {quando}"
+    else:
+        prazo = f"vence em {dias} dias: vale até {quando}"
+    return (f"AVISO AO USUÁRIO (repasse no início da resposta): a licença do MCP SQL {prazo}. Para não ficar sem "
+            "acesso às consultas pela IA, peça a renovação à CEOSoftware.")
+
+
+def aviso_vencimento(s: Optional[Situacao], hoje: Optional[date] = None, caminho: Optional[Path] = None) -> str:
+    """Aviso de licença perto de vencer ("" = nada a avisar): a partir de DIAS_AVISO_VENCIMENTO dias antes, uma vez
+    por dia e por licença para este usuário do Windows (vale para todos os perfis dele)."""
+    if s is None:
+        return ""
+    hoje = hoje or date.today()
+    dias = s.dias_para_vencer(hoje)
+    if dias is None or not 0 <= dias <= DIAS_AVISO_VENCIMENTO:
+        return ""
+    caminho = caminho or caminho_aviso_vencimento()
+    chave = f"{s.validade}|{s.arquivo}"
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        avisadas = dados.get("avisadas") if dados.get("dia") == hoje.isoformat() else []
+        avisadas = [str(a) for a in avisadas] if isinstance(avisadas, list) else []
+    except (OSError, ValueError, AttributeError):
+        avisadas = []
+    if chave in avisadas:
+        return ""
+    try:
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        caminho.write_text(json.dumps({"dia": hoje.isoformat(), "avisadas": (avisadas + [chave])[-20:]}),
+                           encoding="utf-8")
+    except OSError:
+        pass  # sem gravar, o aviso pode se repetir hoje: melhor que não avisar
+    return _texto_vencimento(dias, _data(s.validade))
 
 
 # ------------------------------------------------------------------ arquivos .key
@@ -240,7 +309,8 @@ def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_
                   url: Optional[str] = None, perguntas_versao: Optional[int] = None) -> Tuple[str, Dict[str, Any]]:
     """Valida na CSAPI. Devolve ("ok", resposta), ("negada", resposta) ou ("sem_conexao", {"mensagem": ...}).
 
-    Manda também a versão das perguntas prontas em uso: havendo uma mais nova, a resposta traz perguntas_atualizadas."""
+    Manda também a versão das perguntas prontas em uso (havendo uma mais nova, a resposta traz perguntas_atualizadas)
+    e a versão do programa, que a CSAPI registra para o painel de acessos do CSLicenca."""
     url = url or URL_API
     try:
         from version import VERSION  # version.py fica na pasta do programa, fora do pacote
@@ -252,7 +322,7 @@ def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_
         except Exception:  # as perguntas nunca atrapalham a licença
             perguntas_versao = 0
     corpo = json.dumps({"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token,
-                        "perguntas_versao": perguntas_versao}).encode()
+                        "perguntas_versao": perguntas_versao, "programa_versao": VERSION}).encode()
     req = urllib.request.Request(url, data=corpo, method="POST", headers={
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"mcp-sql/{VERSION}"})
     try:
@@ -478,16 +548,22 @@ class ControleLicenca:
 
     `dados` devolve (cnpj, usuario_erp) e pode levantar exceção com a mensagem para o usuário (ex.: banco
     fora do ar ao ler o CNPJ). `registrar` recebe cada situação nova (log de auditoria).
+
+    Uma falha que pode passar sozinha (CSAPI ou banco sem responder) é verificada de novo na próxima chamada depois
+    de RETENTAR_FALHA segundos: a rede que volta libera o uso sem reabrir o aplicativo.
     """
 
     def __init__(self, dados: Callable[[], Tuple[str, str]],
                  registrar: Optional[Callable[[Situacao], None]] = None,
                  verificar_fn: Callable[..., Situacao] = verificar,
-                 hoje: Callable[[], date] = date.today):
+                 hoje: Callable[[], date] = date.today,
+                 relogio: Callable[[], float] = time.monotonic):
         self._dados = dados
         self._registrar = registrar or (lambda s: None)
         self._verificar = verificar_fn
         self._hoje = hoje
+        self._relogio = relogio
+        self._quando = 0.0  # relógio de quando a situação atual foi obtida
         self._situacao: Optional[Situacao] = None
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
@@ -504,6 +580,7 @@ class ControleLicenca:
             # Uma verificação do dia anterior que terminou atrasada não substitui a de hoje
             if self._situacao is None or self._situacao.dia <= dia:
                 self._situacao = situacao
+                self._quando = self._relogio()
         try:
             self._registrar(situacao)
         except Exception:
@@ -528,11 +605,21 @@ class ControleLicenca:
         """Situação de hoje. Se ainda não há (início ou virada do dia), dispara a verificação e espera
         até `esperar` segundos; None quando a verificação ainda não terminou."""
         s = self._situacao
-        if s is not None and s.dia == self._hoje():
+        if s is not None and s.dia == self._hoje() and not self._retentar(s):
             return s
         self._disparar().join(esperar)
         s = self._situacao
         return s if s is not None and s.dia == self._hoje() else None
+
+    def ultima(self) -> Optional[Situacao]:
+        """Situação de hoje já conhecida, sem disparar verificação nem esperar (None se ainda não há)."""
+        s = self._situacao
+        return s if s is not None and s.dia == self._hoje() else None
+
+    def _retentar(self, s: Situacao) -> bool:
+        """True quando a situação é uma falha transitória antiga o bastante para verificar de novo."""
+        return (not s.liberada and s.motivo in MOTIVOS_TRANSITORIOS
+                and self._relogio() - self._quando >= RETENTAR_FALHA)
 
     def reverificar(self, esperar: float = 0.0) -> Optional[Situacao]:
         """Verifica de novo agora (ex.: o usuário copiou a licença nova), sem esperar a virada do dia."""

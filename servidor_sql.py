@@ -199,8 +199,15 @@ async def _acompanhar_perguntas(ctx: Optional[Context]) -> None:
 
 
 def _com_aviso(resultado: str) -> str:
-    """Acrescenta à resposta da ferramenta o aviso de perguntas atualizadas (uma vez por usuário do Windows)."""
-    aviso = PERGUNTAS.aviso()
+    """Acrescenta à resposta da ferramenta os avisos ao usuário: licença perto de vencer (uma vez por dia) e perguntas
+    prontas atualizadas (uma vez por versão), contados por usuário do Windows."""
+    avisos = [PERGUNTAS.aviso()]
+    if CONTROLE is not None:
+        try:
+            avisos.append(licenca.aviso_vencimento(CONTROLE.ultima()))
+        except Exception:  # o aviso nunca atrapalha a resposta
+            pass
+    aviso = "\n\n".join(a for a in avisos if a)
     if not aviso:
         return resultado
     try:
@@ -333,16 +340,18 @@ async def consultar_sql(ctx: Context, query: str) -> str:
 
 
 @mcp.tool(annotations=EXPORTACAO)
-async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "") -> str:
+async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "", descricao: str = "") -> str:
     """Grava o resultado COMPLETO de uma consulta SELECT/WITH numa planilha do Excel (.xlsx) na pasta
     Documentos\\CEOSoftware\\Exportacoes do usuário e devolve o caminho, o total de linhas e uma amostra de 3
     linhas (o conteúdo não volta para você). Use SOMENTE depois que o usuário confirmar a exportação: o
     consultar_sql avisa quando o resultado passa do limite de uma resposta. Mesmas regras do consultar_sql
     (filtro de empresa, colunas pelo nome, dados pessoais mascarados), sem TOP. `nome_arquivo`: nome curto
-    do conteúdo (ex.: 'produtos_ncm'); data e hora são acrescentadas."""
+    do conteúdo (ex.: 'produtos_ncm'); data e hora são acrescentadas. `descricao`: uma frase dizendo o que a
+    planilha contém, com período e filtros (ex.: 'Produtos ativos com NCM, todos os grupos'), que vai para a aba
+    Sobre da planilha."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo))
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo, descricao))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

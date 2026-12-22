@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.21 rev. 11
+> Versão: 26.12.22 rev. 1
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -436,12 +436,12 @@ O pacote que vai para o cliente leva só o que roda na máquina dele: sem testes
 ```powershell
 $versao = (Select-String version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value -replace ' rev\. ', '_rev'
 New-Item -ItemType Directory -Force dist | Out-Null
-git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
-Copy-Item "Instalacao MCP SQL CEOSoftware.html" dist\
+git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" "Guia do Usuario MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
+Copy-Item "Instalacao MCP SQL CEOSoftware.html", "Guia do Usuario MCP SQL CEOSoftware.html", "Requisitos MCP SQL CEOSoftware.html" dist\
 ```
 
 - **Pasta `dist\`:** fica fora do Git (`.gitignore`).
-- **Para o cliente:** entregue o zip e o `Instalacao MCP SQL CEOSoftware.html` junto com a licença dele, gerada no CSLicenca.
+- **Para o cliente:** antes da instalação, envie o `Requisitos MCP SQL CEOSoftware.html` (fica fora do zip). Na instalação, o analista leva o zip e o `Instalacao MCP SQL CEOSoftware.html`, com a licença gerada no CSLicenca. No final, entrega a cada usuário o `Guia do Usuario MCP SQL CEOSoftware.html` (também fica na pasta `mcp-sql`, dentro do zip).
 - **Para o DBA, à parte:** os scripts SQL (`criar_logins_csagente.sql` e `reaplicar_permissoes_pos_atualizacao.sql`).
 - **Versão do pacote:** o `git archive` usa o que está commitado, não a pasta de trabalho. Por isso o zip sai igual ao commit, mesmo com alterações pendentes.
 

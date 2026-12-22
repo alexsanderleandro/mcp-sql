@@ -116,6 +116,7 @@
     <li><code>mcp-sql-ceosoftware_&lt;versão&gt;.zip</code> — o programa</li>
     <li><code>Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key</code> — licença do cliente, gerada no CSLicenca</li>
     <li>Este arquivo</li>
+    <li><code>Guia do Usuario MCP SQL CEOSoftware.html</code> — para entregar a cada usuário no final (também vai dentro do zip, na pasta <code>mcp-sql</code>)</li>
   </ul>
 </section>
 
@@ -391,6 +392,7 @@ REVERT;</pre></div>
   <div class="box ok"><b class="t">Resultado esperado</b>
     Deve mostrar <code>OK: conexão feita...</code>, a linha <code>Permissões ERP</code> com as áreas que o usuário não acessa no ERP (veja <a href="#permissoes">Permissões do ERP</a>) e <code>Licença liberada: validade ...</code>.</div>
   <p>Depois abra o aplicativo de IA e confira se o servidor <code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code> aparece com as ferramentas.</p>
+  <div class="box info"><b class="t">Entregue o guia do usuário</b>Deixe com cada usuário o <code>Guia do Usuario MCP SQL CEOSoftware.html</code> (está na pasta <code>mcp-sql</code>): ele explica como perguntar bem, onde ficam as perguntas prontas, a exportação para o Excel, como conferir as respostas e o que fazer com as mensagens mais comuns. Faça com ele uma primeira pergunta, por exemplo: "O que posso consultar no ERP?".</div>
 </section>
 
 <section class="card" id="perfis">
@@ -526,6 +528,19 @@ REVERT;</pre></div>
     <tr><td><code>cnpj_nao_licenciado</code></td><td>O CNPJ de uma empresa escolhida não está em nenhum .key da pasta.</td></tr>
     <tr><td><code>sem_arquivo</code></td><td>Não há .key em <code>C:\CEOSoftware\mcp-ceosoftware</code>: copie a licença (comando abaixo).</td></tr>
     <tr><td><code>sem_conexao</code></td><td>A máquina não acessa a CSAPI. Se o MCP já foi liberado hoje, ele continua liberado até o fim do dia; no dia seguinte precisa validar de novo.</td></tr>
+  </table>
+  <p>Falta de internet ou banco fora do ar na abertura do aplicativo não trava o dia: depois de 1 minuto, a próxima pergunta confere de novo, sem reabrir o aplicativo.</p>
+  <div class="box info"><b class="t">"A licença do MCP SQL vence em N dias"</b>A partir de 15 dias antes da validade, a IA avisa o usuário uma vez por dia. Renove no CSLicenca: o .key da máquina é atualizado sozinho na próxima verificação, sem copiar arquivo.</div>
+
+  <h3>"O servidor ... não respondeu" ou "recusou a conta de acesso"</h3>
+  <p>Erros de acesso ao SQL Server chegam ao usuário em linguagem simples, e o detalhe técnico fica no log.</p>
+  <table>
+    <tr><th>A IA diz</th><th>Causa e o que fazer</th></tr>
+    <tr><td>O servidor ... não respondeu</td><td>Sem rede ou VPN, servidor desligado ou nome errado. Teste com o ERP na mesma máquina; se o ERP abre, rode o <code>--testar</code> do perfil.</td></tr>
+    <tr><td>recusou a conta de acesso do MCP SQL</td><td>Senha da conta <code>csagente_leitura</code> trocada ou conta desativada no SQL Server. Rode o script do <a href="#p0">Passo 0</a> de novo no servidor e reconfigure o perfil.</td></tr>
+    <tr><td>O banco ... não está disponível</td><td>Banco em restauração, desligado ou com outro nome. Se mudou de nome, reconfigure o perfil.</td></tr>
+    <tr><td>O driver ODBC ... não está instalado</td><td>Rode o instalador de novo: ele instala o driver.</td></tr>
+    <tr><td>A consulta passou do tempo limite</td><td>Consulta pesada demais. A IA refaz resumida ou oferece a planilha do Excel.</td></tr>
   </table>
 
   <h3>Limite diário de consultas atingido</h3>
