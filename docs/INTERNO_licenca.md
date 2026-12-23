@@ -49,6 +49,7 @@ Na aba "Licença CSAgente" do CSLicenca, marque até 3 segmentos do cliente. Ele
 - **Perguntas do segmento:** no `perguntas.json`, descreva o segmento no topo (`"segmentos": {"auto_pecas": {"nome": ..., "orientacao": ...}}`) e marque as perguntas com `"segmentos": ["auto_pecas"]`. A publicação recusa uma chave que não exista em `SEGMENTOS_CSAGENTE` ou uma pergunta com segmento não descrito no topo.
 - **Orientação:** texto curto (até 1.200 caracteres) que entra nas instruções da IA dos clientes do segmento: onde estão os dados do ramo e como interpretá-los. Só cite views e colunas conferidas numa base real.
 - **Segmento novo:** inclua a chave em `SEGMENTOS_CSAGENTE` (CSLicenca), depois a descrição e as perguntas no `perguntas.json`, e publique.
+- **Segmento `ceosoftware`:** uso interno (analistas e diretoria). Vê as perguntas de todos os segmentos (`SEGMENTO_TODOS` em `mcpsql/perguntas.py`); as áreas bloqueadas no ERP continuam escondidas. A orientação dele pede à IA para conferir se o banco é de um cliente do ramo antes de usar uma pergunta de segmento.
 - **Licença carregada do painel:** os segmentos vêm do token gravado no registro. Ao salvar de novo, eles são mantidos.
 
 ## Acessos do mcp-sql (versão instalada e último uso)

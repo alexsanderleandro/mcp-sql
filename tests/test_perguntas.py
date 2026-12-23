@@ -159,17 +159,41 @@ def test_liberadas_esconde_area_bloqueada_e_desconhecida():
     assert ids == ["a", "d"]
 
 
-def test_aviso_uma_vez_por_versao_e_nunca_na_lista_da_instalacao(pastas):
+def test_aviso_uma_vez_por_processo_e_nunca_na_lista_da_instalacao(pastas):
     comum, padrao, copias, aviso = pastas
     acomp = perguntas.Acompanhamento(comum, aviso, padrao)
     assert acomp.catalogo.versao == 1 and acomp.aviso() == ""  # primeira vez do usuário: sem aviso
+    # a lista da instalação também não é repetida pelos outros processos
+    assert perguntas.Acompanhamento(comum, aviso, padrao).aviso() == ""
     assert not acomp.atualizar()
     perguntas.aplicar_atualizacao({"versao": 2, "conteudo": _doc(2)}, comum, copias, padrao)
     assert acomp.atualizar() and acomp.catalogo.versao == 2
     texto = acomp.aviso()
     assert "versão 2" in texto and "2 perguntas" in texto
-    assert acomp.aviso() == ""
-    # outro processo (outro perfil do mesmo usuário) já não avisa de novo
+    assert acomp.aviso() == ""  # o mesmo processo não repete
+
+
+def test_aviso_repetido_por_outro_processo_so_nas_24_horas(pastas):
+    """A primeira resposta pode ter ido para uma conversa em segundo plano (tarefa agendada): cada outro processo
+    (perfil ou aplicativo) repete o aviso uma vez, até 24 horas depois da atualização."""
+    from datetime import datetime, timedelta
+    comum, padrao, copias, aviso = pastas
+    perguntas.Acompanhamento(comum, aviso, padrao)  # instalação: versão 1 marcada sem aviso
+    perguntas.aplicar_atualizacao({"versao": 2, "conteudo": _doc(2)}, comum, copias, padrao)
+    inicio = datetime(2026, 12, 23, 14, 52, 35)
+    agendada = perguntas.Acompanhamento(comum, aviso, padrao)
+    assert "versão 2" in agendada.aviso(inicio)  # consumido pela tarefa agendada
+    conversa = perguntas.Acompanhamento(comum, aviso, padrao)
+    assert "versão 2" in conversa.aviso(inicio + timedelta(minutes=5))  # o usuário ainda recebe
+    assert conversa.aviso(inicio + timedelta(minutes=6)) == ""
+    assert perguntas.Acompanhamento(comum, aviso, padrao).aviso(inicio + timedelta(hours=25)) == ""
+
+
+def test_registro_de_aviso_antigo_sem_data_nao_repete(pastas):
+    comum, padrao, copias, aviso = pastas
+    aviso.write_text(json.dumps({"versao_avisada": 1}), encoding="utf-8")  # formato das versões anteriores
+    assert perguntas.Acompanhamento(comum, aviso, padrao).aviso() == ""
+    aviso.write_text(json.dumps({"versao_avisada": 1, "avisado_em": "não é data"}), encoding="utf-8")
     assert perguntas.Acompanhamento(comum, aviso, padrao).aviso() == ""
 
 
@@ -233,6 +257,16 @@ def test_liberadas_por_segmento_com_as_do_ramo_primeiro():
     assert [p.id for p in perguntas.liberadas(cat, areas, (), ["auto_pecas"])] == ["pecas", "pecas_receber", "geral"]
     # a área bloqueada continua valendo para as perguntas do segmento
     assert [p.id for p in perguntas.liberadas(cat, areas, areas, ["comercio_varejista"])] == ["varejo", "geral"]
+
+
+def test_segmento_ceosoftware_ve_todas_mas_respeita_as_areas():
+    cat = perguntas.validar(_doc_segmentos())
+    areas = {"contas_receber"}
+    todas = [p.id for p in perguntas.liberadas(cat, areas, (), [perguntas.SEGMENTO_TODOS])]
+    assert sorted(todas) == sorted(p.id for p in cat.perguntas)
+    # área bloqueada no ERP continua escondida, mesmo para a CEOSoftware
+    vistas = [p.id for p in perguntas.liberadas(cat, areas, areas, [perguntas.SEGMENTO_TODOS])]
+    assert "pecas_receber" not in vistas and "geral" in vistas
 
 
 def test_segmentos_do_cliente_na_ordem_da_licenca():

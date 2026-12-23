@@ -5,6 +5,19 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 5 — 23/12/2026
+
+### Incluído
+- Segmento **CEOSOFTWARE** (uso interno: analistas e diretoria): vê as perguntas prontas de todos os segmentos. As áreas bloqueadas no ERP continuam escondidas. A orientação do segmento pede à IA para conferir se o banco é de um cliente do ramo antes de usar uma pergunta de segmento.
+
+### Corrigido
+- Aviso "perguntas prontas atualizadas" perdido: uma conversa em segundo plano do Claude Desktop (tarefa agendada) recebia o aviso, que saía uma vez só por usuário do Windows. Agora, nas 24 horas depois da atualização, a primeira resposta de cada outro servidor do MCP (outro perfil ou aplicativo) repete o aviso uma vez.
+
+### Documentação
+- Guia do analista, README e `docs/INTERNO_licenca.md`: segmento CEOSOFTWARE e repetição do aviso por 24 horas.
+
+---
+
 ## 26.12.23 rev. 4 — 23/12/2026
 
 ### Modificado

@@ -30,7 +30,8 @@ Segmentos (opcional): o ramo de atividade do cliente vem na licença (CSLicenca,
 pode descrever cada segmento no topo e marcar perguntas do ramo:
   {"segmentos": {"auto_pecas": {"nome": "Auto peças", "orientacao": "Clientes perguntam por aplicação..."}},
    "perguntas": [{"id": "pecas_paradas", ..., "segmentos": ["auto_pecas", "auto_center"]}]}
-  Pergunta com `segmentos` só aparece para licença de um desses segmentos; sem `segmentos`, para todos.
+  Pergunta com `segmentos` só aparece para licença de um desses segmentos; sem `segmentos`, para todos. A licença
+  com o segmento 'ceosoftware' (uso interno da CEOSoftware) vê as perguntas de todos os segmentos.
   A `orientacao` do segmento do cliente entra nas instruções da IA (como ler os dados daquele ramo).
 """
 
@@ -40,7 +41,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -72,6 +73,11 @@ MAX_SEGMENTOS = 20            # segmentos descritos no topo da lista
 MAX_SEGMENTOS_PERGUNTA = 10   # segmentos marcados numa pergunta
 MAX_NOME_SEGMENTO = 60
 MAX_ORIENTACAO = 1200
+# Depois de uma atualização, cada processo do MCP (um por perfil e por aplicativo) repete o aviso na sua primeira
+# resposta durante este tempo: uma conversa em segundo plano (tarefa agendada) não consome o aviso de todo.
+JANELA_AVISO = timedelta(hours=24)
+# Segmento de uso interno (analistas e diretoria da CEOSoftware): vê as perguntas de todos os segmentos.
+SEGMENTO_TODOS = "ceosoftware"
 
 
 class PerguntasInvalidas(ValueError):
@@ -386,11 +392,13 @@ def aplicar_atualizacao(novo: Any, pasta: Optional[Path] = None, pasta_copias: O
 def liberadas(cat: Catalogo, areas_conhecidas: Iterable[str], areas_bloqueadas: Iterable[str],
               segmentos: Iterable[str] = ()) -> List[Pergunta]:
     """Perguntas que o usuário pode ver: sem área, ou com área conhecida e não bloqueada no ERP; e gerais (sem
-    segmento) ou de um dos `segmentos` da licença. As do segmento vêm primeiro, por serem as do ramo dele."""
+    segmento) ou de um dos `segmentos` da licença (com SEGMENTO_TODOS, de todos). As do segmento vêm primeiro, por
+    serem as do ramo dele. As permissões do ERP valem também para SEGMENTO_TODOS."""
     conhecidas, bloqueadas, dele = set(areas_conhecidas), set(areas_bloqueadas), set(segmentos)
+    todos = SEGMENTO_TODOS in dele
     vistas = [p for p in cat.perguntas
               if (not p.area or (p.area in conhecidas and p.area not in bloqueadas))
-              and (not p.segmentos or dele.intersection(p.segmentos))]
+              and (not p.segmentos or todos or dele.intersection(p.segmentos))]
     return sorted(vistas, key=lambda p: not p.segmentos)
 
 
@@ -404,21 +412,37 @@ def caminho_aviso() -> Path:
     return pasta_padrao() / ARQUIVO_AVISO
 
 
+def _ler_aviso(caminho: Path) -> Tuple[Optional[int], Optional[datetime]]:
+    """(última versão avisada a este usuário, quando o aviso começou); (None, None) se o arquivo faltar ou vier
+    corrompido. Sem a data (lista da instalação, ou arquivo de versão anterior do MCP), o aviso não se repete."""
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        v = dados.get("versao_avisada")
+        quando = dados.get("avisado_em")
+        try:
+            data = datetime.fromisoformat(quando) if isinstance(quando, str) else None
+        except ValueError:
+            data = None
+        return (v if isinstance(v, int) else None), data
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
 def _versao_avisada(caminho: Path) -> Optional[int]:
     """Última versão já avisada a este usuário (None se o arquivo faltar ou vier corrompido)."""
-    try:
-        v = json.loads(caminho.read_text(encoding="utf-8")).get("versao_avisada")
-        return v if isinstance(v, int) else None
-    except (OSError, ValueError, AttributeError):
-        return None
+    return _ler_aviso(caminho)[0]
 
 
-def marcar_avisado(versao: int, caminho: Optional[Path] = None) -> None:
-    """Grava `versao` como a última avisada a este usuário, para não repetir o aviso no mesmo dia."""
+def marcar_avisado(versao: int, caminho: Optional[Path] = None, quando: Optional[datetime] = None) -> None:
+    """Grava `versao` como a última avisada a este usuário. `quando`: início do aviso, que os outros processos
+    repetem durante JANELA_AVISO; sem ele (lista da instalação), ninguém repete."""
     caminho = caminho or caminho_aviso()
+    dados: Dict[str, Any] = {"versao_avisada": versao}
+    if quando is not None:
+        dados["avisado_em"] = quando.replace(microsecond=0).isoformat()
     try:
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        caminho.write_text(json.dumps({"versao_avisada": versao}), encoding="utf-8")
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
     except OSError:
         pass
 
@@ -447,6 +471,7 @@ class Acompanhamento:
         self._pasta = pasta or PASTA_COMUM
         self._aviso = aviso
         self._padrao = padrao
+        self._avisou: Optional[int] = None  # versão já avisada por este processo
         self._marca = self._marca_arquivo()
         self.catalogo = ler(self._pasta, padrao)
         iniciar_aviso(self.catalogo.versao, aviso)
@@ -471,12 +496,22 @@ class Acompanhamento:
             return True
         return False
 
-    def aviso(self) -> str:
-        """Texto do aviso, uma vez por versão e por usuário do Windows ("" = nada a avisar)."""
+    def aviso(self, agora: Optional[datetime] = None) -> str:
+        """Texto do aviso ("" = nada a avisar). A primeira resposta depois da atualização marca a versão como
+        avisada a este usuário do Windows; durante JANELA_AVISO, a primeira resposta de cada outro processo (outro
+        perfil ou aplicativo) repete o aviso, porque a primeira pode ter ido para uma conversa que o usuário não viu
+        (tarefa agendada). Cada processo avisa no máximo uma vez por versão."""
         cat = self.catalogo
-        if not aviso_pendente(cat.versao, self._aviso):
+        if not cat.versao or self._avisou == cat.versao:
             return ""
-        marcar_avisado(cat.versao, self._aviso)
+        agora = agora or datetime.now()
+        caminho = self._aviso or caminho_aviso()
+        avisada, quando = _ler_aviso(caminho)
+        if avisada is not None and cat.versao > avisada:
+            marcar_avisado(cat.versao, caminho, agora)
+        elif not (avisada == cat.versao and quando is not None and timedelta(0) <= agora - quando < JANELA_AVISO):
+            return ""
+        self._avisou = cat.versao
         return (f"AVISO AO USUÁRIO (repasse no início da resposta): as perguntas prontas da CEOSoftware foram "
                 f"atualizadas para a versão {cat.versao} ({len(cat.perguntas)} perguntas). Elas ficam no menu de "
                 "perguntas do aplicativo (no Claude Desktop, botão +) ou pedindo 'quais perguntas prontas existem?'. "

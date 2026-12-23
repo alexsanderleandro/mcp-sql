@@ -33,6 +33,10 @@
     },
     "auto_center": {
       "nome": "Auto Center"
+    },
+    "ceosoftware": {
+      "nome": "CEOSoftware (analistas e diretoria)",
+      "orientacao": "Usuário interno da CEOSoftware: vê as perguntas prontas de todos os segmentos. Antes de usar uma pergunta de segmento (ex.: autopeças, varejo), confira se o banco consultado é de um cliente desse ramo; se não for, avise que a pergunta foi feita para outro segmento e que o resultado pode vir vazio."
     }
   },
   "perguntas": [
