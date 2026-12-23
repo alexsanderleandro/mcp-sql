@@ -39,6 +39,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import urllib.error
@@ -55,6 +56,8 @@ URL_API = "https://cscollectapi.onrender.com/csagente/validar-licenca"
 PASTA_LICENCA = Path(r"C:\CEOSoftware\mcp-ceosoftware")
 APLICATIVO = "CSAgente"
 TIPO_LICENCA = "Anthropic/OpenAI/Google"
+RE_SEGMENTO = re.compile(r"[a-z0-9_]{1,40}")  # chave de segmento (SEGMENTOS_CSAGENTE no CSLicenca)
+MAX_SEGMENTOS = 5  # o CSLicenca deixa marcar 3; folga para não perder segmentos se ele aumentar
 TIMEOUT_API = 75  # a CSAPI no Render pode levar perto de 1 minuto para responder quando está parada
 MAX_ARQUIVO = 64 * 1024
 _log = logging.getLogger(__name__)
@@ -90,6 +93,7 @@ class ArquivoLicenca:
     token: str
     cnpjs: Tuple[str, ...]
     validade: date  # SEM_VALIDADE quando a licença não vence
+    segmentos: Tuple[str, ...] = ()  # ramo de atividade do cliente (chaves do CSLicenca): escolhe as perguntas prontas
 
 
 @dataclass(frozen=True)
@@ -103,6 +107,7 @@ class Situacao:
     arquivo: str = ""
     nome_cliente: str = ""
     perguntas: str = ""  # o que aconteceu com a lista de perguntas prontas mandada pela CSAPI ("" = nada)
+    segmentos: Tuple[str, ...] = ()  # segmentos da licença liberada (vazio = só as perguntas gerais)
 
     def dias_para_vencer(self, hoje: Optional[date] = None) -> Optional[int]:
         """Dias até a validade (0 = vence hoje, último dia de uso); None sem validade ou sem licença liberada."""
@@ -211,6 +216,15 @@ def _payload(token: str) -> Any:
         raise ValueError("token da licença corrompido") from e
 
 
+def _segmentos(valor: Any) -> Tuple[str, ...]:
+    """Segmentos do payload: só chaves no formato do CSLicenca (a-z, 0-9 e _), sem repetir, até MAX_SEGMENTOS.
+    Valor estranho é ignorado (a licença continua valendo, só sem as perguntas do ramo)."""
+    if not isinstance(valor, list):
+        return ()
+    chaves = [s for s in valor if isinstance(s, str) and RE_SEGMENTO.fullmatch(s)]
+    return tuple(dict.fromkeys(chaves))[:MAX_SEGMENTOS]
+
+
 def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
     """Lê um .key; None se não for licença do CSAgente do tipo Anthropic/OpenAI/Google.
     Levanta OSError/ValueError se o arquivo não puder ser lido ou estiver corrompido."""
@@ -226,7 +240,8 @@ def ler_arquivo(caminho: Path) -> Optional[ArquivoLicenca]:
     if validade is None:
         raise ValueError("validade da licença em formato desconhecido")
     cnpjs = tuple("".join(ch for ch in str(c) if ch.isdigit()) for c in payload.get("cnpjs") or [])
-    return ArquivoLicenca(caminho=caminho, token=token, cnpjs=cnpjs, validade=validade)
+    return ArquivoLicenca(caminho=caminho, token=token, cnpjs=cnpjs, validade=validade,
+                          segmentos=_segmentos(payload.get("segmentos")))
 
 
 def conteudo_arquivo(token: str) -> bytes:
@@ -237,7 +252,8 @@ def conteudo_arquivo(token: str) -> bytes:
         raise ValueError("a licença devolvida pela CSAPI não é do CSAgente/Anthropic-OpenAI-Google")
     cnpjs, usuarios = list(payload.get("cnpjs") or []), list(payload.get("usuarios") or [])
     doc = {"aplicativo": APLICATIVO, "tipo_licenca": TIPO_LICENCA, "cnpjs": cnpjs,
-           "nomes": list(payload.get("nomes") or []), "usuarios": usuarios, "token": token,
+           "nomes": list(payload.get("nomes") or []), "usuarios": usuarios,
+           "segmentos": list(_segmentos(payload.get("segmentos"))), "token": token,
            "validade": payload.get("validade"), "nome_cliente": payload.get("nome_cliente") or "",
            "sql_servidor": payload.get("sql_servidor") or "", "sql_banco": payload.get("sql_banco") or "",
            "qtde_cnpjs": len(cnpjs), "qtde_usuarios": len(usuarios)}
@@ -471,7 +487,7 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
             nota_perguntas = perguntas.aplicar_atualizacao(dados.get("perguntas_atualizadas"), pasta,
                                                            registro.parent / perguntas.PASTA_COPIAS)
             return Situacao(True, "ok", "Licença válida." + nota, hoje, validade, lic.caminho.name,
-                            str(dados.get("nome_cliente") or ""), nota_perguntas)
+                            str(dados.get("nome_cliente") or ""), nota_perguntas, lic.segmentos)
         if estado == "negada":
             apagar_registro(registro, lic.token)
             negada = negada or (lic, dados)
@@ -483,7 +499,7 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
         if _tolerancia(reg, lic, cnpj, usuario, hoje):
             return Situacao(True, "sem_conexao_mesmo_dia",
                             "Licença validada hoje; a CSAPI não respondeu agora (vale até o fim do dia).", hoje,
-                            reg.get("validade"), lic.caminho.name)
+                            reg.get("validade"), lic.caminho.name, segmentos=lic.segmentos)
     if sem_candidata:
         return Situacao(False, "cnpj_nao_licenciado",
                         "Nenhuma licença em " + str(pasta) + " inclui o CNPJ da empresa configurada. Peça à "
@@ -499,6 +515,20 @@ def verificar(cnpj: str, usuario: str, *, hoje: Optional[date] = None, pasta: Op
                     f"Não foi possível validar a licença na CSAPI ({erro}) e não há validação bem-sucedida hoje. "
                     "Tente de novo em instantes; se continuar, confira a conexão com a internet ou fale com a "
                     "CEOSoftware.", hoje, arquivo=lic.caminho.name)
+
+
+def segmentos_locais(registro: Optional[Path] = None, pasta: Optional[Path] = None) -> Tuple[str, ...]:
+    """Segmentos dos .key da pasta comum que incluem o CNPJ da última validação (sem rede nem banco).
+
+    Serve ao abrir o aplicativo, antes de a verificação do dia terminar: as instruções da IA saem com o ramo do
+    cliente. Sem registro válido (primeira vez, outro usuário) devolve vazio; a verificação traz os segmentos depois.
+    """
+    reg = ler_registro(registro or caminho_registro())
+    cnpj = str((reg or {}).get("cnpj") or "")
+    if not cnpj:
+        return ()
+    licencas, _ = ler_licencas(pasta)
+    return tuple(dict.fromkeys(seg for lic in licencas if cnpj in lic.cnpjs for seg in lic.segmentos))
 
 
 def caminho_registro_empresa(registro: Path, codempresa: str) -> Path:
@@ -542,7 +572,8 @@ def verificar_empresas(empresas: Sequence[Tuple[str, str]], usuario: str, *, hoj
                     (tolerancia.mensagem if tolerancia else "Licença válida")
                     + ("" if tolerancia else f" para as {len(empresas)} empresas."),
                     liberadas[0].dia, validades[0] if validades else None, arquivos, liberadas[0].nome_cliente,
-                    next((s.perguntas for s in liberadas if s.perguntas), ""))
+                    next((s.perguntas for s in liberadas if s.perguntas), ""),
+                    tuple(dict.fromkeys(seg for s in liberadas for seg in s.segmentos)))
 
 
 class ControleLicenca:

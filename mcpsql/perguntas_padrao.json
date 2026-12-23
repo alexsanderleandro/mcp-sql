@@ -1,6 +1,40 @@
 {
-  "versao": 2,
-  "atualizado_em": "2026-12-21",
+  "versao": 3,
+  "atualizado_em": "2026-12-23",
+  "segmentos": {
+    "auto_pecas": {
+      "nome": "Auto peças",
+      "orientacao": "O balconista procura peça pela aplicação (veículo, modelo, motor, ano) e pelo código original ou do fabricante. Em CnsProdutos: Aplicacao (texto livre: busque com LIKE em partes do nome, uma palavra por condição), CodOriginal, CodFabricante, CodEANUnidade, MarcaProduto, PrazoGarantia e KmGarantia. Peças que substituem outra: CnsCodigosEquivalentes e CnsProdutosEquivalentes01 (CodProduto → CodEquivalente; o estoque e o preço desta view são os da equivalente). Peça sem estoque: ofereça a equivalente com estoque. Curva ABC: calcule pelo faturamento das vendas, não confie no campo CurvaABC. Se aplicação, marca ou código original estiverem vazios na base, diga ao usuário que o cadastro não tem essa informação em vez de responder que não há peças."
+    },
+    "papelaria": {
+      "nome": "Papelaria"
+    },
+    "distribuidor_alimentos": {
+      "nome": "Distribuidor atacadista de carnes e alimentos em geral"
+    },
+    "distribuidor_descartaveis": {
+      "nome": "Distribuidor atacadista de descartáveis"
+    },
+    "servicos": {
+      "nome": "Prestador de serviços"
+    },
+    "comercio_atacadista": {
+      "nome": "Comércio atacadista"
+    },
+    "comercio_varejista": {
+      "nome": "Comércio varejista",
+      "orientacao": "Venda de balcão a consumidor final. Em cnsvendasrefperiodo, TipoDocumento separa cupom (NFC-e) de nota (NF-e); no cupom o cliente costuma ser o consumidor genérico, então análise por cliente vale para as NF-e (avise isso). Conte as vendas por documento (TipoDocumento + SerieOrigem + Numero, com TipoRegistro 'V'): ticket médio = total vendido ÷ número de vendas. Devoluções vêm com TipoRegistro 'D' e valor negativo, com o motivo em NomeMotivoDevolucao. Neste ramo importam giro, curva ABC, ruptura de estoque, margem por grupo e sazonalidade (dia da semana, mês); prazo de cliente importa pouco. Estoque, mínimo, preço e data da última venda de cada produto: CnsProdutos."
+    },
+    "industria": {
+      "nome": "Indústria"
+    },
+    "oficina_mecanica": {
+      "nome": "Oficina mecânica"
+    },
+    "auto_center": {
+      "nome": "Auto Center"
+    }
+  },
   "perguntas": [
     {
       "id": "o_que_consultar",
@@ -453,6 +487,178 @@
           "padrao": "7"
         }
       ]
+    },
+    {
+      "id": "varejo_ticket_medio",
+      "titulo": "Ticket médio e número de vendas",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Período (ex.: 12/2026, 2026 ou 01/10 a 15/12/2026). Vazio: o mês atual",
+          "obrigatorio": false,
+          "padrao": "o mês atual"
+        }
+      ],
+      "texto": "Em {periodo}, mostre por dia o número de vendas, o total vendido e o ticket médio (total ÷ número de vendas), separando cupom (NFC-e) de nota (NF-e), e no fim os totais do período."
+    },
+    {
+      "id": "varejo_dia_semana",
+      "titulo": "Vendas por dia da semana",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "argumentos": [
+        {
+          "nome": "meses",
+          "descricao": "Últimos quantos meses analisar. Vazio: 3",
+          "obrigatorio": false,
+          "padrao": "3"
+        }
+      ],
+      "texto": "Nos últimos {meses} meses, compare as vendas por dia da semana: faturamento médio, número médio de vendas e ticket médio de cada dia da semana, do melhor para o pior."
+    },
+    {
+      "id": "varejo_curva_abc",
+      "titulo": "Curva ABC dos produtos",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "texto": "Monte a curva ABC dos produtos pelo faturamento líquido dos últimos 12 meses (A: até 80% do faturamento, B: até 95%, C: o resto). Mostre quantos produtos e quanto faturamento há em cada classe e os 20 principais da classe A, com o estoque atual de cada um."
+    },
+    {
+      "id": "varejo_vendas_grupo",
+      "titulo": "Vendas e margem por grupo de produtos",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Período (ex.: 12/2026, 2026 ou 01/10 a 15/12/2026). Vazio: o mês atual",
+          "obrigatorio": false,
+          "padrao": "o mês atual"
+        }
+      ],
+      "texto": "Em {periodo}, mostre por grupo de produtos o faturamento líquido, a quantidade, a margem e a participação de cada grupo no total, comparando com o mesmo período do ano anterior."
+    },
+    {
+      "id": "varejo_devolucoes",
+      "titulo": "Devoluções e trocas",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Período (ex.: 12/2026, 2026 ou 01/10 a 15/12/2026). Vazio: o mês atual",
+          "obrigatorio": false,
+          "padrao": "o mês atual"
+        }
+      ],
+      "texto": "Em {periodo}, mostre as devoluções de venda por motivo e os 10 produtos mais devolvidos (quantidade e valor), e quanto as devoluções representam das vendas."
+    },
+    {
+      "id": "varejo_campeoes_sem_estoque",
+      "titulo": "Produtos campeões sem estoque",
+      "categoria": "Varejo",
+      "area": "vendas",
+      "segmentos": [
+        "comercio_varejista"
+      ],
+      "texto": "Liste os produtos que mais venderam nos últimos 90 dias e que estão com estoque zerado ou abaixo do mínimo, com a venda média por semana, o estoque atual e o mínimo cadastrado, dos que mais vendem para os que menos vendem."
+    },
+    {
+      "id": "pecas_por_aplicacao",
+      "titulo": "Peças por aplicação (veículo)",
+      "categoria": "Auto peças",
+      "area": "cad_produtos",
+      "segmentos": [
+        "auto_pecas"
+      ],
+      "argumentos": [
+        {
+          "nome": "veiculo",
+          "descricao": "Veículo, modelo, motor ou ano (ex.: Gol 1.0 2015)",
+          "obrigatorio": true
+        }
+      ],
+      "texto": "Procure as peças cuja aplicação serve para {veiculo}: código, descrição, código original, marca, estoque atual e preço de venda, com as que têm estoque primeiro. Se a busca exata não achar, tente com partes do nome."
+    },
+    {
+      "id": "pecas_codigo_original",
+      "titulo": "Peça pelo código original ou do fabricante",
+      "categoria": "Auto peças",
+      "area": "cad_produtos",
+      "segmentos": [
+        "auto_pecas"
+      ],
+      "argumentos": [
+        {
+          "nome": "codigo",
+          "descricao": "Código original, do fabricante ou EAN da peça",
+          "obrigatorio": true
+        }
+      ],
+      "texto": "Procure a peça com código original, código do fabricante ou código de barras {codigo} e mostre também as peças equivalentes a ela, cada uma com estoque atual e preço de venda."
+    },
+    {
+      "id": "pecas_equivalente_disponivel",
+      "titulo": "Sem estoque, mas com equivalente disponível",
+      "categoria": "Auto peças",
+      "area": "cad_produtos",
+      "segmentos": [
+        "auto_pecas"
+      ],
+      "texto": "Liste as peças vendidas nos últimos 90 dias que estão sem estoque e têm peça equivalente com estoque, mostrando a equivalente, o estoque e o preço dela."
+    },
+    {
+      "id": "pecas_vendas_marca",
+      "titulo": "Vendas por marca",
+      "categoria": "Auto peças",
+      "area": "vendas",
+      "segmentos": [
+        "auto_pecas"
+      ],
+      "argumentos": [
+        {
+          "nome": "periodo",
+          "descricao": "Período (ex.: 12/2026, 2026 ou 01/10 a 15/12/2026). Vazio: o mês atual",
+          "obrigatorio": false,
+          "padrao": "o mês atual"
+        }
+      ],
+      "texto": "Em {periodo}, mostre por marca das peças o faturamento líquido, a quantidade, a margem e a participação no total. Se a marca não estiver cadastrada, agrupe pelo fabricante e me avise."
+    },
+    {
+      "id": "pecas_giro_reposicao",
+      "titulo": "Peças de giro para repor",
+      "categoria": "Auto peças",
+      "area": "vendas",
+      "segmentos": [
+        "auto_pecas"
+      ],
+      "argumentos": [
+        {
+          "nome": "semanas",
+          "descricao": "Estoque para quantas semanas de venda. Vazio: 4",
+          "obrigatorio": false,
+          "padrao": "4"
+        }
+      ],
+      "texto": "Liste as peças da curva A (as que somam 80% do faturamento dos últimos 6 meses) com estoque menor que {semanas} semanas de venda, mostrando a venda média semanal, o estoque atual e quanto falta para cobrir esse período."
     }
   ]
 }

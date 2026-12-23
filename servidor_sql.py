@@ -37,7 +37,7 @@ import json
 import sys
 from functools import partial
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import anyio
 from mcp.server.lowlevel.server import NotificationOptions
@@ -219,9 +219,28 @@ def _com_aviso(resultado: str) -> str:
     return f"{aviso}\n\n{resultado}"
 
 
+def _segmentos_atuais() -> Tuple[str, ...]:
+    """Segmentos da licença (ramo de atividade do cliente): os da verificação de hoje, se liberada; antes de ela
+    terminar, os dos .key locais com o CNPJ da última validação. Sem configuração ou com erro, nenhum."""
+    if CONTROLE is None:
+        return ()
+    s = CONTROLE.ultima()
+    if s is not None:
+        return s.segmentos if s.liberada else ()
+    try:
+        return licenca.segmentos_locais(licenca.caminho_registro(PERFIL))
+    except Exception:  # noqa: BLE001 - os segmentos só escolhem perguntas e orientações; nunca impedem o uso
+        return ()
+
+
+def _segmentos_descritos() -> List[perguntas.Segmento]:
+    """Segmentos da licença que a lista de perguntas descreve (nome e orientação para a IA)."""
+    return perguntas.segmentos_do_cliente(PERGUNTAS.catalogo, _segmentos_atuais())
+
+
 def _perguntas_liberadas() -> List[perguntas.Pergunta]:
-    """Perguntas que este usuário pode ver: sem as de áreas do ERP sem permissão. Roda numa thread (as permissões
-    podem ser lidas do banco). Sem configuração válida, nenhuma."""
+    """Perguntas que este usuário pode ver: sem as de áreas do ERP sem permissão e só as gerais ou do segmento
+    da licença. Roda numa thread (as permissões podem ser lidas do banco). Sem configuração válida, nenhuma."""
     cat = PERGUNTAS.catalogo
     if CFG is None or not cat.perguntas:
         return []
@@ -230,7 +249,7 @@ def _perguntas_liberadas() -> List[perguntas.Pergunta]:
     if any(p.area for p in cat.perguntas):
         nomes = set(FERRAMENTAS.permissoes_erp().bloqueadas)
         bloqueadas = {k for k, a in areas.items() if permissoes.nome_completo(a) in nomes}
-    return perguntas.liberadas(cat, areas.keys(), bloqueadas)
+    return perguntas.liberadas(cat, areas.keys(), bloqueadas, _segmentos_atuais())
 
 
 def _texto_prompt(p: perguntas.Pergunta, valores: Optional[dict]) -> str:
@@ -288,11 +307,13 @@ class ServidorLicenciado(MCPServer):
         """Como o MCPServer, mas anunciando que a lista de ferramentas pode mudar (licença na virada do dia).
 
         As instruções vão na resposta do initialize: aqui elas ganham as colunas das views principais e as áreas sem
-        permissão, se as leituras em segundo plano terminarem em até ESPERA_INSTRUCOES segundos."""
+        permissão, se as leituras em segundo plano terminarem em até ESPERA_INSTRUCOES segundos, e o segmento do
+        cliente (da licença)."""
         async with stdio_server() as (leitura, escrita):
             servidor = self._lowlevel_server
             colunas, areas = await anyio.to_thread.run_sync(LEITURAS.aguardar, ESPERA_INSTRUCOES)
-            servidor.instructions = _instrucoes(colunas, areas)
+            segmentos = await anyio.to_thread.run_sync(_segmentos_descritos)
+            servidor.instructions = _instrucoes(colunas, areas, segmentos)
             await servidor.run(leitura, escrita, servidor.create_initialization_options(
                 notification_options=NotificationOptions(tools_changed=True, prompts_changed=True)))
 
@@ -302,9 +323,10 @@ class ServidorLicenciado(MCPServer):
 LEITURAS = LeiturasIniciais(FERRAMENTAS)
 
 
-def _instrucoes(colunas: str = "", areas: tuple = ()) -> str:
-    """Instruções do servidor para a IA, com as listas lidas do banco quando já estiverem prontas."""
-    return instrucoes(CFG, ERRO_CONFIG, colunas, PERFIL, OUTROS_PERFIS, areas)
+def _instrucoes(colunas: str = "", areas: tuple = (), segmentos: Sequence[perguntas.Segmento] = ()) -> str:
+    """Instruções do servidor para a IA, com as listas lidas do banco e o segmento do cliente quando prontos."""
+    return instrucoes(CFG, ERRO_CONFIG, colunas, PERFIL, OUTROS_PERFIS, areas,
+                      [(s.nome, s.orientacao) for s in segmentos])
 
 
 mcp = ServidorLicenciado("mcp-sql-ceosoftware", version=VERSION, instructions=_instrucoes())
@@ -375,9 +397,12 @@ async def perguntas_prontas(ctx: Context, categoria: str = "") -> str:
     if filtro:
         lista = [x for x in lista if filtro in x.categoria.casefold()]
     cat = PERGUNTAS.catalogo
+    ramo = [s.nome for s in await anyio.to_thread.run_sync(_segmentos_descritos)]
     return _com_aviso(_json({
         "versao": cat.versao, "atualizado_em": cat.atualizado_em, "total": len(lista),
+        **({"segmento_do_cliente": ", ".join(ramo)} if ramo else {}),
         "perguntas": [{"id": x.id, "titulo": x.titulo, "categoria": x.categoria, "texto": x.texto,
+                       **({"do_segmento": True} if x.segmentos else {}),
                        **({"argumentos": [{"nome": a.nome, "descricao": a.descricao, "obrigatorio": a.obrigatorio,
                                            "padrao": a.padrao} for a in x.argumentos]} if x.argumentos else {})}
                       for x in lista]}))
@@ -412,6 +437,9 @@ async def situacao_licenca(ctx: Context) -> str:
     cat = PERGUNTAS.catalogo
     dados["perguntas_prontas"] = ({"versao": cat.versao, "atualizado_em": cat.atualizado_em,
                                    "total": len(cat.perguntas)} if cat.versao else "nenhuma lista instalada")
+    ramo = _segmentos_atuais()
+    dados["segmento_do_cliente"] = (", ".join((cat.segmento(c).nome if cat.segmento(c) else c) for c in ramo)
+                                    if ramo else "nenhum (só as perguntas gerais)")
     return _com_aviso(_json(dados))
 
 

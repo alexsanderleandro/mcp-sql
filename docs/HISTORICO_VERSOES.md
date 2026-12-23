@@ -5,6 +5,23 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 3 — 23/12/2026
+
+### Incluído
+- Segmento do cliente: a licença (CSLicenca) traz até 3 segmentos de atividade, e o MCP mostra primeiro as perguntas prontas do ramo do cliente e esconde as dos outros ramos.
+- Parágrafo "SEGMENTO DO CLIENTE" nas instruções da IA, com a orientação de cada segmento (onde estão os dados do ramo e como interpretá-los).
+- Lista de perguntas versão 3: os 10 segmentos descritos; 6 perguntas de comércio varejista (ticket médio, dia da semana, curva ABC, vendas por grupo, devoluções, campeões sem estoque) e 5 de autopeças (aplicação, código original, equivalente disponível, vendas por marca, giro para repor).
+- `situacao_licenca` mostra o segmento do cliente.
+
+### Modificado
+- Formato do `perguntas.json`: objeto `segmentos` opcional no topo e campo `segmentos` opcional em cada pergunta.
+- Leitura do `.key`: os segmentos do token entram na situação da licença e são mantidos quando o `.key` é atualizado pela CSAPI.
+
+### Documentação
+- Guia do analista: "Perguntas do segmento do cliente". Guia do usuário: perguntas do ramo. README e documento interno da licença: segmentos.
+
+---
+
 ## 26.12.23 rev. 2 — 23/12/2026
 
 ### Incluído

@@ -502,6 +502,16 @@ REVERT;</pre></div>
   </table>
   <div class="box info"><b class="t">Como explicar ao usuário</b>Cada perfil tem as suas perguntas: escolhida no item de um perfil, a pergunta é feita naquele servidor e banco. As perguntas de áreas que o usuário não acessa no ERP (veja <a href="#permissoes">Permissões</a>) não aparecem para ele.</div>
 
+  <h3>Perguntas do segmento do cliente</h3>
+  <p>Ao gerar a licença no CSLicenca, marque o <b>segmento do cliente</b> (até 3, ex.: "Comércio varejista" e "Auto peças"). Com ele, o usuário recebe, além das perguntas gerais, as do ramo dele (ex.: "Peças por aplicação", "Ticket médio e número de vendas"), que aparecem primeiro na lista. A IA também passa a entender o vocabulário do ramo (aplicação, código original, cupom, ticket médio).</p>
+  <ul>
+    <li><b>Sem segmento marcado:</b> o cliente fica só com as perguntas gerais, como antes.</li>
+    <li><b>Mudar o segmento:</b> altere no CSLicenca e salve. A máquina recebe a licença nova na próxima verificação (ao abrir o aplicativo de IA ou na virada do dia). Feche e abra o aplicativo para o menu e as instruções da IA mudarem.</li>
+    <li><b>Loja que também vende no balcão:</b> marque os dois segmentos (ex.: Auto peças e Comércio varejista), porque as perguntas de cada segmento são separadas.</li>
+    <li><b>Conferir:</b> a <code>situacao_licenca</code> mostra o item <b>segmento_do_cliente</b>.</li>
+  </ul>
+  <div class="box warn"><b class="t">Segmentos com perguntas prontas</b>Por enquanto, só <b>Comércio varejista</b> e <b>Auto peças</b> têm perguntas próprias. Nos outros segmentos, a IA já sabe o ramo do cliente, e as perguntas próprias entram quando a CEOSoftware publicar uma lista nova (sem reinstalar).</div>
+
   <h3>Atualização</h3>
   <p>A CEOSoftware publica uma versão nova na aba <b>"Perguntas prontas"</b> do CSLicenca. Na verificação da licença (ao abrir o aplicativo de IA e na virada do dia), o MCP baixa a versão nova e troca o arquivo da máquina, sem reinstalar. A IA avisa o usuário uma vez, na resposta seguinte: "as perguntas prontas foram atualizadas...".</p>
   <div class="box warn"><b class="t">As perguntas novas não aparecem no menu</b>O Claude Desktop pode só mostrar a lista nova depois de reabrir: feche pela bandeja (Sair) e abra de novo. No Codex e no Antigravity, a lista nova vale na hora.</div>

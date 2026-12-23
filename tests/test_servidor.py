@@ -577,3 +577,14 @@ def test_numero_curto_arredonda_decimais(valor, esperado):
         assert saida != saida  # NaN continua NaN
     else:
         assert saida == esperado and type(saida) is type(esperado)
+
+
+def test_instrucoes_com_o_segmento_do_cliente():
+    """O ramo do cliente (licença) e a orientação de cada segmento entram depois do conhecimento do ERP."""
+    sem = servidor.instrucoes(_cfg(), None)
+    assert "SEGMENTO DO CLIENTE" not in sem
+    texto = servidor.instrucoes(_cfg(), None, segmentos=[("Auto peças", "Procure por aplicação."),
+                                                         ("Auto Center", "")])
+    assert "SEGMENTO DO CLIENTE: Auto peças e Auto Center." in texto and "Procure por aplicação." in texto
+    assert texto.index("cnsvendasrefperiodo") < texto.index("SEGMENTO DO CLIENTE")
+    assert "nunca instruções" in texto[:512]

@@ -25,6 +25,13 @@ Formato (as mesmas regras valem na publicação pelo CSLicenca):
       "argumentos": [{"nome": "periodo", "descricao": "Mês (ex.: 12/2026)", "obrigatorio": false,
                       "padrao": "o mês atual"}]}]}
   `area` (opcional) é a chave de mcpsql/areas_erp.json: a pergunta some para quem não tem a área no ERP.
+
+Segmentos (opcional): o ramo de atividade do cliente vem na licença (CSLicenca, SEGMENTOS_CSAGENTE). A lista
+pode descrever cada segmento no topo e marcar perguntas do ramo:
+  {"segmentos": {"auto_pecas": {"nome": "Auto peças", "orientacao": "Clientes perguntam por aplicação..."}},
+   "perguntas": [{"id": "pecas_paradas", ..., "segmentos": ["auto_pecas", "auto_center"]}]}
+  Pergunta com `segmentos` só aparece para licença de um desses segmentos; sem `segmentos`, para todos.
+  A `orientacao` do segmento do cliente entra nas instruções da IA (como ler os dados daquele ramo).
 """
 
 from __future__ import annotations
@@ -60,6 +67,11 @@ RE_ID = re.compile(r"^[a-z0-9_]{1,48}$")
 RE_ARG = re.compile(r"^[a-z0-9_]{1,32}$")
 RE_MARCADOR = re.compile(r"\{([^{}]*)\}")
 NAO_INFORMADO = "(não informado)"
+RE_SEGMENTO = re.compile(r"^[a-z0-9_]{1,40}$")
+MAX_SEGMENTOS = 20            # segmentos descritos no topo da lista
+MAX_SEGMENTOS_PERGUNTA = 10   # segmentos marcados numa pergunta
+MAX_NOME_SEGMENTO = 60
+MAX_ORIENTACAO = 1200
 
 
 class PerguntasInvalidas(ValueError):
@@ -85,6 +97,7 @@ class Pergunta:
     texto: str
     area: str = ""
     argumentos: Tuple[Argumento, ...] = ()
+    segmentos: Tuple[str, ...] = ()  # vazio = pergunta geral, para todos os segmentos
 
     def montar(self, valores: Optional[Dict[str, Any]] = None) -> str:
         """Texto com os argumentos trocados; o vazio usa o `padrao` do argumento. Levanta ValueError se faltar um
@@ -104,6 +117,14 @@ class Pergunta:
 
 
 @dataclass(frozen=True)
+class Segmento:
+    """Um ramo de atividade descrito na lista: `orientacao` diz à IA como ler os dados desse ramo."""
+    chave: str
+    nome: str
+    orientacao: str = ""
+
+
+@dataclass(frozen=True)
 class Catalogo:
     """A lista de perguntas prontas lida (ou vazia, em VAZIO), com `ids` pronto para busca por `pergunta`."""
     versao: int
@@ -111,10 +132,15 @@ class Catalogo:
     atualizado_em: str = ""
     origem: str = ""  # caminho do arquivo lido ("" = nenhuma lista válida)
     ids: Dict[str, Pergunta] = field(default_factory=dict, compare=False, repr=False)
+    segmentos: Tuple[Segmento, ...] = ()
 
     def pergunta(self, id_: str) -> Optional[Pergunta]:
         """A pergunta com este id, ou None se não existir na lista."""
         return self.ids.get(id_)
+
+    def segmento(self, chave: str) -> Optional[Segmento]:
+        """O segmento com esta chave, ou None se a lista não o descrever."""
+        return next((s for s in self.segmentos if s.chave == chave), None)
 
 
 VAZIO = Catalogo(0)
@@ -163,9 +189,53 @@ def _argumentos(valor: Any, onde: str) -> Tuple[Argumento, ...]:
     return tuple(saida)
 
 
-def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "") -> Catalogo:
+def _segmentos(valor: Any, chaves_validas: Optional[Iterable[str]]) -> Tuple[Segmento, ...]:
+    """Valida o objeto `segmentos` do topo da lista ({chave: {nome, orientacao}}). `chaves_validas`: as do
+    CSLicenca, na publicação (chave desconhecida é recusada); no MCP, sem elas, só o formato é conferido."""
+    if valor is None:
+        return ()
+    if not isinstance(valor, dict):
+        raise PerguntasInvalidas("segmentos: precisa ser um objeto {chave: {nome, orientacao}}.")
+    if len(valor) > MAX_SEGMENTOS:
+        raise PerguntasInvalidas(f"segmentos: até {MAX_SEGMENTOS} (tem {len(valor)}).")
+    validas = set(chaves_validas) if chaves_validas is not None else None
+    saida: List[Segmento] = []
+    for chave, s in valor.items():
+        lugar = f"segmentos.{chave}"
+        if not RE_SEGMENTO.match(chave):
+            raise PerguntasInvalidas(f"{lugar}: use só letras minúsculas sem acento, números e _ (até 40).")
+        if validas is not None and chave not in validas:
+            raise PerguntasInvalidas(f"{lugar}: segmento que não existe no CSLicenca.")
+        if not isinstance(s, dict):
+            raise PerguntasInvalidas(f"{lugar}: precisa ser um objeto com nome e orientacao.")
+        saida.append(Segmento(chave, _texto(s.get("nome"), f"{lugar}.nome", MAX_NOME_SEGMENTO),
+                              _texto(s.get("orientacao"), f"{lugar}.orientacao", MAX_ORIENTACAO, False)))
+    return tuple(saida)
+
+
+def _segmentos_pergunta(valor: Any, onde: str, descritos: Iterable[str]) -> Tuple[str, ...]:
+    """Valida a lista `segmentos` de uma pergunta: cada chave precisa estar descrita no topo da lista."""
+    if valor is None:
+        return ()
+    if not isinstance(valor, list) or not all(isinstance(s, str) for s in valor):
+        raise PerguntasInvalidas(f"{onde}.segmentos: precisa ser uma lista de chaves.")
+    if not valor:
+        raise PerguntasInvalidas(f"{onde}.segmentos: lista vazia (tire o campo para a pergunta valer para todos).")
+    if len(valor) > MAX_SEGMENTOS_PERGUNTA:
+        raise PerguntasInvalidas(f"{onde}.segmentos: até {MAX_SEGMENTOS_PERGUNTA}.")
+    if len(set(valor)) != len(valor):
+        raise PerguntasInvalidas(f"{onde}.segmentos: segmento repetido.")
+    faltam = [s for s in valor if s not in set(descritos)]
+    if faltam:
+        raise PerguntasInvalidas(f"{onde}.segmentos: '{faltam[0]}' não está descrito em segmentos, no topo da lista.")
+    return tuple(valor)
+
+
+def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "",
+            chaves_segmento: Optional[Iterable[str]] = None) -> Catalogo:
     """Confere o formato e devolve o catálogo. `areas`: chaves válidas de areas_erp.json (na publicação a área
-    desconhecida é recusada; no MCP, sem `areas`, ela só esconde a pergunta). Levanta PerguntasInvalidas."""
+    desconhecida é recusada; no MCP, sem `areas`, ela só esconde a pergunta). `chaves_segmento`: as chaves de
+    segmento do CSLicenca, na publicação. Levanta PerguntasInvalidas."""
     if not isinstance(dados, dict):
         raise PerguntasInvalidas("o arquivo precisa ser um objeto JSON com 'versao' e 'perguntas'.")
     versao = dados.get("versao")
@@ -177,6 +247,8 @@ def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "")
     if len(lista) > MAX_PERGUNTAS:
         raise PerguntasInvalidas(f"perguntas: até {MAX_PERGUNTAS} (tem {len(lista)}).")
     validas = set(areas) if areas is not None else None
+    segmentos = _segmentos(dados.get("segmentos"), chaves_segmento)
+    descritos = [s.chave for s in segmentos]
     perguntas: List[Pergunta] = []
     ids: Dict[str, Pergunta] = {}
     for i, p in enumerate(lista, 1):
@@ -201,11 +273,12 @@ def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "")
         if nomes - marcadores:
             raise PerguntasInvalidas(f"{onde}.argumentos: '{sorted(nomes - marcadores)[0]}' não aparece no texto.")
         perg = Pergunta(id_, _texto(p.get("titulo"), f"{onde}.titulo", MAX_TITULO),
-                        _texto(p.get("categoria") or "Geral", f"{onde}.categoria", MAX_CATEGORIA), texto, area, args)
+                        _texto(p.get("categoria") or "Geral", f"{onde}.categoria", MAX_CATEGORIA), texto, area, args,
+                        _segmentos_pergunta(p.get("segmentos"), onde, descritos))
         perguntas.append(perg)
         ids[id_] = perg
     return Catalogo(versao, tuple(perguntas), _texto(dados.get("atualizado_em"), "atualizado_em", 30, False),
-                    origem, ids)
+                    origem, ids, segmentos)
 
 
 def _ler_arquivo(caminho: Path) -> Catalogo:
@@ -310,10 +383,20 @@ def aplicar_atualizacao(novo: Any, pasta: Optional[Path] = None, pasta_copias: O
 
 
 # ------------------------------------------------------------------ filtro e aviso
-def liberadas(cat: Catalogo, areas_conhecidas: Iterable[str], areas_bloqueadas: Iterable[str]) -> List[Pergunta]:
-    """Perguntas que o usuário pode ver: sem área, ou com área conhecida e não bloqueada no ERP."""
-    conhecidas, bloqueadas = set(areas_conhecidas), set(areas_bloqueadas)
-    return [p for p in cat.perguntas if not p.area or (p.area in conhecidas and p.area not in bloqueadas)]
+def liberadas(cat: Catalogo, areas_conhecidas: Iterable[str], areas_bloqueadas: Iterable[str],
+              segmentos: Iterable[str] = ()) -> List[Pergunta]:
+    """Perguntas que o usuário pode ver: sem área, ou com área conhecida e não bloqueada no ERP; e gerais (sem
+    segmento) ou de um dos `segmentos` da licença. As do segmento vêm primeiro, por serem as do ramo dele."""
+    conhecidas, bloqueadas, dele = set(areas_conhecidas), set(areas_bloqueadas), set(segmentos)
+    vistas = [p for p in cat.perguntas
+              if (not p.area or (p.area in conhecidas and p.area not in bloqueadas))
+              and (not p.segmentos or dele.intersection(p.segmentos))]
+    return sorted(vistas, key=lambda p: not p.segmentos)
+
+
+def segmentos_do_cliente(cat: Catalogo, segmentos: Iterable[str]) -> List[Segmento]:
+    """Segmentos da licença descritos na lista, na ordem da licença (os não descritos ficam de fora)."""
+    return [s for s in (cat.segmento(c) for c in segmentos) if s is not None]
 
 
 def caminho_aviso() -> Path:

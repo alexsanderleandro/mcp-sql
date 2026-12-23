@@ -179,3 +179,63 @@ def test_acompanhamento_nao_volta_para_versao_menor(pastas):
     acomp = perguntas.Acompanhamento(comum, aviso, padrao)
     (comum / perguntas.ARQUIVO).write_text("{gravando", encoding="utf-8")  # leitura no meio de uma gravação
     assert not acomp.atualizar() and acomp.catalogo.versao == 5
+
+
+# ------------------------------------------------------------------ segmentos
+def _doc_segmentos(**extra):
+    d = {"versao": 1,
+         "segmentos": {"auto_pecas": {"nome": "Auto peças", "orientacao": "Aplicação e equivalentes."},
+                       "comercio_varejista": {"nome": "Comércio varejista"}},
+         "perguntas": [{"id": "geral", "titulo": "G", "texto": "g"},
+                       {"id": "pecas", "titulo": "P", "texto": "p", "segmentos": ["auto_pecas"]},
+                       {"id": "varejo", "titulo": "V", "texto": "v", "segmentos": ["comercio_varejista"]},
+                       {"id": "pecas_receber", "titulo": "PR", "texto": "pr", "area": "contas_receber",
+                        "segmentos": ["auto_pecas", "comercio_varejista"]}]}
+    d.update(extra)
+    return d
+
+
+def test_segmentos_validados_e_descritos():
+    cat = perguntas.validar(_doc_segmentos())
+    assert cat.segmento("auto_pecas").orientacao == "Aplicação e equivalentes."
+    assert cat.segmento("comercio_varejista").orientacao == "" and cat.segmento("papelaria") is None
+    assert cat.pergunta("pecas").segmentos == ("auto_pecas",) and cat.pergunta("geral").segmentos == ()
+
+
+@pytest.mark.parametrize("mudar, trecho", [
+    (lambda d: d["perguntas"][1].update(segmentos=["papelaria"]), "não está descrito"),
+    (lambda d: d["perguntas"][1].update(segmentos=[]), "lista vazia"),
+    (lambda d: d["perguntas"][1].update(segmentos="auto_pecas"), "lista de chaves"),
+    (lambda d: d["perguntas"][1].update(segmentos=["auto_pecas", "auto_pecas"]), "repetido"),
+    (lambda d: d["segmentos"].update({"Auto Peças": {"nome": "x"}}), "letras minúsculas"),
+    (lambda d: d["segmentos"].update({"papelaria": {"orientacao": "x"}}), "segmentos.papelaria.nome"),
+    (lambda d: d["segmentos"].update({"papelaria": "Papelaria"}), "precisa ser um objeto"),
+    (lambda d: d.update(segmentos=["auto_pecas"]), "precisa ser um objeto"),
+    (lambda d: d["segmentos"]["auto_pecas"].update(orientacao="x" * 1300), "até 1200"),
+])
+def test_segmentos_fora_do_formato(mudar, trecho):
+    d = _doc_segmentos()
+    mudar(d)
+    with pytest.raises(perguntas.PerguntasInvalidas, match=trecho):
+        perguntas.validar(d)
+
+
+def test_segmento_desconhecido_so_e_recusado_na_publicacao():
+    assert perguntas.validar(_doc_segmentos())  # no MCP só o formato
+    with pytest.raises(perguntas.PerguntasInvalidas, match="não existe no CSLicenca"):
+        perguntas.validar(_doc_segmentos(), chaves_segmento={"auto_pecas"})
+
+
+def test_liberadas_por_segmento_com_as_do_ramo_primeiro():
+    cat = perguntas.validar(_doc_segmentos())
+    areas = {"contas_receber"}
+    assert [p.id for p in perguntas.liberadas(cat, areas, ())] == ["geral"]
+    assert [p.id for p in perguntas.liberadas(cat, areas, (), ["auto_pecas"])] == ["pecas", "pecas_receber", "geral"]
+    # a área bloqueada continua valendo para as perguntas do segmento
+    assert [p.id for p in perguntas.liberadas(cat, areas, areas, ["comercio_varejista"])] == ["varejo", "geral"]
+
+
+def test_segmentos_do_cliente_na_ordem_da_licenca():
+    cat = perguntas.validar(_doc_segmentos())
+    nomes = [s.nome for s in perguntas.segmentos_do_cliente(cat, ["comercio_varejista", "industria", "auto_pecas"])]
+    assert nomes == ["Comércio varejista", "Auto peças"]

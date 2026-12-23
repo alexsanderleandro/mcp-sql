@@ -19,10 +19,12 @@ def _b64(obj) -> str:
 
 
 def _key(pasta: Path, nome: str = "Licenca.key", cnpjs=(CNPJ,), validade="2027-12-31", aplicativo="CSAgente",
-         tipo="Anthropic/OpenAI/Google", assinatura="sig") -> Path:
+         tipo="Anthropic/OpenAI/Google", assinatura="sig", segmentos=None) -> Path:
     """Grava um .key no formato do CSLicenca (assinatura falsa: quem confere é a CSAPI)."""
     payload = {"aplicativo": aplicativo, "tipo_licenca": tipo, "cnpjs": list(cnpjs), "usuarios": [USUARIO],
                "validade": validade or "9999-12-31"}
+    if segmentos is not None:
+        payload["segmentos"] = segmentos
     doc = {"aplicativo": aplicativo, "tipo_licenca": tipo, "cnpjs": list(cnpjs), "validade": validade,
            "token": f"{_b64(payload)}.{assinatura}"}
     caminho = pasta / nome
@@ -589,3 +591,51 @@ def test_aviso_vencimento_com_arquivo_corrompido(tmp_path):
     arq = tmp_path / "aviso.json"
     arq.write_text("{nao é json", encoding="utf-8")
     assert licenca.aviso_vencimento(_liberada((HOJE + timedelta(days=2)).isoformat()), HOJE, arq)
+
+
+# ------------------------------------------------------------------ segmentos do cliente
+def test_segmentos_lidos_do_token_e_estranhos_ignorados(pastas):
+    lic = licenca.ler_arquivo(_key(pastas[0], segmentos=["comercio_varejista", "Auto Peças", 3, "comercio_varejista",
+                                                         "auto_pecas"]))
+    assert lic.segmentos == ("comercio_varejista", "auto_pecas")
+    assert licenca.ler_arquivo(_key(pastas[0], "b.key", segmentos="auto_pecas")).segmentos == ()
+    assert licenca.ler_arquivo(_key(pastas[0], "c.key")).segmentos == ()
+
+
+def test_situacao_liberada_traz_os_segmentos(pastas):
+    tok = _token(_key(pastas[0], segmentos=["auto_pecas"]))
+    s = _verificar(pastas, Api({tok: _ok()}))
+    assert s.liberada and s.segmentos == ("auto_pecas",)
+    # sem a CSAPI, no mesmo dia: a tolerância mantém os segmentos
+    s = _verificar(pastas, Api())
+    assert s.motivo == "sem_conexao_mesmo_dia" and s.segmentos == ("auto_pecas",)
+
+
+def test_situacao_recusada_nao_traz_segmentos(pastas):
+    tok = _token(_key(pastas[0], segmentos=["auto_pecas"]))
+    assert _verificar(pastas, Api({tok: _negada()})).segmentos == ()
+
+
+def test_varias_empresas_juntam_os_segmentos(pastas):
+    outro = "98765432000155"
+    t1 = _token(_key(pastas[0], "a.key", segmentos=["auto_pecas"]))
+    t2 = _token(_key(pastas[0], "b.key", cnpjs=(outro,), segmentos=["auto_center", "auto_pecas"]))
+    api = Api({t1: _ok(), t2: _ok(cnpj=outro)})
+    s = licenca.verificar_empresas([("1", CNPJ), ("2", outro)], USUARIO, hoje=HOJE, pasta=pastas[0],
+                                   registro=pastas[1], consultar=api)
+    assert s.liberada and s.segmentos == ("auto_pecas", "auto_center")
+
+
+def test_segmentos_locais_pelo_cnpj_da_ultima_validacao(pastas):
+    keys, registro = pastas
+    assert licenca.segmentos_locais(registro, keys) == ()  # sem registro: nada
+    tok = _token(_key(keys, "a.key", segmentos=["comercio_varejista"]))
+    _key(keys, "outro.key", cnpjs=("98765432000155",), segmentos=["industria"])
+    _verificar(pastas, Api({tok: _ok()}))
+    assert licenca.segmentos_locais(registro, keys) == ("comercio_varejista",)
+
+
+def test_key_regravado_mantem_os_segmentos(pastas):
+    tok = _token(_key(pastas[0], segmentos=["auto_pecas"]))
+    doc = json.loads(licenca.conteudo_arquivo(tok))
+    assert doc["segmentos"] == ["auto_pecas"]

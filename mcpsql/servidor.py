@@ -1080,11 +1080,23 @@ def _texto_areas(areas_bloqueadas: Sequence[str]) -> str:
             "ao seu supervisor. ")
 
 
+def _texto_segmentos(segmentos: Sequence[Tuple[str, str]]) -> str:
+    """Parágrafo com o ramo de atividade do cliente (da licença) e a orientação de cada segmento."""
+    if not segmentos:
+        return ""
+    nomes = " e ".join(nome for nome, _ in segmentos)
+    orientacoes = " ".join(o for _, o in segmentos if o)
+    return (f"\n\nSEGMENTO DO CLIENTE: {nomes}. Use isto para interpretar as perguntas no vocabulário do ramo "
+            "(sem inventar dados: confira no banco o que existe). " + orientacoes).rstrip()
+
+
 def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas: str = "",
-               perfil: str = "", outros_perfis: Sequence[str] = (), areas_bloqueadas: Sequence[str] = ()) -> str:
+               perfil: str = "", outros_perfis: Sequence[str] = (), areas_bloqueadas: Sequence[str] = (),
+               segmentos: Sequence[Tuple[str, str]] = ()) -> str:
     """Instruções do servidor MCP para a IA; `colunas`: texto de Ferramentas.colunas_views_principais;
     `outros_perfis`: os demais perfis do usuário (servidores/bancos), para a IA não misturar os dados;
-    `areas_bloqueadas`: áreas do ERP sem permissão para o usuário (Ferramentas.permissoes_erp)."""
+    `areas_bloqueadas`: áreas do ERP sem permissão para o usuário (Ferramentas.permissoes_erp);
+    `segmentos`: (nome, orientação) do ramo de atividade do cliente, vindos da licença e da lista de perguntas."""
     if cfg is None:
         return ("Servidor de consulta ao banco do ERP SEM CONFIGURAÇÃO VÁLIDA: " + (erro_config or "")
                 + " Informe isso ao usuário; não tente contornar.")
@@ -1138,5 +1150,6 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "responder que o MCP está indisponível por licença, informe o motivo ao usuário (situacao_licenca "
         "mostra os detalhes) e não tente contornar."
         + (f"\n\n{guia}" if guia else "")
+        + _texto_segmentos(segmentos)
         + (f"\n\n{colunas}" if colunas else "")
     )

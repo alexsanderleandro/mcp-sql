@@ -41,6 +41,16 @@ A lista de perguntas prontas do mcp-sql é publicada na aba **"Perguntas prontas
 - **Pacote:** ao publicar uma versão nova, atualize também o `mcpsql/perguntas_padrao.json` com o mesmo conteúdo e a mesma versão, para as instalações novas já saírem com ela.
 - **Áreas novas no dicionário do ERP:** atualize a lista `AREAS_ERP` do `perguntas_prontas.py` do CSLicenca, senão uma pergunta com a área nova é recusada na publicação.
 
+## Segmento do cliente
+
+Na aba "Licença CSAgente" do CSLicenca, marque até 3 segmentos do cliente. Eles vão no token assinado (campo `segmentos`), sem coluna nova no banco e sem migration. A CSAPI não muda: o `.key` atualizado leva os segmentos novos.
+
+- **Chaves:** `SEGMENTOS_CSAGENTE` em `licenca.py` do CSLicenca (`auto_pecas`, `comercio_varejista` etc.). O nome na tela pode mudar; a chave não, porque é ela que liga a licença às perguntas.
+- **Perguntas do segmento:** no `perguntas.json`, descreva o segmento no topo (`"segmentos": {"auto_pecas": {"nome": ..., "orientacao": ...}}`) e marque as perguntas com `"segmentos": ["auto_pecas"]`. A publicação recusa uma chave que não exista em `SEGMENTOS_CSAGENTE` ou uma pergunta com segmento não descrito no topo.
+- **Orientação:** texto curto (até 1.200 caracteres) que entra nas instruções da IA dos clientes do segmento: onde estão os dados do ramo e como interpretá-los. Só cite views e colunas conferidas numa base real.
+- **Segmento novo:** inclua a chave em `SEGMENTOS_CSAGENTE` (CSLicenca), depois a descrição e as perguntas no `perguntas.json`, e publique.
+- **Licença carregada do painel:** os segmentos vêm do token gravado no registro. Ao salvar de novo, eles são mantidos.
+
 ## Acessos do mcp-sql (versão instalada e último uso)
 
 Na verificação da licença, o mcp-sql manda a versão do programa (`programa_versao`). Com a licença validada, a CSAPI grava na tabela `csagente_acessos` (criada pela `migration_csagente_v6.sql` no banco CSAgente) uma linha por usuário e CNPJ, com a versão e a data do último uso.
