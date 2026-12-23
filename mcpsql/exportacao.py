@@ -18,6 +18,10 @@ exportar_consulta, que grava TODAS as linhas numa planilha no computador do usu�
     inteiros ficam sem formatação, para um código 12345 não virar "12.345".
   - Aba "Sobre": o que a planilha contém, quando foi gerada, de onde vieram os dados e a consulta usada, para quem
     receber o arquivo saber o que está vendo.
+  - Gráfico opcional (colunas, barras, linha ou pizza), numa aba "Gráfico" que abre primeiro: a primeira coluna da
+    consulta é o rótulo (produto, mês, vendedor) e as colunas de valor seguintes viram as séries. Códigos (Cod*,
+    Num*, Id*) não viram série. O gráfico usa as primeiras linhas (MAX_PONTOS por tipo): a consulta deve vir
+    ordenada pelo que precisa aparecer.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 LIMITE_EXCEL = 1_048_575          # linhas de dados numa planilha (fora o cabeçalho)
 MAX_TEXTO_CELULA = 32_000         # o Excel aceita até 32.767 caracteres numa célula
@@ -37,6 +41,16 @@ FORMATO_VALOR = "#,##0.00##"      # 2 a 4 casas; o Excel mostra no padrão do Wi
 DECIMAL = "decimal"               # tipo de coluna que recebe FORMATO_VALOR
 SUBPASTA = Path("CEOSoftware") / "Exportacoes"
 _DOCUMENTOS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"  # FOLDERID_Documents
+
+# Gráfico: nome aceito na ferramenta → tipo do xlsxwriter, e quantas linhas cabem legíveis em cada tipo.
+GRAFICOS = {"colunas": "column", "barras": "bar", "linha": "line", "pizza": "pie"}
+MAX_PONTOS = {"colunas": 20, "barras": 25, "linha": 400, "pizza": 10}
+FATIA_SEM_ROTULO = 0.03           # na pizza, fatia com menos de 3% fica sem rótulo (continua na legenda)
+MAX_SERIES = 4                    # colunas de valor num gráfico (pizza: só a primeira)
+ESCALA_DIFERENTE = 10             # série 10x maior ou menor que a primeira vai para o eixo da direita
+PREFIXOS_CODIGO = ("cod", "num", "id", "seq", "ordem", "item")  # números que são códigos, não valores
+_SINONIMOS_GRAFICO = {"coluna": "colunas", "barra": "barras", "linhas": "linha", "pizzas": "pizza",
+                      "torta": "pizza", "setores": "pizza"}
 
 
 class PlanilhaExcedeu(Exception):
@@ -113,13 +127,122 @@ def tipo_coluna(tipo_banco: Any) -> Optional[str]:
     return DECIMAL if tipo_banco in (decimal.Decimal, float) else None
 
 
+def tipo_grafico(valor: Any) -> Optional[str]:
+    """Nome do gráfico pedido, normalizado ('colunas', 'barras', 'linha' ou 'pizza'); vazio → None.
+    Levanta ValueError com os nomes aceitos se o valor não for nenhum deles."""
+    texto = str(valor or "").strip().lower()
+    if not texto or texto in ("nenhum", "sem", "nao", "não"):
+        return None
+    texto = _SINONIMOS_GRAFICO.get(texto, texto)
+    if texto not in GRAFICOS:
+        raise ValueError(f"grafico deve ser {', '.join(GRAFICOS)} ou vazio.")
+    return texto
+
+
+def _eh_codigo(nome: str) -> bool:
+    """Nome de coluna de código ou número de documento (CodProduto, NumNota, IdCliente), que não vira série."""
+    return str(nome).lower().startswith(PREFIXOS_CODIGO)
+
+
+def colunas_de_valor(colunas: Sequence[str], tipos: Optional[Sequence[Optional[str]]],
+                     amostra: Sequence[Sequence[Any]]) -> List[int]:
+    """Índices das colunas que viram séries do gráfico: depois da primeira (o rótulo), as de valor (DECIMAL) ou
+    só com números na `amostra`, menos as de código; no máximo MAX_SERIES."""
+    saida = []
+    for i in range(1, len(colunas)):
+        if _eh_codigo(colunas[i]):
+            continue
+        valores = [linha[i] for linha in amostra if i < len(linha) and linha[i] is not None]
+        decimal_ = bool(tipos) and i < len(tipos) and tipos[i] == DECIMAL
+        numerica = bool(valores) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in valores)
+        if decimal_ or numerica:
+            saida.append(i)
+    return saida[:MAX_SERIES]
+
+
+def _escala_diferente(maximo: float, referencia: float) -> bool:
+    """A série com este `maximo` não cabe legível no eixo da série de `referencia` (10x maior ou menor)."""
+    if not maximo or not referencia:
+        return False
+    razao = maximo / referencia
+    return razao >= ESCALA_DIFERENTE or razao <= 1 / ESCALA_DIFERENTE
+
+
+def _rotulos_pizza(fatias: Sequence[float]) -> List[Optional[Dict[str, bool]]]:
+    """Rótulos por fatia da pizza: os das fatias com menos de FATIA_SEM_ROTULO do total são apagados, para não se
+    amontoarem (o nome continua na legenda)."""
+    soma = sum(v for v in fatias if v > 0)
+    return [{"delete": True} if soma and v / soma < FATIA_SEM_ROTULO else None for v in fatias]
+
+
+def _gravar_grafico(livro: Any, tipo: str, colunas: Sequence[str], series: Sequence[int], total: int,
+                    titulo: str, maximos: Optional[Dict[int, float]] = None,
+                    fatias: Sequence[float] = ()) -> Tuple[int, List[int]]:
+    """Aba "Gráfico" (aberta primeiro) com as primeiras linhas da aba Consulta. Devolve quantas linhas entraram e as
+    séries usadas.
+
+    Escalas: com `maximos` (maior valor de cada série nas linhas do gráfico), a série 10x maior ou menor que a primeira
+    vai para o eixo da direita (em colunas, como linha sobre as colunas); em barras ela fica de fora, porque barras
+    horizontais não têm um segundo eixo legível. `fatias`: valores da pizza, para apagar os rótulos das pequenas."""
+    maximos = maximos or {}
+    pontos = min(total, MAX_PONTOS[tipo])
+    if tipo == "pizza":
+        series = list(series[:1])
+    referencia = maximos.get(series[0], 0)
+    diferentes = [i for i in series[1:] if _escala_diferente(maximos.get(i, 0), referencia)]
+    if tipo == "barras":
+        series, diferentes = [i for i in series if i not in diferentes], []
+    grafico = livro.add_chart({"type": GRAFICOS[tipo]})
+    extra = livro.add_chart({"type": "line"}) if tipo == "colunas" and diferentes else None
+    for i in series:
+        serie: Dict[str, Any] = {"name": ["Consulta", 0, i], "categories": ["Consulta", 1, 0, pontos, 0],
+                                 "values": ["Consulta", 1, i, pontos, i]}
+        if tipo == "pizza":
+            serie["data_labels"] = {"percentage": True, "position": "best_fit", "leader_lines": True,
+                                    "custom": _rotulos_pizza(fatias)}
+        elif tipo == "linha" and pontos <= 60:
+            serie["marker"] = {"type": "circle", "size": 5}
+        if i in diferentes:
+            serie["y2_axis"] = True
+            if extra is not None:
+                serie["marker"] = {"type": "circle", "size": 5}
+                extra.add_series(serie)
+                continue
+        grafico.add_series(serie)
+    if extra is not None:
+        grafico.combine(extra)
+    grafico.set_title({"name": titulo[:120] or str(colunas[series[0]]), "name_font": {"size": 13}})
+    if tipo == "pizza":
+        grafico.set_legend({"position": "right"})
+    else:
+        eixo_valor = {"num_format": "#,##0", "major_gridlines": {"visible": True, "line": {"color": "#D9D9D9"}}}
+        if tipo == "barras":  # barras horizontais: o primeiro item em cima, como na consulta
+            grafico.set_x_axis(eixo_valor)
+            grafico.set_y_axis({"reverse": True})
+        else:
+            grafico.set_y_axis(eixo_valor)
+        if diferentes:
+            (extra or grafico).set_y2_axis({"num_format": "#,##0"})
+        grafico.set_legend({"position": "bottom"} if len(series) > 1 else {"none": True})
+    aba = livro.add_chartsheet("Gráfico")
+    aba.set_chart(grafico)
+    aba.activate()
+    return pontos, list(series)
+
+
 def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Sequence[Sequence[Any]]],
                     limite: int, tipos: Optional[Sequence[Optional[str]]] = None,
-                    sobre: Optional[Callable[[int], Sequence[Tuple[str, str]]]] = None) -> int:
+                    sobre: Optional[Callable[[int], Sequence[Tuple[str, str]]]] = None,
+                    grafico: Optional[str] = None, titulo_grafico: str = "",
+                    detalhes: Optional[Dict[str, str]] = None) -> int:
     """Grava cabeçalho e linhas (já mascaradas) em `caminho` e devolve o total de linhas.
 
     `tipos`: um por coluna (DECIMAL recebe o formato de valor). `sobre`: recebe o total de linhas e devolve as linhas
     (rótulo, valor) da aba "Sobre", gravada depois da aba dos dados.
+
+    `grafico` (de tipo_grafico): acrescenta a aba "Gráfico" com o título `titulo_grafico`. `detalhes`, se dado,
+    recebe em "grafico" o que foi feito ("colunas com as 30 linhas" ou o motivo de não haver gráfico), antes de
+    `sobre` ser chamado (a aba Sobre pode citar o gráfico).
 
     `lotes` traz as linhas em blocos (fetchmany), para não carregar o resultado inteiro na memória. Passou de
     `limite` linhas: apaga o arquivo e levanta PlanilhaExcedeu. Grava num nome temporário e só renomeia no fim,
@@ -143,9 +266,14 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
         formatos = [fmt_valor if tipos and i < len(tipos) and tipos[i] == DECIMAL else None
                     for i in range(len(colunas))]
         larguras: List[int] = [len(str(c)) for c in colunas]
+        series: List[int] = []
+        maximos: Dict[int, float] = {}
+        fatias: List[float] = []
         primeiro = True
         for lote in lotes:
             if primeiro:  # larguras pelo cabeçalho e pelo primeiro bloco (antes de gravar as linhas)
+                if grafico:
+                    series = colunas_de_valor(colunas, tipos, lote[:200])
                 for linha in lote[:200]:
                     for i, v in enumerate(linha):
                         larguras[i] = max(larguras[i], _largura(v))
@@ -160,10 +288,31 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
                     raise PlanilhaExcedeu(limite)
                 for i, v in enumerate(linha):
                     _gravar_celula(folha, total, i, v, fmt_data, fmt_data_hora, formatos[i] if i < len(formatos) else None)
+                if series and total <= MAX_PONTOS[grafico]:
+                    for i in series:
+                        v = linha[i] if i < len(linha) else None
+                        numero = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+                        maximos[i] = max(maximos.get(i, 0.0), abs(numero))
+                        if i == series[0]:
+                            fatias.append(numero)
         if primeiro:  # nenhuma linha: só o cabeçalho
             folha.write_row(0, 0, [str(c) for c in colunas], negrito)
         if colunas:
             folha.autofilter(0, 0, max(total, 1), len(colunas) - 1)
+        if grafico:
+            if not total:
+                texto = "não gerado: a consulta não trouxe linhas"
+            elif not series:
+                texto = ("não gerado: depois da primeira coluna (o rótulo) não há coluna de valor; a consulta precisa "
+                         "trazer o rótulo primeiro e os valores em seguida")
+            else:
+                pontos, usadas = _gravar_grafico(livro, grafico, colunas, series, total, titulo_grafico, maximos,
+                                                 fatias)
+                nomes = ", ".join(str(colunas[i]) for i in usadas)
+                texto = f"{grafico} de {nomes} por {colunas[0]}, com " + (
+                    f"as {pontos} linhas" if pontos == total else f"as primeiras {pontos} das {total} linhas")
+            if detalhes is not None:
+                detalhes["grafico"] = texto
         if sobre is not None:
             _gravar_sobre(livro, sobre(total))
         livro.close()

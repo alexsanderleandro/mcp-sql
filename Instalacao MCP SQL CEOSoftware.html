@@ -447,7 +447,7 @@ REVERT;</pre></div>
   <table>
     <tr><th>Limite</th><th>Padrão</th><th>O que acontece</th><th>Como mudar</th></tr>
     <tr><td>Linhas por resposta</td><td>500 <span class="muted">(e até 20.000 caracteres)</span></td><td>A IA mostra só o começo da lista, diz quantas linhas o resultado tem e pergunta se o usuário quer a planilha do Excel.</td><td>Fixo</td></tr>
-    <tr><td>Planilha do Excel</td><td>100.000 linhas por arquivo</td><td>Só com a confirmação do usuário, a IA grava todas as linhas em <code>Documentos\CEOSoftware\Exportacoes</code>. Acima do limite, nenhum arquivo é gravado e a IA sugere filtrar (período, grupo etc.).</td><td><code>--limite-exportacao N</code> <span class="muted">(0 = sem planilha)</span></td></tr>
+    <tr><td>Planilha do Excel</td><td>100.000 linhas por arquivo</td><td>Quando o usuário pede ou confirma, a IA grava todas as linhas em <code>Documentos\CEOSoftware\Exportacoes</code>, com gráfico se ele pedir (colunas, barras, linha ou pizza). Acima do limite, nenhum arquivo é gravado e a IA sugere filtrar (período, grupo etc.).</td><td><code>--limite-exportacao N</code> <span class="muted">(0 = sem planilha)</span></td></tr>
     <tr><td>Linhas por dia</td><td>20.000</td><td>A IA para de consultar até a meia-noite. As linhas da planilha não contam.</td><td><code>--zerar-limite</code> ou <code>--limites N</code></td></tr>
     <tr><td>Consultas por minuto</td><td>30</td><td>A IA espera um minuto para consultar de novo. As planilhas também contam.</td><td><code>--limite-minuto N</code></td></tr>
     <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar.</td><td>Fixo</td></tr>

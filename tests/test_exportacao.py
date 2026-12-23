@@ -222,3 +222,106 @@ def test_exportacao_grava_sobre_e_devolve_link(tmp_path, monkeypatch, conta_ok):
     assert "Clientes ativos" in textos and "Gerada em" in textos and "SELECT Nome, Documento FROM Clientes" in textos
     assert "empresa 7" in textos and "servidor SRV, banco ERP" in textos and "mascarados" in textos
     assert CPF not in textos
+
+
+# ------------------------------------------------------------------ gráfico
+@pytest.mark.parametrize("valor, esperado", [
+    ("", None), (None, None), ("nenhum", None), ("Colunas", "colunas"), ("barra", "barras"), ("linhas", "linha"),
+    ("torta", "pizza"), ("pizza", "pizza"),
+])
+def test_tipo_grafico(valor, esperado):
+    assert exportacao.tipo_grafico(valor) == esperado
+
+
+def test_tipo_grafico_invalido():
+    with pytest.raises(ValueError, match="colunas, barras, linha, pizza"):
+        exportacao.tipo_grafico("radar")
+
+
+def test_colunas_de_valor_pula_rotulo_codigos_e_textos():
+    """A primeira coluna é o rótulo; códigos e textos não viram série; decimais viram mesmo sem amostra."""
+    colunas = ["Produto", "CodGrupo", "Valor", "Quantidade", "Unidade", "Margem"]
+    tipos = [None, None, exportacao.DECIMAL, None, None, exportacao.DECIMAL]
+    amostra = [["A", 3, 10.5, 2, "UN", None], ["B", 4, 7.0, 5, "CX", None]]
+    assert exportacao.colunas_de_valor(colunas, tipos, amostra) == [2, 3, 5]
+
+
+def _grafico(caminho, tipo, colunas, linhas, tipos=None):
+    detalhes = {}
+    exportacao.gravar_planilha(caminho, colunas, [linhas], 1000, tipos, grafico=tipo, titulo_grafico="Teste",
+                               detalhes=detalhes, sobre=lambda n: [("Gráfico", detalhes.get("grafico", ""))])
+    with zipfile.ZipFile(caminho) as z:
+        nomes = z.namelist()
+        grafico = z.read("xl/charts/chart1.xml").decode() if "xl/charts/chart1.xml" in nomes else ""
+        livro = z.read("xl/workbook.xml").decode()
+    return detalhes.get("grafico", ""), grafico, livro, nomes
+
+
+def test_grafico_de_colunas_abre_primeiro_e_usa_as_primeiras_linhas(tmp_path):
+    linhas = [[f"Produto {i}", 100.0 - i] for i in range(50)]
+    texto, grafico, livro, nomes = _grafico(tmp_path / "g.xlsx", "colunas", ["Produto", "Valor"], linhas)
+    pontos = exportacao.MAX_PONTOS["colunas"]
+    assert texto == f"colunas de Valor por Produto, com as primeiras {pontos} das 50 linhas"
+    assert any(n.startswith("xl/chartsheets/") for n in nomes) and "<c:barChart>" in grafico
+    assert f"Consulta!$B$2:$B${pontos + 1}" in grafico and "Teste" in grafico
+    assert livro.index('name="Consulta"') < livro.index('name="Gráfico"') < livro.index('name="Sobre"')
+    assert 'activeTab="1"' in livro  # abre na aba do gráfico
+
+
+def test_serie_de_escala_diferente_vai_para_o_eixo_da_direita(tmp_path):
+    """Valor em milhares e quantidade em unidades: a quantidade vira linha no segundo eixo."""
+    linhas = [[f"P{i}", 50000.0 + i, 3 + i] for i in range(5)]
+    texto, grafico, _, _ = _grafico(tmp_path / "g.xlsx", "colunas", ["Produto", "Valor", "Quantidade"], linhas)
+    assert texto.startswith("colunas de Valor, Quantidade por Produto")
+    assert "<c:barChart>" in grafico and "<c:lineChart>" in grafico and grafico.count("<c:valAx>") == 2
+
+
+def test_barras_deixa_de_fora_a_serie_de_escala_diferente(tmp_path):
+    linhas = [[f"P{i}", 50000.0 + i, 3 + i, 40000.0] for i in range(5)]
+    texto, grafico, _, _ = _grafico(tmp_path / "g.xlsx", "barras", ["Produto", "Valor", "Quantidade", "Custo"],
+                                    linhas)
+    assert texto == "barras de Valor, Custo por Produto, com as 5 linhas"
+    assert "<c:lineChart>" not in grafico
+
+
+def test_pizza_usa_so_a_primeira_serie_e_apaga_rotulos_das_fatias_pequenas(tmp_path):
+    linhas = [["A", 900.0, 1], ["B", 80.0, 2], ["C", 10.0, 3], ["D", 10.0, 4]]
+    texto, grafico, _, _ = _grafico(tmp_path / "g.xlsx", "pizza", ["Vendedor", "Valor", "Pedidos"], linhas)
+    assert texto == "pizza de Valor por Vendedor, com as 4 linhas"
+    assert "<c:pieChart>" in grafico and grafico.count("<c:ser>") == 1
+    assert grafico.count("<c:delete val=\"1\"/>") >= 2  # C e D (1% cada) sem rótulo
+
+
+def test_rotulos_pizza():
+    assert exportacao._rotulos_pizza([97.0, 2.0, 1.0]) == [None, {"delete": True}, {"delete": True}]
+    assert exportacao._rotulos_pizza([0.0, 0.0]) == [None, None]
+
+
+def test_grafico_sem_coluna_de_valor_explica(tmp_path):
+    texto, grafico, livro, _ = _grafico(tmp_path / "g.xlsx", "colunas", ["Vendedor", "CodVendedor"],
+                                        [["Ana", 1], ["Bia", 2]])
+    assert texto.startswith("não gerado: depois da primeira coluna") and not grafico
+    assert 'name="Gráfico"' not in livro
+
+
+def test_grafico_sem_linhas(tmp_path):
+    texto, grafico, _, _ = _grafico(tmp_path / "g.xlsx", "linha", ["Mes", "Valor"], [])
+    assert texto == "não gerado: a consulta não trouxe linhas" and not grafico
+
+
+def test_exportacao_com_grafico_devolve_o_resumo(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    banco = _Banco(linhas=[("Ana", decimal.Decimal("10.50")), ("Bia", decimal.Decimal("7.25"))],
+                   colunas=("Nome", "Valor"))
+    f = _ferramentas(banco, tmp_path, monkeypatch)
+    saida = json.loads(f.exportar_consulta("SELECT Nome, Valor FROM Clientes", "vendas", "Vendas por cliente",
+                                           "barras"))
+    assert saida["grafico"] == "barras de Valor por Nome, com as 2 linhas"
+    caminho = tmp_path / "Exportacoes" / saida["arquivo"].split("\\")[-1].split("/")[-1]
+    textos = _xml(caminho, "xl/worksheets/sheet2.xml") + _xml(caminho, "xl/charts/chart1.xml")
+    assert "Vendas por cliente" in textos
+
+
+def test_exportacao_com_grafico_invalido_nao_consulta(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    banco = _Banco()
+    saida = json.loads(_ferramentas(banco, tmp_path, monkeypatch).exportar_consulta(SQL, "x", "", "radar"))
+    assert saida["erro"].startswith("Gráfico inválido") and not (tmp_path / "Exportacoes").exists()

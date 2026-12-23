@@ -355,6 +355,94 @@ def test_erro_de_tabela_traz_nomes_parecidos(conta_ok):
     assert saida["dica"] == "Tabelas/views parecidas: Clientes"
 
 
+def test_partes_do_nome():
+    """O nome é separado pelas maiúsculas, números e '_'; palavras com menos de 3 letras ficam de fora."""
+    assert servidor._partes_do_nome("ValorTotal") == ["valor", "total"]
+    assert servidor._partes_do_nome("data_emissao") == ["data", "emissao"]
+    assert servidor._partes_do_nome("CodCFOP") == ["cod", "cfop"]
+    assert servidor._partes_do_nome("Qt") == []
+
+
+def test_por_partes_acha_sinonimos_e_ordena():
+    """Quem tem mais palavras em comum vem primeiro; empate: o nome mais curto."""
+    candidatos = ["NomeCliente", "TotalProduto", "ValorDesconto", "ValorTotalNota", "DataEmissao"]
+    assert servidor._por_partes("ValorTotal", candidatos) == ["ValorTotalNota", "TotalProduto", "ValorDesconto"]
+    assert servidor._por_partes("Xy", candidatos) == []
+
+
+class _BancoColunasVenda(_Banco):
+    """Tabela Vendas com colunas de nomes compostos; a consulta de dados falha com `mensagem`."""
+
+    def __init__(self, mensagem, numero="42S22"):
+        """Guarda a mensagem de erro que a consulta de dados vai levantar."""
+        super().__init__()
+        self.mensagem, self.numero = mensagem, numero
+
+    def responder(self, sql):
+        """Colunas da tabela Vendas; a consulta de dados levanta o erro configurado."""
+        import pyodbc
+        if "COLUMN_NAME IN" in sql:
+            return ["s", "t", "c", "tipo"], []
+        if "INFORMATION_SCHEMA.TABLES" in sql:
+            return ["s", "t", "tp"], [("dbo", "Vendas", "VIEW")]
+        if "INFORMATION_SCHEMA.COLUMNS" in sql:
+            return ["c", "t", "n"], [("NomeVendedor", "varchar", "NO"), ("TotalProduto", "decimal", "NO"),
+                                     ("ValorDesconto", "decimal", "NO"), ("DataMovimento", "datetime", "NO")]
+        raise pyodbc.Error(self.numero, self.mensagem)
+
+
+def test_sinonimo_de_coluna_sugere_pelas_palavras(conta_ok):
+    """Sem grafia parecida, as sugestões vêm pelas palavras do nome (ValorTotal → TotalProduto, ValorDesconto)."""
+    banco = _BancoColunasVenda("[SQL Server]Invalid column name 'ValorTotal'. (207) (SQLExecDirectW)")
+    saida = json.loads(_ferramentas(banco).consultar_sql("SELECT SUM(ValorTotal) AS T FROM Vendas"))
+    assert saida["dica"] == "Colunas parecidas: Vendas.ValorDesconto, Vendas.TotalProduto"
+
+
+def test_varias_colunas_erradas_recebem_sugestoes(conta_ok):
+    """Uma mensagem por coluna inválida: cada uma recebe as suas parecidas, sem repetir a mesma coluna."""
+    msg = ("[SQL Server]Invalid column name 'Vendedor'. (207) (SQLExecDirectW); "
+           "[SQL Server]Invalid column name 'ValorTotal'. (207); [SQL Server]Invalid column name 'Vendedor'. (207)")
+    banco = _BancoColunasVenda(msg)
+    saida = json.loads(_ferramentas(banco).consultar_sql(
+        "SELECT v.Vendedor, SUM(v.ValorTotal) AS T FROM Vendas v GROUP BY v.Vendedor"))
+    assert saida["dica"] == ("Colunas parecidas — com Vendedor: Vendas.NomeVendedor; "
+                             "com ValorTotal: Vendas.ValorDesconto, Vendas.TotalProduto.")
+
+
+@pytest.mark.parametrize("mensagem, trecho", [
+    ("Operand type clash: date is incompatible with int (206)", "DATEADD"),
+    ("Operand data type date is invalid for add operator. (8117)", "DATEADD"),
+    ("Cannot perform an aggregate function on an expression containing an aggregate or a subquery. (130)", "CTE"),
+    ("Column 'Vendas.NomeVendedor' is invalid in the select list because it is not contained in either an "
+     "aggregate function or the GROUP BY clause. (8120)", "GROUP BY"),
+    ("A conversão de um tipo de dados varchar em datetime resultou em um valor fora do intervalo. (242)", "AAAAMMDD"),
+    ("Divide by zero error encountered. (8134)", "NULLIF"),
+    ("Ambiguous column name 'CodCliente'. (209)", "apelido"),
+    ("'NOW' is not a recognized built-in function name. (195)", "GETDATE()"),
+])
+def test_erros_comuns_de_tsql_trazem_como_corrigir(conta_ok, mensagem, trecho):
+    """O número do erro (em inglês ou português) escolhe a dica de T-SQL."""
+    banco = _BancoColunasVenda(f"[SQL Server]{mensagem} (SQLExecDirectW)", numero="42000")
+    saida = json.loads(_ferramentas(banco).consultar_sql("SELECT NomeVendedor FROM Vendas"))
+    assert trecho in saida["dica"]
+
+
+def test_ilike_so_com_erro_de_sintaxe(conta_ok):
+    """A dica do ILIKE vem com o erro de sintaxe (102) e quando a consulta usa ILIKE."""
+    sql = "SELECT NomeVendedor FROM Vendas WHERE NomeVendedor ILIKE '%a%'"
+    banco = _BancoColunasVenda("[SQL Server]Incorrect syntax near 'ILIKE'. (102)", numero="42000")
+    assert "use LIKE" in json.loads(_ferramentas(banco).consultar_sql(sql))["dica"]
+    banco = _BancoColunasVenda("[SQL Server]Incorrect syntax near ')'. (102)", numero="42000")
+    assert "dica" not in json.loads(_ferramentas(banco).consultar_sql("SELECT NomeVendedor FROM Vendas"))
+
+
+def test_erro_sem_dica_conhecida(conta_ok):
+    """Erro fora da lista: a resposta vem sem 'dica' (só o erro e o SQL executado)."""
+    banco = _BancoColunasVenda("[SQL Server]Some other error. (50000)", numero="42000")
+    saida = json.loads(_ferramentas(banco).consultar_sql("SELECT NomeVendedor FROM Vendas"))
+    assert "dica" not in saida and "sql_executado" in saida
+
+
 def test_auditoria_registra_o_tamanho_das_respostas(conta_ok):
     """Cada ferramenta registra quantos caracteres devolveu (para medir o consumo nos clientes)."""
     registros = []

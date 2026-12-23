@@ -60,6 +60,38 @@ TEXTO_CORTADO = "… [texto cortado]"
 LISTA_SEM_FILTRO = 4000      # caracteres: acima disso, listar_tabelas sem filtro devolve só um resumo
 MAX_TABELAS_DESCREVER = 5    # tabelas por chamada de descrever_tabela
 MAX_SUGESTOES = 8            # nomes parecidos sugeridos quando o SQL Server não acha coluna ou tabela
+MAX_COLUNAS_ERRADAS = 3      # colunas inexistentes de uma consulta que recebem sugestões
+
+# Erros comuns de T-SQL (número do erro do SQL Server → como corrigir). Vão na `dica` da resposta de erro, para a
+# IA acertar na tentativa seguinte. O número não depende do idioma do login (us_english ou português).
+_DATA = ("Para somar ou subtrair dias de uma data use DATEADD (ex.: DATEADD(day, -30, CAST(GETDATE() AS date))); "
+         "diferença entre datas: DATEDIFF(day, inicio, fim).")
+_FORMATO_DATA = ("Escreva datas como 'AAAAMMDD' (ex.: '20261231') ou 'AAAA-MM-DD', nunca 'DD/MM/AAAA'; "
+                 "o intervalo de um mês: Data >= '20261201' AND Data < '20270101'.")
+DICAS_SQL = {
+    206: _DATA,
+    8117: _DATA,
+    130: ("Não dá para agregar um agregado (ex.: SUM(COUNT(*)) ou AVG(SUM(...))): calcule o primeiro nível numa "
+          "CTE (WITH ...) ou subconsulta e agregue o resultado dela."),
+    8120: ("Toda coluna do SELECT que não está dentro de SUM, COUNT, MAX etc. precisa estar também no GROUP BY "
+           "(ou saia do SELECT)."),
+    241: _FORMATO_DATA,
+    242: _FORMATO_DATA,
+    8134: "Proteja a divisão com NULLIF (ex.: Valor / NULLIF(Quantidade, 0)).",
+    245: ("Compare a coluna com um valor do mesmo tipo (número sem aspas, texto com aspas); para converter texto "
+          "com segurança use TRY_CAST(coluna AS int)."),
+    8114: "Compare a coluna com um valor do mesmo tipo; para converter com segurança use TRY_CAST(coluna AS tipo).",
+    8115: "Converta para um tipo maior antes de somar: SUM(CAST(coluna AS decimal(18, 2))).",
+    209: "A coluna existe em mais de uma tabela da consulta: prefixe com o apelido (ex.: v.CodCliente).",
+    4104: ("O prefixo não corresponde a nenhuma tabela ou apelido do FROM/JOIN: confira o apelido "
+           "(ex.: FROM cnsvendasrefperiodo v ... v.CodCliente)."),
+    8155: "Dê um nome (AS ...) a toda coluna calculada de uma subconsulta ou CTE.",
+    1033: "ORDER BY numa subconsulta ou CTE só vale com TOP: ordene na consulta de fora.",
+    195: ("Função de outro banco: no SQL Server use GETDATE() em vez de NOW(), e para o início do mês "
+          "DATEFROMPARTS(YEAR(Data), MONTH(Data), 1) em vez de DATE_TRUNC/DATETRUNC (que só existe a partir do "
+          "SQL Server 2022)."),
+}
+DICA_ILIKE = "O SQL Server não tem ILIKE: use LIKE (a comparação de texto do ERP já ignora maiúsculas)."
 COLUNAS_NAS_INSTRUCOES = 60  # views principais com até tantas colunas têm a lista nas instruções
 CASAS_DECIMAIS = 4           # números com fração: as mesmas 4 casas dos tipos money/decimal do ERP
 LOTE_LEITURA = 5000          # linhas lidas do banco por vez ao contar o resultado e ao exportar
@@ -167,6 +199,33 @@ def _parecidos(nome: str, candidatos: Sequence[str]) -> List[str]:
         if por_minusculo[c] not in achados:
             achados.append(por_minusculo[c])
     return achados[:MAX_SUGESTOES]
+
+
+def _partes_do_nome(nome: str) -> List[str]:
+    """Palavras de um nome de coluna, em minúsculas e com 3 letras ou mais: 'ValorTotal' → ['valor', 'total'],
+    'data_emissao' → ['data', 'emissao']. Separa pelas maiúsculas, números, '_' e espaços."""
+    partes = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", nome.replace("_", " "))
+    return list(dict.fromkeys(p.lower() for p in partes if len(p) >= 3))
+
+
+def _por_partes(nome: str, candidatos: Sequence[str]) -> List[str]:
+    """Candidatos que têm alguma palavra de `nome` (para sinônimos que a grafia não pega: 'ValorTotal' acha
+    'TotalProduto' e 'ValorDesconto'). Os que têm mais palavras em comum vêm primeiro, depois os mais curtos."""
+    partes = _partes_do_nome(nome)
+    if not partes:
+        return []
+    pontos = [(sum(p in c.lower() for p in partes), c) for c in candidatos]
+    return [c for n, c in sorted(pontos, key=lambda x: (-x[0], len(x[1]), x[1].lower())) if n][:MAX_SUGESTOES]
+
+
+def _sugestoes(nome: str, candidatos: Sequence[str]) -> List[str]:
+    """Nomes para sugerir no lugar de `nome`: os parecidos pela grafia; se nenhum deles for forte (contém o nome ou
+    grafia quase igual), soma os que têm palavras do nome (sinônimos como 'ValorTotal' → 'TotalProduto')."""
+    achados = _parecidos(nome, candidatos)
+    alvo = nome.lower()
+    if any(alvo in c.lower() or difflib.SequenceMatcher(None, alvo, c.lower()).ratio() >= 0.8 for c in achados):
+        return achados
+    return list(dict.fromkeys(achados + _por_partes(nome, candidatos)))[:MAX_SUGESTOES]
 
 
 def _views_do_conhecimento() -> List[str]:
@@ -731,8 +790,9 @@ class Ferramentas:
             total += len(lote)
         return teto, True
 
-    def _linhas_sobre(self, query: str, descricao: str, total: int) -> List[Tuple[str, str]]:
-        """Aba "Sobre" da planilha: o que ela contém e de onde vieram os dados (textos mascarados)."""
+    def _linhas_sobre(self, query: str, descricao: str, total: int, grafico: str = "") -> List[Tuple[str, str]]:
+        """Aba "Sobre" da planilha: o que ela contém e de onde vieram os dados (textos mascarados); `grafico` é o
+        resumo do gráfico pedido ("" = sem gráfico)."""
         s, c = self.cfg.sessao, self.cfg.conexao
         try:
             from version import VERSION  # version.py fica na pasta do programa
@@ -744,6 +804,7 @@ class Ferramentas:
         linhas += [
             ("Gerada em", dt.datetime.now().strftime("%d/%m/%Y %H:%M")),
             ("Linhas", _milhar(total)),
+            *([("Gráfico", grafico)] if grafico else []),
             ("Empresa", f"{'empresa' if len(s.empresas) == 1 else 'empresas'} {s.descricao_empresas()}"),
             ("Origem", f"servidor {c.servidor}, banco {c.banco}"),
             ("Usuário do ERP", s.usuario_erp),
@@ -755,10 +816,15 @@ class Ferramentas:
         linhas.append(("Gerada por", f"MCP SQL CEOSoftware {VERSION}".strip()))
         return linhas
 
-    def exportar_consulta(self, query: str, nome_arquivo: str = "", descricao: str = "") -> str:
+    def exportar_consulta(self, query: str, nome_arquivo: str = "", descricao: str = "", grafico: str = "") -> str:
         """Grava o resultado COMPLETO numa planilha do Excel em Documentos\\CEOSoftware\\Exportacoes e devolve o
         caminho, o total de linhas e uma amostra. Mesmas barreiras do consultar_sql; as linhas não vão para a IA
-        (não contam no limite diário, só no limite por minuto). `descricao` vai para a aba "Sobre"."""
+        (não contam no limite diário, só no limite por minuto). `descricao` vai para a aba "Sobre" e é o título do
+        gráfico; `grafico` (colunas, barras, linha ou pizza) acrescenta a aba "Gráfico"."""
+        try:
+            tipo_grafico = exportacao.tipo_grafico(grafico)
+        except ValueError as e:
+            return _json({"erro": f"Gráfico inválido: {e}"})
         erro, sql_final, extra = self._preparar(query)
         if erro:
             return erro
@@ -788,8 +854,12 @@ class Ferramentas:
                                            for row in lote[:AMOSTRA_EXPORTACAO - len(amostra)])
                         yield [[self._valor_planilha(v, colunas[i]) for i, v in enumerate(row)] for row in lote]
 
-                total = exportacao.gravar_planilha(caminho, colunas, lotes(), r.max_linhas_exportacao, tipos,
-                                                   lambda n: self._linhas_sobre(query, descricao or "", n))
+                detalhes: dict = {}
+                titulo = mascarar_texto((descricao or "").strip()) or exportacao.nome_seguro(nome_arquivo)
+                total = exportacao.gravar_planilha(
+                    caminho, colunas, lotes(), r.max_linhas_exportacao, tipos,
+                    lambda n: self._linhas_sobre(query, descricao or "", n, detalhes.get("grafico", "")),
+                    grafico=tipo_grafico, titulo_grafico=titulo, detalhes=detalhes)
         except pyodbc.Error as e:
             return self._erro_sql(e, query, sql_final, "exportacao_erro")
         except exportacao.PlanilhaExcedeu:
@@ -802,14 +872,17 @@ class Ferramentas:
             self._auditar(logging.WARNING, "exportacao_erro", erro=e, sql=sql_final)
             return _json({"erro": f"Não foi possível gravar a planilha em {caminho.parent}: {self._erro(e)}"})
         self._registrar_uso(len(amostra))
-        self._auditar(logging.INFO, "exportacao", linhas=total, arquivo=caminho.name, sql=sql_final)
+        self._auditar(logging.INFO, "exportacao", linhas=total, arquivo=caminho.name, sql=sql_final,
+                      grafico=detalhes.get("grafico", ""))
+        resposta_grafico = {"grafico": detalhes["grafico"]} if detalhes.get("grafico") else {}
         return _json({"arquivo": str(caminho), "link_arquivo": caminho.as_uri(), "linhas": total, "colunas": colunas,
-                      "amostra": amostra, **extra,
+                      "amostra": amostra, **resposta_grafico, **extra,
                       "mensagem": "Planilha do Excel gravada no computador do usuário. Informe o caminho do arquivo "
                                   "(e, se o aplicativo aceitar links, também como link para abrir: "
                                   "[nome do arquivo](link_arquivo)) e quantas linhas ele tem. A aba Sobre da planilha "
                                   "diz o que ela contém e de onde vieram os dados. Só a amostra veio nesta resposta: o "
-                                  "conteúdo completo está no arquivo."})
+                                  "conteúdo completo está no arquivo. Se pediu gráfico, o campo grafico diz o que "
+                                  "entrou na aba Gráfico (ou por que não foi gerado): repasse ao usuário."})
 
     @staticmethod
     def _tabelas_da_consulta(query: str) -> List[Tuple[str, str]]:
@@ -831,44 +904,95 @@ class Ferramentas:
         return achadas
 
     def _dica_erro(self, e: pyodbc.Error, query: str) -> Optional[str]:
-        """Nomes parecidos quando o SQL Server não acha uma coluna (207) ou uma tabela (208), para a IA
-        corrigir sem chamar descrever_tabela/listar_tabelas de novo. Nunca derruba a resposta de erro."""
+        """Como corrigir o erro do SQL Server, para a IA acertar na tentativa seguinte sem chamar
+        descrever_tabela/listar_tabelas de novo. Nunca derruba a resposta de erro (None = sem dica).
+
+        - coluna inexistente (207): colunas parecidas das tabelas da consulta, para cada coluna errada (até
+          MAX_COLUNAS_ERRADAS), pela grafia ou, se nada parecer, pelas palavras do nome ('ValorTotal' → TotalProduto);
+        - tabela ou view inexistente (208): tabelas e views parecidas, sem as bloqueadas;
+        - erros comuns de T-SQL (conta com data, GROUP BY, formato de data, divisão por zero etc.): o texto de
+          DICAS_SQL pelo número do erro, que não depende do idioma do login.
+        """
         texto = " ".join(str(a) for a in e.args)
-        m = re.search(r"\[SQL Server\][^']*'([^']+)'", texto) or re.search(r"'([^']+)'", texto)
-        if not m:
-            return None
-        nome = m.group(1).split(".")[-1].strip("[] ")
+        dicas: List[str] = []
         try:
             if "(207)" in texto or "42S22" in texto:  # coluna inválida
-                tabelas = [(s, t) for s, t in self._tabelas_da_consulta(query)
-                           if self._situacao(s, t)][:MAX_TABELAS_DESCREVER]
-                candidatos = []
-                sql = ("SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
-                       "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION")
-                with closing(self._conectar()) as conn:
-                    for schema, tabela in tabelas:
-                        for c, _, _ in conn.cursor().execute(sql, (schema, tabela)).fetchall():
-                            if not coluna_sensivel(c, self.colunas_sensiveis):
-                                candidatos.append(f"{_nome_exibicao(schema, tabela)}.{c}")
-                por_coluna = {c.rsplit(".", 1)[1]: c for c in reversed(candidatos)}
-                achados = [por_coluna[c] for c in _parecidos(nome, list(por_coluna))]
-                if achados:
-                    return "Colunas parecidas: " + ", ".join(achados)
-                if tabelas:
-                    return ("Confira os nomes com descrever_tabela('"
-                            + ", ".join(_nome_exibicao(s, t) for s, t in tabelas) + "', colunas='parte do nome').")
+                dica = self._dica_colunas(texto, query)
             elif "(208)" in texto or "42S02" in texto:  # tabela ou view inválida
-                sql = ("SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
-                       "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')")
-                with closing(self._conectar()) as conn:
-                    linhas = conn.cursor().execute(sql).fetchall()
-                nomes = [_nome_exibicao(row[0], row[1]) for row in linhas if self._situacao(row[0], row[1])]
-                achados = _parecidos(nome, nomes)
-                if achados:
-                    return "Tabelas/views parecidas: " + ", ".join(achados)
-        except Exception:  # a dica é opcional: o erro original continua sendo devolvido
+                dica = self._dica_tabela(texto)
+            else:
+                dica = None
+            if dica:
+                dicas.append(dica)
+        except Exception:  # noqa: BLE001 - a dica é opcional: o erro original continua sendo devolvido
+            pass
+        numeros = [int(n) for n in dict.fromkeys(re.findall(r"\((\d{3,5})\)", texto))]
+        for n in numeros:
+            if n in DICAS_SQL and DICAS_SQL[n] not in dicas:
+                dicas.append(DICAS_SQL[n])
+        if 102 in numeros and re.search(r"\bILIKE\b", query, re.IGNORECASE):
+            dicas.append(DICA_ILIKE)
+        return " ".join(dicas) or None
+
+    @staticmethod
+    def _nomes_no_erro(texto: str, numero: str) -> List[str]:
+        """Nomes citados entre aspas nas mensagens com o `numero` de erro ('(207)'), sem repetir e sem o prefixo
+        (v.Vendedor → Vendedor). O SQL Server manda uma mensagem por nome inválido, separadas por ';'."""
+        nomes: List[str] = []
+        for trecho in texto.split(numero)[:-1]:
+            citados = re.findall(r"'([^']+)'", trecho)
+            if citados:
+                nome = citados[-1].split(".")[-1].strip("[] ")
+                if nome and nome.lower() not in {n.lower() for n in nomes}:
+                    nomes.append(nome)
+        if not nomes and (m := re.search(r"'([^']+)'", texto)):
+            nomes.append(m.group(1).split(".")[-1].strip("[] "))
+        return nomes
+
+    def _dica_colunas(self, texto: str, query: str) -> Optional[str]:
+        """Colunas parecidas com as que o SQL Server não achou, entre as colunas (não sensíveis) das tabelas da
+        consulta; sem nenhuma parecida, aponta o descrever_tabela das tabelas da consulta."""
+        nomes = self._nomes_no_erro(texto, "(207)")[:MAX_COLUNAS_ERRADAS]
+        if not nomes:
             return None
+        tabelas = [(s, t) for s, t in self._tabelas_da_consulta(query)
+                   if self._situacao(s, t)][:MAX_TABELAS_DESCREVER]
+        candidatos = []
+        sql = ("SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+               "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION")
+        with closing(self._conectar()) as conn:
+            for schema, tabela in tabelas:
+                for c, _, _ in conn.cursor().execute(sql, (schema, tabela)).fetchall():
+                    if not coluna_sensivel(c, self.colunas_sensiveis):
+                        candidatos.append(f"{_nome_exibicao(schema, tabela)}.{c}")
+        por_coluna = {c.rsplit(".", 1)[1]: c for c in reversed(candidatos)}
+        achados = []
+        for nome in nomes:
+            parecidas = _sugestoes(nome, list(por_coluna))
+            if parecidas:
+                achados.append((nome, [por_coluna[c] for c in parecidas]))
+        if len(nomes) == 1 and achados:
+            return "Colunas parecidas: " + ", ".join(achados[0][1])
+        if achados:
+            return "Colunas parecidas — " + "; ".join(f"com {n}: {', '.join(a)}" for n, a in achados) + "."
+        if tabelas:
+            return ("Confira os nomes com descrever_tabela('"
+                    + ", ".join(_nome_exibicao(s, t) for s, t in tabelas) + "', colunas='parte do nome').")
         return None
+
+    def _dica_tabela(self, texto: str) -> Optional[str]:
+        """Tabelas e views parecidas (pela grafia ou pelas palavras do nome) com a que o SQL Server não achou,
+        só entre as que podem ser consultadas."""
+        nomes_errados = self._nomes_no_erro(texto, "(208)")
+        if not nomes_errados:
+            return None
+        sql = ("SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+               "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')")
+        with closing(self._conectar()) as conn:
+            linhas = conn.cursor().execute(sql).fetchall()
+        nomes = [_nome_exibicao(row[0], row[1]) for row in linhas if self._situacao(row[0], row[1])]
+        achados = _sugestoes(nomes_errados[0], nomes)
+        return ("Tabelas/views parecidas: " + ", ".join(achados)) if achados else None
 
 
 class LeiturasIniciais:
@@ -1001,6 +1125,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "feitas nesta conversa. "
         "Lista maior que o limite de uma resposta: explique ao usuário que veio só uma parte e ofereça "
         "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
+        "Se ele pedir planilha com gráfico, use exportar_consulta com grafico (colunas, barras, linha ou pizza), "
+        "trazendo o rótulo na primeira coluna e os valores em seguida, ordenado pelo que deve aparecer. "
         "Ao responder com números do banco, termine com uma linha curta de conferência: período, empresa (e "
         "servidor/banco, quando houver vários perfis) e o critério usado (ex.: 'Base: vendas líquidas de 01/12 a "
         "21/12/2026, empresa 1, ranking por valor'), para o usuário conferir se a pergunta foi entendida. "

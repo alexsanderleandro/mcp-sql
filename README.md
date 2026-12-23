@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.23 rev. 1
+> Versão: 26.12.23 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -351,7 +351,7 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | `listar_tabelas(filtro)` | Nomes agrupados por tipo e situação (ex.: "Views filtradas por empresa (12): ..."), sem `dbo.`. Sem filtro, num banco grande, só um resumo: quantas tabelas e views existem, as views principais e como filtrar. |
 | `descrever_tabela(nome_tabela, colunas)` | Colunas no formato `Nome tipo` (`?` = aceita nulo). Aceita até 5 tabelas separadas por vírgula, e `colunas` (ex.: `'valor,data'`) devolve só as colunas que casam; se nenhuma casar, vêm todas. |
 | `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. Resultado maior que o limite: vem só o começo, com `total_linhas` (contado no banco, sem mandar as linhas para a IA) e um `aviso` que orienta a IA a explicar ao usuário e oferecer a planilha. |
-| `exportar_consulta(query, nome_arquivo)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. A IA só chama depois que o usuário confirma. |
+| `exportar_consulta(query, nome_arquivo, descricao, grafico)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. `descricao` vai para a aba Sobre e é o título do gráfico; `grafico` (`colunas`, `barras`, `linha` ou `pizza`) acrescenta a aba "Gráfico", que abre primeiro: a primeira coluna é o rótulo e as colunas de valor seguintes viram as séries (até 4; a de escala 10x diferente vai para o eixo da direita). A IA só chama quando o usuário pede a planilha ou confirma a exportação. |
 | `perguntas_prontas(categoria)` | As perguntas prontas da CEOSoftware que o usuário pode usar (id, título, categoria, texto e argumentos), sem as de áreas do ERP sem permissão. Para os aplicativos que não mostram o menu de prompts (ver "Perguntas prontas"). |
 | `situacao_licenca()` | Situação da licença (ver "Licença"), o uso de hoje, as áreas sem permissão no ERP (`permissoes_erp`) e a versão das perguntas prontas. |
 

@@ -343,18 +343,23 @@ async def consultar_sql(ctx: Context, query: str) -> str:
 
 
 @mcp.tool(annotations=EXPORTACAO)
-async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "", descricao: str = "") -> str:
+async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "", descricao: str = "",
+                            grafico: str = "") -> str:
     """Grava o resultado COMPLETO de uma consulta SELECT/WITH numa planilha do Excel (.xlsx) na pasta
     Documentos\\CEOSoftware\\Exportacoes do usuário e devolve o caminho, o total de linhas e uma amostra de 3
-    linhas (o conteúdo não volta para você). Use SOMENTE depois que o usuário confirmar a exportação: o
-    consultar_sql avisa quando o resultado passa do limite de uma resposta. Mesmas regras do consultar_sql
-    (filtro de empresa, colunas pelo nome, dados pessoais mascarados), sem TOP. `nome_arquivo`: nome curto
-    do conteúdo (ex.: 'produtos_ncm'); data e hora são acrescentadas. `descricao`: uma frase dizendo o que a
-    planilha contém, com período e filtros (ex.: 'Produtos ativos com NCM, todos os grupos'), que vai para a aba
-    Sobre da planilha."""
+    linhas (o conteúdo não volta para você). Use SOMENTE quando o usuário pedir uma planilha (ou um gráfico em
+    planilha) ou confirmar a exportação que você ofereceu: o consultar_sql avisa quando o resultado passa do
+    limite de uma resposta. Mesmas regras do consultar_sql (filtro de empresa, colunas pelo nome, dados pessoais
+    mascarados), sem TOP. `nome_arquivo`: nome curto do conteúdo (ex.: 'produtos_ncm'); data e hora são
+    acrescentadas. `descricao`: uma frase dizendo o que a planilha contém, com período e filtros (ex.: 'Produtos
+    ativos com NCM, todos os grupos'), que vai para a aba Sobre e é o título do gráfico. `grafico`: vazio (sem
+    gráfico), 'colunas' ou 'barras' (rankings, até 30 itens), 'linha' (evolução no tempo) ou 'pizza'
+    (participação, até 10 fatias); a primeira coluna da consulta é o rótulo (produto, mês, vendedor) e as colunas
+    de valor seguintes viram as séries (até 4), e o gráfico usa as primeiras linhas: ordene a consulta."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
-    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo, descricao))
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo, descricao,
+                                                     grafico))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

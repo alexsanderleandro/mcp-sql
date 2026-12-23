@@ -5,6 +5,24 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 2 — 23/12/2026
+
+### Incluído
+- **Gráfico na planilha do Excel:** `exportar_consulta` ganhou o parâmetro `grafico` (colunas, barras, linha ou pizza). A aba "Gráfico" abre primeiro; a primeira coluna é o rótulo e as colunas de valor seguintes viram as séries (até 4, sem os códigos). Série 10x maior ou menor que a primeira vai para o eixo da direita (em barras fica de fora); na pizza, fatias abaixo de 3% ficam sem rótulo. A aba "Sobre" e a resposta dizem o que entrou no gráfico ou por que ele não foi gerado.
+- **Dicas de correção para erros comuns de T-SQL**, pelo número do erro (vale em inglês e em português): conta com data, coluna fora do GROUP BY, formato de data, divisão por zero, agregado dentro de agregado, coluna ambígua, apelido errado, funções de outros bancos (NOW, DATETRUNC) e ILIKE.
+- `.svnignore` com os arquivos locais que o SVN não deve versionar.
+
+### Modificado
+- **Nomes parecidos no erro de coluna ou tabela:** além da grafia, sugere pelas palavras do nome ('ValorTotal' → TotalProduto) e dá sugestões para cada coluna errada da consulta (até 3), não só para a primeira.
+- `exportar_consulta` pode ser usada quando o usuário pede a planilha (ou um gráfico), além de quando confirma a exportação oferecida.
+- `.gitignore` ignora a pasta `.svn/`.
+
+### Documentação
+- Guia do usuário: "Planilha com gráfico", com exemplos de pedido e quando usar cada tipo.
+- Guia do analista (tabela de limites) e README (parâmetros da `exportar_consulta`).
+
+---
+
 ## 26.12.23 rev. 1 — 23/12/2026
 
 ### Documentação
