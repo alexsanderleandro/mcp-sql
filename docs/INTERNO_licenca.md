@@ -56,9 +56,19 @@ Na aba "Licença CSAgente" do CSLicenca, marque até 3 segmentos do cliente. Ele
 
 Na verificação da licença, o mcp-sql manda a versão do programa (`programa_versao`). Com a licença validada, a CSAPI grava na tabela `csagente_acessos` (criada pela `migration_csagente_v6.sql` no banco CSAgente) uma linha por usuário e CNPJ, com a versão e a data do último uso.
 
-- **Onde ver:** CSLicenca, aba "Painel CSAgente" > "Acessos do mcp-sql". "Dias sem uso" alto: o usuário parou de usar (bom momento para contato comercial). "Versão" antiga: o cliente precisa do pacote novo.
+- **Onde ver:** CSLicenca, aba "Painel CSAgente" > "Licenças", colunas "Versão do MCP em uso" (as versões vistas na licença, da mais recente para a mais antiga) e "Último acesso ao MCP" (data e hora, horário de Brasília); o detalhe por usuário fica em "Acessos do mcp-sql", e por perfil em "Perfis do mcp-sql". "Dias sem uso" alto: o usuário parou de usar (bom momento para contato comercial). "Versão" antiga: o cliente precisa do pacote novo.
 - **Quando atualiza:** uma vez por dia por usuário, ao abrir o aplicativo de IA e na virada do dia.
 - **Sem a migration v6:** a CSAPI só deixa de registrar. A licença funciona igual.
+
+## Perfis do mcp-sql (servidor e banco em uso)
+
+Cada perfil instalado manda também o nome do perfil, o servidor SQL e o banco (`perfil`). Com a licença validada, a CSAPI grava na tabela `csagente_perfis` (criada pela `migration_csagente_v7.sql`) uma linha por servidor e banco de cada licença, com o último usuário, a versão e o último uso. Servidor e banco ficam em maiúsculas.
+
+- **Onde ver:** CSLicenca, "Painel CSAgente" > "Licenças", coluna "Perfis em uso" (`perfil: SERVIDOR / BANCO`, separados por vírgula), e a aba "Perfis do mcp-sql", com o detalhe de cada um.
+- **Servidor SQL e Banco de Dados da licença:** continuam sendo os digitados no CSLicenca. Os perfis em uso vêm das máquinas e mostram o que está instalado de verdade.
+- **Perfil removido:** a linha continua na tabela, e "Dias sem uso" vai aumentando.
+- **Quando atualiza:** uma vez por dia por perfil, ao abrir o aplicativo de IA e na virada do dia. Só aparece depois do pacote com esse envio (26.12.23 rev. 6) instalado.
+- **Sem a migration v7:** a CSAPI só deixa de registrar, e a coluna fica vazia. A licença funciona igual.
 
 ## Aviso de vencimento
 

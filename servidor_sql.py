@@ -124,7 +124,11 @@ def _registrar_licenca(s: licenca.Situacao) -> None:
 # Sem configuração não há CNPJ nem usuário: as ferramentas já respondem com o erro de configuração.
 CONTROLE: Optional[licenca.ControleLicenca] = (
     licenca.ControleLicenca(_dados_licenca, _registrar_licenca,
-                            verificar_fn=partial(licenca.verificar_empresas, registro=licenca.caminho_registro(PERFIL)))
+                            verificar_fn=partial(
+                                licenca.verificar_empresas, registro=licenca.caminho_registro(PERFIL),
+                                # o perfil (servidor e banco) vai à CSAPI para o painel do CSLicenca
+                                consultar=partial(licenca.consultar_api, perfil=licenca.dados_perfil(
+                                    PERFIL, CFG.conexao.servidor, CFG.conexao.banco))))
     if CFG is not None else None)
 # O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
 # aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.

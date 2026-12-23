@@ -5,6 +5,16 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 6 — 23/12/2026
+
+### Incluído
+- A verificação diária da licença manda também o perfil instalado (nome, servidor SQL e banco). A CSAPI grava na tabela `csagente_perfis` (migration v7), e o painel do CSAgente no CSLicenca mostra os perfis em uso de cada licença, com versão e último uso por perfil.
+
+### Documentação
+- README e `docs/INTERNO_licenca.md`: o que a validação manda à CSAPI e onde ver perfis, versão do MCP em uso e último acesso no painel.
+
+---
+
 ## 26.12.23 rev. 5 — 23/12/2026
 
 ### Incluído

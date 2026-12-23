@@ -323,12 +323,20 @@ def ler_licencas(pasta: Optional[Path] = None) -> Tuple[List[ArquivoLicenca], Li
 
 
 # ------------------------------------------------------------------ CSAPI
+def dados_perfil(perfil: Optional[str], servidor: str, banco: str) -> Dict[str, str]:
+    """Perfil instalado (nome, servidor SQL e banco) mandado à CSAPI, para o painel do CSLicenca mostrar os perfis
+    em uso de cada licença. O perfil padrão vai como "padrao"."""
+    return {"nome": (perfil or "padrao")[:40], "servidor": str(servidor or "").strip()[:128],
+            "banco": str(banco or "").strip()[:128]}
+
+
 def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_API,
-                  url: Optional[str] = None, perguntas_versao: Optional[int] = None) -> Tuple[str, Dict[str, Any]]:
+                  url: Optional[str] = None, perguntas_versao: Optional[int] = None,
+                  perfil: Optional[Dict[str, str]] = None) -> Tuple[str, Dict[str, Any]]:
     """Valida na CSAPI. Devolve ("ok", resposta), ("negada", resposta) ou ("sem_conexao", {"mensagem": ...}).
 
-    Manda também a versão das perguntas prontas em uso (havendo uma mais nova, a resposta traz perguntas_atualizadas)
-    e a versão do programa, que a CSAPI registra para o painel de acessos do CSLicenca."""
+    Manda também a versão das perguntas prontas em uso (havendo uma mais nova, a resposta traz perguntas_atualizadas),
+    a versão do programa e o perfil instalado (`dados_perfil`), que a CSAPI registra para o painel do CSLicenca."""
     url = url or URL_API
     try:
         from version import VERSION  # version.py fica na pasta do programa, fora do pacote
@@ -339,8 +347,11 @@ def consultar_api(cnpj: str, usuario: str, token: str, timeout: float = TIMEOUT_
             perguntas_versao = perguntas.versao_local()
         except Exception:  # as perguntas nunca atrapalham a licença
             perguntas_versao = 0
-    corpo = json.dumps({"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token,
-                        "perguntas_versao": perguntas_versao, "programa_versao": VERSION}).encode()
+    pedido = {"cnpj": cnpj, "tipo_licenca": TIPO_LICENCA, "usuario": usuario, "token": token,
+              "perguntas_versao": perguntas_versao, "programa_versao": VERSION}
+    if perfil:
+        pedido["perfil"] = perfil
+    corpo = json.dumps(pedido).encode()
     req = urllib.request.Request(url, data=corpo, method="POST", headers={
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"mcp-sql/{VERSION}"})
     try:

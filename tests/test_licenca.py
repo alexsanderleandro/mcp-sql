@@ -250,6 +250,15 @@ def test_http_ok_envia_os_campos_sem_authorization(csapi_local):
     assert "Authorization" not in cabecalhos
 
 
+def test_http_envia_o_perfil_instalado(csapi_local):
+    csapi_local["respostas"].append((200, {"ok": True, "cnpj": CNPJ}))
+    perfil = licenca.dados_perfil("ceosoft-008", " CEOSOFT-008\\SQL2025DEV ", "LOCAL")
+    licenca.consultar_api(CNPJ, USUARIO, "tok", timeout=5, url=csapi_local["url"], perfil=perfil)
+    _, corpo = csapi_local["recebidos"][0]
+    assert corpo["perfil"] == {"nome": "ceosoft-008", "servidor": "CEOSOFT-008\\SQL2025DEV", "banco": "LOCAL"}
+    assert licenca.dados_perfil("", "S", "B")["nome"] == "padrao"
+
+
 def test_http_403_com_motivo_conhecido_e_negada(csapi_local):
     csapi_local["respostas"].append((403, {"ok": False, "motivo": "licenca_expirada", "mensagem": "Licença expirada."}))
     estado, dados = licenca.consultar_api(CNPJ, USUARIO, "tok", timeout=5, url=csapi_local["url"])
