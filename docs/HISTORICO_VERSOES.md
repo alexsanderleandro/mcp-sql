@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 1 — 23/12/2026
+
+### Documentação
+- Docstring em todas as funções e classes que ainda não tinham, em `mcpsql/` e `servidor_sql.py` (licença, perguntas prontas, permissões, servidor e controle de uso).
+
+---
+
 ## 26.12.22 rev. 1 — 22/12/2026
 
 ### Incluído

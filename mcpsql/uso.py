@@ -76,6 +76,8 @@ class ControleUso:
 
     def __init__(self, caminho: Path, limite_linhas_dia: int, limite_consultas_minuto: int,
                  agora: Optional[Callable[[], float]] = None):
+        """`caminho` é o arquivo de contagem do perfil; os limites em 0 desligam o respectivo teto. `agora`
+        (substituível nos testes) dá a hora atual em segundos desde a época."""
         self.caminho = Path(caminho)
         self.limite_linhas_dia = limite_linhas_dia
         self.limite_consultas_minuto = limite_consultas_minuto
@@ -83,6 +85,7 @@ class ControleUso:
 
     # ------------------------------------------------------------ arquivo
     def _hoje(self, agora: float) -> str:
+        """Data (AAAA-MM-DD) do instante `agora`, para saber se o dia virou desde a última contagem."""
         return datetime.fromtimestamp(agora).date().isoformat()
 
     def _ler(self, agora: float) -> Dict[str, Any]:
@@ -102,6 +105,8 @@ class ControleUso:
         return d
 
     def _gravar(self, d: Dict[str, Any]) -> None:
+        """Grava o estado `d` atomicamente (arquivo temporário + os.replace), para não corromper o arquivo se
+        outro processo gravar ao mesmo tempo."""
         temporario = self.caminho.with_suffix(".tmp")
         temporario.write_text(json.dumps(d), encoding="utf-8")
         os.replace(temporario, self.caminho)

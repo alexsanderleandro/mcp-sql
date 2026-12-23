@@ -125,10 +125,12 @@ class Situacao:
 
 # ------------------------------------------------------------------ aviso de vencimento
 def caminho_aviso_vencimento() -> Path:
+    """Caminho do arquivo que guarda, por usuário do Windows, a última versão da licença já avisada."""
     return pasta_padrao() / ARQUIVO_AVISO_VENCIMENTO
 
 
 def _texto_vencimento(dias: int, validade: date) -> str:
+    """Texto do aviso de vencimento para `dias` dias restantes, pedindo para repassar ao usuário."""
     quando = validade.strftime("%d/%m/%Y")
     if dias == 0:
         prazo = f"vale só até hoje ({quando})"
@@ -558,6 +560,8 @@ class ControleLicenca:
                  verificar_fn: Callable[..., Situacao] = verificar,
                  hoje: Callable[[], date] = date.today,
                  relogio: Callable[[], float] = time.monotonic):
+        """Recebe as funções que buscam os dados do ERP, registram a situação e verificam a licença
+        (substituíveis nos testes), além de como obter a data e o relógio de hoje."""
         self._dados = dados
         self._registrar = registrar or (lambda s: None)
         self._verificar = verificar_fn

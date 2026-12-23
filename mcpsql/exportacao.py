@@ -52,6 +52,7 @@ def pasta_documentos() -> Path:
             import uuid
 
             class _GUID(ctypes.Structure):
+                """Estrutura GUID do Windows (ctypes), usada só para chamar SHGetKnownFolderPath."""
                 _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
                             ("Data4", ctypes.c_ubyte * 8)]
 

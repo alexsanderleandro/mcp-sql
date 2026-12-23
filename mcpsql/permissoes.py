@@ -46,6 +46,8 @@ PREFIXO_CONSULTA = "mnucns"  # rotinas de consulta do menu (mnuCnsContasReceber,
 
 @dataclass(frozen=True)
 class Area:
+    """Uma área do dicionário areas_erp.json: fica liberada se o usuário tiver, liberada em algum sistema, ao
+    menos uma rotina de consulta que decide (`rotinas`, descontadas as de `nao_decidem`)."""
     chave: str
     descricao: str
     grupo: str  # Financeiro, Comercial, Cadastros...: só para mostrar (o bloqueio é por área)
@@ -55,6 +57,7 @@ class Area:
 
 
 def _padroes(valores: Iterable[str]) -> Tuple[str, ...]:
+    """Normaliza cada valor não vazio de `valores` (minúsculas) para comparar com fnmatch."""
     return tuple(normalizar_nome(v) for v in valores if str(v or "").strip())
 
 
@@ -100,15 +103,18 @@ class RotinasUsuario:
 
 
 def eh_consulta(rotina: str) -> bool:
+    """A rotina do menu é de consulta (prefixo PREFIXO_CONSULTA), e não de cadastro ou lançamento."""
     return normalizar_nome(rotina).startswith(PREFIXO_CONSULTA)
 
 
 def casa(nome: str, padroes: Sequence[str]) -> bool:
+    """`nome` (normalizado) casa com algum dos `padroes` (fnmatch, aceitando * e ?)."""
     n = normalizar_nome(nome)
     return any(fnmatch.fnmatchcase(n, p) for p in padroes)
 
 
 def rotinas_da_area(area: Area, rotinas: Iterable[str]) -> List[str]:
+    """As `rotinas` (nomes normalizados) que casam com os padrões de rotina da `area`, em ordem alfabética."""
     return sorted(r for r in rotinas if casa(r, area.rotinas))
 
 
@@ -191,6 +197,7 @@ class Permissoes:
 
 
 def montar(areas: Dict[str, Area], chaves: Sequence[str], estado: str = ATIVO, detalhe: str = "") -> Permissoes:
+    """Monta as Permissoes bloqueando as áreas em `chaves` (chaves de `areas`), no `estado` informado."""
     return Permissoes(estado, tuple(nome_completo(areas[k]) for k in chaves),
                       tuple(padroes_bloqueados(areas, chaves).items()), detalhe)
 

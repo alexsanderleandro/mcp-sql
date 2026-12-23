@@ -257,12 +257,15 @@ class ServidorLicenciado(MCPServer):
         return await anyio.to_thread.run_sync(_perguntas_liberadas)
 
     async def list_prompts(self):
+        """Prompts do MCP para as perguntas prontas liberadas (menu "+" do Claude Desktop, etc.)."""
         return [Prompt(name=p.id, title=p.titulo, description=f"{p.categoria}: {p.resumo()}"[:300],
                        arguments=[PromptArgument(name=a.nome, description=a.descricao or None, required=a.obrigatorio)
                                   for a in p.argumentos] or None)
                 for p in await self._prompts_liberados()]
 
     async def get_prompt(self, name, arguments=None, context=None):
+        """Texto da pergunta pronta `name`, com os `arguments` preenchidos; levanta ValueError se ela não
+        existir ou não estiver liberada."""
         p = next((x for x in await self._prompts_liberados() if x.id == name), None)
         if p is None:
             raise ValueError(f"Pergunta pronta não disponível: {name}")

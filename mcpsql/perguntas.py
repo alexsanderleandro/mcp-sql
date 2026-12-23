@@ -68,6 +68,8 @@ class PerguntasInvalidas(ValueError):
 
 @dataclass(frozen=True)
 class Argumento:
+    """Um campo preenchível de uma pergunta pronta (ex.: "período"), mostrado como formulário pelo aplicativo
+    de IA quando `obrigatorio` ou com `padrao` quando deixado em branco."""
     nome: str
     descricao: str = ""
     obrigatorio: bool = False
@@ -76,6 +78,7 @@ class Argumento:
 
 @dataclass(frozen=True)
 class Pergunta:
+    """Uma pergunta pronta da lista: `texto` é o modelo com marcadores ({periodo}), preenchidos por `montar`."""
     id: str
     titulo: str
     categoria: str
@@ -102,6 +105,7 @@ class Pergunta:
 
 @dataclass(frozen=True)
 class Catalogo:
+    """A lista de perguntas prontas lida (ou vazia, em VAZIO), com `ids` pronto para busca por `pergunta`."""
     versao: int
     perguntas: Tuple[Pergunta, ...] = ()
     atualizado_em: str = ""
@@ -109,6 +113,7 @@ class Catalogo:
     ids: Dict[str, Pergunta] = field(default_factory=dict, compare=False, repr=False)
 
     def pergunta(self, id_: str) -> Optional[Pergunta]:
+        """A pergunta com este id, ou None se não existir na lista."""
         return self.ids.get(id_)
 
 
@@ -117,6 +122,8 @@ VAZIO = Catalogo(0)
 
 # ------------------------------------------------------------------ validação
 def _texto(valor: Any, campo: str, maximo: int, obrigatorio: bool = True) -> str:
+    """Confere e devolve `valor` como texto não vazio (salvo se `obrigatorio=False`) até `maximo` caracteres;
+    levanta PerguntasInvalidas, citando `campo`, se o formato ou o tamanho não servirem."""
     if valor is None and not obrigatorio:
         return ""
     if not isinstance(valor, str):
@@ -130,6 +137,8 @@ def _texto(valor: Any, campo: str, maximo: int, obrigatorio: bool = True) -> str
 
 
 def _argumentos(valor: Any, onde: str) -> Tuple[Argumento, ...]:
+    """Valida a lista de argumentos de uma pergunta (até MAX_ARGUMENTOS) e devolve as tuplas Argumento;
+    levanta PerguntasInvalidas, citando `onde`, se o formato não servir."""
     if valor is None:
         return ()
     if not isinstance(valor, list):
@@ -234,6 +243,8 @@ def versao_local(pasta: Optional[Path] = None) -> int:
 
 # ------------------------------------------------------------------ atualização vinda da CSAPI
 def _guardar_copia(conteudo: bytes, pasta: Path) -> None:
+    """Guarda `conteudo` (a lista anterior) com data e hora no nome, em `pasta`, mantendo só as MAX_COPIAS
+    mais recentes (como as cópias de licença)."""
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / f"perguntas_{datetime.now():%Y%m%d-%H%M%S-%f}.json").write_bytes(conteudo)
     for antiga in sorted(pasta.glob("perguntas_*.json"))[:-MAX_COPIAS]:
@@ -306,10 +317,12 @@ def liberadas(cat: Catalogo, areas_conhecidas: Iterable[str], areas_bloqueadas: 
 
 
 def caminho_aviso() -> Path:
+    """Caminho do arquivo que guarda, por usuário do Windows, a última versão de perguntas já avisada."""
     return pasta_padrao() / ARQUIVO_AVISO
 
 
 def _versao_avisada(caminho: Path) -> Optional[int]:
+    """Última versão já avisada a este usuário (None se o arquivo faltar ou vier corrompido)."""
     try:
         v = json.loads(caminho.read_text(encoding="utf-8")).get("versao_avisada")
         return v if isinstance(v, int) else None
@@ -318,6 +331,7 @@ def _versao_avisada(caminho: Path) -> Optional[int]:
 
 
 def marcar_avisado(versao: int, caminho: Optional[Path] = None) -> None:
+    """Grava `versao` como a última avisada a este usuário, para não repetir o aviso no mesmo dia."""
     caminho = caminho or caminho_aviso()
     try:
         caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -345,6 +359,8 @@ class Acompanhamento:
     menor, por exemplo ao ler o arquivo no meio de uma gravação)."""
 
     def __init__(self, pasta: Optional[Path] = None, aviso: Optional[Path] = None, padrao: Optional[Path] = None):
+        """Lê a lista de `pasta` (ou a pasta comum padrão) e marca a versão lida como já avisada, se for a
+        primeira vez deste usuário."""
         self._pasta = pasta or PASTA_COMUM
         self._aviso = aviso
         self._padrao = padrao
@@ -353,6 +369,7 @@ class Acompanhamento:
         iniciar_aviso(self.catalogo.versao, aviso)
 
     def _marca_arquivo(self) -> Optional[Tuple[int, int]]:
+        """Data de modificação e tamanho do arquivo de perguntas, para saber se mudou desde a última leitura."""
         try:
             st = (self._pasta / ARQUIVO).stat()
             return st.st_mtime_ns, st.st_size

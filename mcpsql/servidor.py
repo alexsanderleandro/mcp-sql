@@ -780,6 +780,8 @@ class Ferramentas:
                 tipos = [exportacao.tipo_coluna(col[1] if len(col) > 1 else None) for col in cursor.description]
 
                 def lotes():
+                    """Lê o cursor em lotes de LOTE_LEITURA linhas, guardando as primeiras AMOSTRA_EXPORTACAO
+                    (já formatadas para a IA) em `amostra` e devolvendo cada lote formatado para a planilha."""
                     while (lote := cursor.fetchmany(LOTE_LEITURA)):
                         if len(amostra) < AMOSTRA_EXPORTACAO:
                             amostra.extend([self._valor_ia(v, colunas[i]) for i, v in enumerate(row)]
@@ -880,6 +882,7 @@ class LeiturasIniciais:
     """
 
     def __init__(self, ferramentas: Ferramentas):
+        """Guarda as `ferramentas` do perfil; as leituras só começam na chamada a `iniciar`."""
         self.ferramentas = ferramentas
         self._pronto = threading.Event()
         self._resultado: Tuple[str, Tuple[str, ...]] = ("", ())
@@ -894,6 +897,8 @@ class LeiturasIniciais:
         self._thread.start()
 
     def _executar(self) -> None:
+        """Roda na thread: lê as colunas das views principais e as áreas sem permissão, e marca `_pronto`
+        mesmo se alguma leitura falhar."""
         try:
             colunas = self.ferramentas.colunas_views_principais()  # registra colunas_instrucoes (ok ou erro)
             self._resultado = (colunas, self._areas_sem_permissao())
