@@ -5,6 +5,14 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.23 rev. 4 — 23/12/2026
+
+### Modificado
+- Perguntas de autopeças conferidas numa base real de autopeças: "Vendas por marca" virou "Vendas por montadora e fornecedor" (a marca da peça costuma estar vazia no cadastro).
+- Orientação de autopeças: a aplicação costuma vir na descrição depois de '...', a montadora é a primeira palavra depois dela e o fornecedor fica em RazaoSocial do CnsProdutos.
+
+---
+
 ## 26.12.23 rev. 3 — 23/12/2026
 
 ### Incluído

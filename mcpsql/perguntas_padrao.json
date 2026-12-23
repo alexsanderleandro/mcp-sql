@@ -4,7 +4,7 @@
   "segmentos": {
     "auto_pecas": {
       "nome": "Auto peças",
-      "orientacao": "O balconista procura peça pela aplicação (veículo, modelo, motor, ano) e pelo código original ou do fabricante. Em CnsProdutos: Aplicacao (texto livre: busque com LIKE em partes do nome, uma palavra por condição), CodOriginal, CodFabricante, CodEANUnidade, MarcaProduto, PrazoGarantia e KmGarantia. Peças que substituem outra: CnsCodigosEquivalentes e CnsProdutosEquivalentes01 (CodProduto → CodEquivalente; o estoque e o preço desta view são os da equivalente). Peça sem estoque: ofereça a equivalente com estoque. Curva ABC: calcule pelo faturamento das vendas, não confie no campo CurvaABC. Se aplicação, marca ou código original estiverem vazios na base, diga ao usuário que o cadastro não tem essa informação em vez de responder que não há peças."
+      "orientacao": "O balconista procura peça pela aplicação (veículo, modelo, motor, ano) e pelo código original ou do fabricante. Em CnsProdutos: Aplicacao (texto livre), CodOriginal, CodFabricante, CodEANUnidade, MarcaProduto, PrazoGarantia e KmGarantia. A descrição costuma trazer a aplicação depois de '...' (ex.: 'PALHETA LIMPADOR...FORD NOVO FIESTA 11/14'), e a montadora é a primeira palavra depois de '...' (GM, VW, FIAT): busque o veículo na DescricaoProduto e na Aplicacao com LIKE, uma palavra por condição. Fornecedor principal da peça: RazaoSocial e CodFornecedor do CnsProdutos. Peças que substituem outra: CnsCodigosEquivalentes e CnsProdutosEquivalentes01 (CodProduto → CodEquivalente; o estoque e o preço desta view são os da equivalente). Peça sem estoque: ofereça a equivalente com estoque. Curva ABC: calcule pelo faturamento das vendas, não pelo campo CurvaABC. Marca da peça costuma estar vazia: agrupe por montadora ou fornecedor e avise. Campo vazio no cadastro: diga que a informação não está cadastrada, em vez de responder que não há peças."
     },
     "papelaria": {
       "nome": "Papelaria"
@@ -625,8 +625,8 @@
       "texto": "Liste as peças vendidas nos últimos 90 dias que estão sem estoque e têm peça equivalente com estoque, mostrando a equivalente, o estoque e o preço dela."
     },
     {
-      "id": "pecas_vendas_marca",
-      "titulo": "Vendas por marca",
+      "id": "pecas_vendas_montadora",
+      "titulo": "Vendas por montadora e fornecedor",
       "categoria": "Auto peças",
       "area": "vendas",
       "segmentos": [
@@ -640,7 +640,7 @@
           "padrao": "o mês atual"
         }
       ],
-      "texto": "Em {periodo}, mostre por marca das peças o faturamento líquido, a quantidade, a margem e a participação no total. Se a marca não estiver cadastrada, agrupe pelo fabricante e me avise."
+      "texto": "Em {periodo}, mostre o faturamento líquido, a quantidade e a margem por montadora do veículo a que as peças se aplicam e, à parte, pelos 10 principais fornecedores das peças, com a participação de cada um no total."
     },
     {
       "id": "pecas_giro_reposicao",
