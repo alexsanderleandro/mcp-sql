@@ -10,8 +10,8 @@ Passos:
      (C:\\CEOSoftware\\mcp-ceosoftware, ou a pasta do programa) ou o
      CSLogin.xml do ERP, nessa ordem.
   2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
-     dbo.csspValidaSenha; o usuário precisa estar ativo e ser gerente ou usuário do MCP (campo
-     UsrMCPCEOSoftware = 1 em Usuarios), salvo --nao-exigir-gerente.
+     dbo.csspValidaSenha; o usuário precisa estar ativo e ser gerente ou usuário do MCP (variável
+     UsrMCPCEOSoftware com Conteudo 1 na UsuariosConfiguracaoVariavel), salvo --nao-exigir-gerente.
   3. Empresa: uma das empresas de EmpresasAutorizado do usuário. Vira o filtro obrigatório. A licença de cada
      empresa escolhida é conferida na CSAPI antes de gravar: empresa fora da licença (ou com o usuário fora dela)
      não entra; escolha de novo entre as outras. Num perfil que já existe, Enter mantém as empresas atuais.
@@ -329,7 +329,7 @@ def _mostrar(caminho: Path, perfil: str) -> None:
     print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
     print(f"Empresa(s):       {s.descricao_empresas()}")
     print(f"Usuário do ERP:   {s.usuario_erp} (código {s.codusuario})")
-    print("Acesso ao MCP:    " + ("gerente ou usuário do MCP (UsrMCPCEOSoftware), conferido no app a cada dia"
+    print("Acesso ao MCP:    " + ("gerente ou usuário do MCP (variável UsrMCPCEOSoftware), conferido no app a cada dia"
                                   if s.exigir_gerente else "qualquer usuário ativo (instalado com --nao-exigir-gerente)"))
     print(f"Configurado em:   {s.configurado_em} por {s.usuario_windows}")
     print(f"Modo empresa:     {r.modo_empresa} | colunas: {', '.join(r.colunas_empresa)}")

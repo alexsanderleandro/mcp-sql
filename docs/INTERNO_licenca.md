@@ -76,7 +76,7 @@ A partir de 15 dias antes da validade, a IA avisa o usuário uma vez por dia que
 
 ## Usuário do ERP liberado para o MCP (conferido na instalação e a cada dia)
 
-Além da licença (que lista os usuários), o usuário do ERP de cada perfil precisa estar **ativo** e ser **gerente** (`PDVGerenteSN` = 1) **ou usuário do MCP** (`UsrMCPCEOSoftware` = 1, na tabela `Usuarios`).
+Além da licença (que lista os usuários), o usuário do ERP de cada perfil precisa estar **ativo** e ser **gerente** (`PDVGerenteSN` = 1) **ou usuário do MCP** (variável `UsrMCPCEOSoftware` com `Conteudo` = 1 na tabela `UsuariosConfiguracaoVariavel`, uma linha por usuário em `CodUsuario`).
 
 - **Na instalação:** o `configurar.py` recusa o usuário que não atende à regra. `-NaoExigirGerente` desliga a regra para o perfil, e essa escolha fica gravada (selada) na configuração.
 - **No app:** a mesma regra é conferida na primeira pergunta de cada dia, pela procedure `dbo.mcpUsuarioAcesso`.

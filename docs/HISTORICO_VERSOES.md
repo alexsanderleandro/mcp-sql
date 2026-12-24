@@ -5,6 +5,20 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.24 rev. 2 — 24/12/2026
+
+### Corrigido
+- Usuário do MCP: a marcação fica na tabela `UsuariosConfiguracaoVariavel` (linha com o `CodUsuario`, `NomeVariavel` = `UsrMCPCEOSoftware` e `Conteudo` = 1), e não numa coluna da `Usuarios`. O instalador (`mcpsql/erp.py`) e a procedure `dbo.mcpUsuarioAcesso` da conferência diária passam a ler a variável dessa tabela.
+
+### Modificado
+- `criar_logins_csagente.sql`: a `csagente_login` lê só `CodUsuario`, `NomeVariavel` e `Conteudo` da `UsuariosConfiguracaoVariavel`; saiu a permissão na coluna `UsrMCPCEOSoftware` da `Usuarios`. A procedure é recriada com a leitura nova: **rode o script de novo** nos servidores onde a rev. 1 já rodou.
+- Avisos do instalador: "a conta de login não lê a tabela UsuariosConfiguracaoVariavel" (script antigo) e "a base não tem a tabela UsuariosConfiguracaoVariavel" (ERP desatualizado); nos dois casos só gerentes passam.
+
+### Documentação
+- README, `docs/INTERNO_licenca.md`, guia do analista (script, checklists e tabela de mensagens) e textos do instalador citam a variável na `UsuariosConfiguracaoVariavel`.
+
+---
+
 ## 26.12.24 rev. 1 — 24/12/2026
 
 ### Incluído

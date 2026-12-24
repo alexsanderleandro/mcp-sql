@@ -125,7 +125,7 @@ class Sessao:
     empresa_nome: str = ""
     usuario_windows: str = ""
     configurado_em: str = ""
-    # Exige que o usuário do ERP seja gerente ou usuário do MCP (UsrMCPCEOSoftware = 1), conferido também no app
+    # Exige que o usuário do ERP seja gerente ou usuário do MCP (variável UsrMCPCEOSoftware = 1 na UsuariosConfiguracaoVariavel), conferido também no app
     # na primeira pergunta do dia (mcpsql/acesso_erp.py). False = instalado com --nao-exigir-gerente.
     # Configurações anteriores a 26.12.24 não têm o campo e ficam com a exigência.
     exigir_gerente: bool = True

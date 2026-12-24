@@ -2,13 +2,14 @@
 Acesso do usuário do ERP ao MCP, conferido no app na primeira pergunta do dia
 =============================================================================
 Na instalação, o configurar.py só aceita o usuário do ERP ativo e gerente (PDVGerenteSN = 1) ou usuário do MCP
-(UsrMCPCEOSoftware = 1). Aqui a mesma regra é conferida de novo pelo servidor MCP, na primeira ferramenta chamada
+(variável UsrMCPCEOSoftware com Conteudo '1' na dbo.UsuariosConfiguracaoVariavel). Aqui a mesma regra é conferida de novo pelo servidor MCP, na primeira ferramenta chamada
 em cada dia: se o supervisor tirar a permissão ou inativar o usuário no ERP, o MCP para de responder a partir do
 dia seguinte (ou na hora, se o aplicativo for aberto de novo).
 
 A conta de leitura (csagente_leitura) não lê a tabela Usuarios. A conferência usa a procedure
 dbo.mcpUsuarioAcesso, criada pelo criar_logins_csagente.sql: ela roda como dono e devolve só Inativo, Gerente e
-UsuarioMCP do código pedido (UsuarioMCP NULL enquanto o ERP não tiver o campo: aí só o gerente passa).
+UsuarioMCP do código pedido (UsuarioMCP NULL se a base não tiver a UsuariosConfiguracaoVariavel: aí só o gerente
+passa).
 
 Quando a conferência não pode ser feita, o MCP continua liberado:
   - base sem a procedure (script antigo): libera e avisa (log, situacao_licenca e um aviso por dia ao usuário);

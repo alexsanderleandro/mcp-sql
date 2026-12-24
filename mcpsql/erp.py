@@ -2,7 +2,8 @@
 Login do ERP (padrão CEOSoftware), usado só pelo configurar.py
 ==============================================================
 Adaptado de CSAgente/common/authentication.py (verify_user e list_companies), com as mesmas
-regras: senha validada pela dbo.csspValidaSenha, usuário ativo, (opcional) gerente ou usuário do MCP, e a
+regras: senha validada pela dbo.csspValidaSenha, usuário ativo, (opcional) gerente ou usuário do MCP (variável
+UsrMCPCEOSoftware = 1 na dbo.UsuariosConfiguracaoVariavel), e a
 empresa precisa estar em EmpresasAutorizado. No ERP, EmpresasAutorizado só com vírgula(s) (",") quer dizer
 todas as empresas da base; vazio ou NULL, nenhuma.
 
@@ -22,12 +23,16 @@ import pyodbc
 # 229 = permissão negada no objeto; 2812 = procedure não encontrada.
 _ERROS_CONFIGURACAO = ("(229)", "(2812)")
 
-# Campo do cadastro de usuários do ERP que libera o usuário para o MCP (valor 1), além dos gerentes.
-COLUNA_USUARIO_MCP = "UsrMCPCEOSoftware"
-# 207 = coluna inexistente (ERP ainda sem o campo); 230 = a conta de login não lê a coluna (script antigo).
-_ERRO_COLUNA_AUSENTE, _ERRO_COLUNA_SEM_PERMISSAO = "(207)", "(230)"
-_SQL_USUARIO = ("SELECT CodUsuario, NomeUsuario, InativosN, PDVGerenteSN, EmpresasAutorizado{extra} "
+# Variável da configuração do usuário no ERP que o libera para o MCP (Conteudo = '1'), além dos gerentes.
+TABELA_VARIAVEIS = "UsuariosConfiguracaoVariavel"
+VARIAVEL_USUARIO_MCP = "UsrMCPCEOSoftware"
+# 208 = tabela inexistente; 229/230 = a conta de login não lê a tabela ou as colunas (script antigo).
+_ERRO_TABELA_AUSENTE = "(208)"
+_ERROS_SEM_PERMISSAO = ("(229)", "(230)")
+_SQL_USUARIO = ("SELECT CodUsuario, NomeUsuario, InativosN, PDVGerenteSN, EmpresasAutorizado "
                 "FROM dbo.Usuarios WITH (NOLOCK) WHERE NomeUsuario = ?")
+_SQL_USUARIO_MCP = (f"SELECT Conteudo FROM dbo.{TABELA_VARIAVEIS} WITH (NOLOCK) "
+                    "WHERE CodUsuario = ? AND NomeVariavel = ?")
 
 
 class LoginInvalido(Exception):
@@ -46,7 +51,7 @@ class UsuarioErp:
     empresas_autorizadas: Set[str]
     todas_empresas: bool = False  # EmpresasAutorizado = "," (padrão do ERP para todas as empresas)
     acesso: str = ""  # "gerente", "usuário do MCP" ou "gerente e usuário do MCP" ("" sem a exigência)
-    aviso: str = ""   # campo UsrMCPCEOSoftware indisponível na base: só os gerentes passam
+    aviso: str = ""   # variável UsrMCPCEOSoftware não pôde ser lida na base: só os gerentes passam
 
 
 def todas_autorizadas(empresas_autorizado: Optional[str]) -> bool:
@@ -61,29 +66,25 @@ def codigos_autorizados(empresas_autorizado: Optional[str]) -> Set[str]:
     return {c.strip() for c in str(empresas_autorizado or "").split(",") if c.strip()}
 
 
-def _ler_usuario(cur, usuario: str) -> Tuple[Optional[tuple], Optional[int], str]:
-    """Lê o cadastro do usuário, com o campo UsrMCPCEOSoftware quando a base o tem.
+def _ler_usuario_mcp(cur, codigo: int) -> Tuple[Optional[bool], str]:
+    """O usuário tem a variável UsrMCPCEOSoftware com Conteudo '1' na dbo.UsuariosConfiguracaoVariavel?
 
-    Devolve (linha, usuário do MCP, aviso). Se a coluna não existir (erro 207, ERP sem o campo) ou a conta de
-    login não puder lê-la (erro 230, permissões dadas antes do campo existir), lê sem ela: usuário do MCP fica
-    None e o aviso diz o motivo e o que fazer. Outros erros sobem.
+    Devolve (usuário do MCP, aviso). Sem a linha da variável, ou com outro conteúdo, é False. Se a tabela não
+    existir (erro 208) ou a conta de login não puder lê-la (erros 229/230, permissões dadas por um script antigo),
+    devolve None e o aviso diz o motivo e o que fazer. Outros erros sobem.
     """
     try:
-        row = cur.execute(_SQL_USUARIO.format(extra=f", {COLUNA_USUARIO_MCP}"), (usuario,)).fetchone()
-        if not row:
-            return None, None, ""
-        return row, (int(row[5]) if row[5] is not None else 0), ""
+        linhas = cur.execute(_SQL_USUARIO_MCP, (codigo, VARIAVEL_USUARIO_MCP)).fetchall()
     except pyodbc.Error as e:
         texto = str(e)
-        if _ERRO_COLUNA_AUSENTE in texto:
-            aviso = (f"a base ainda não tem o campo {COLUNA_USUARIO_MCP} no cadastro de usuários "
-                     "(atualize o ERP); por enquanto só os gerentes são aceitos.")
-        elif _ERRO_COLUNA_SEM_PERMISSAO in texto:
-            aviso = (f"a conta de login não lê o campo {COLUNA_USUARIO_MCP}: execute de novo o "
-                     "criar_logins_csagente.sql nesta base; por enquanto só os gerentes são aceitos.")
-        else:
-            raise
-    return cur.execute(_SQL_USUARIO.format(extra=""), (usuario,)).fetchone(), None, aviso
+        if _ERRO_TABELA_AUSENTE in texto:
+            return None, (f"a base não tem a tabela {TABELA_VARIAVEIS} (atualize o ERP); por enquanto só os "
+                          "gerentes são aceitos.")
+        if any(codigo_erro in texto for codigo_erro in _ERROS_SEM_PERMISSAO):
+            return None, (f"a conta de login não lê a tabela {TABELA_VARIAVEIS}: execute de novo o "
+                          "criar_logins_csagente.sql nesta base; por enquanto só os gerentes são aceitos.")
+        raise
+    return any(str(l[0] if l[0] is not None else "").strip() == "1" for l in linhas), ""
 
 
 def _descrever_acesso(gerente: bool, usuario_mcp: bool) -> str:
@@ -95,8 +96,9 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
     """Valida usuário e senha no ERP. Levanta LoginInvalido, LoginNegado ou pyodbc.Error (configuração).
 
     Regras, nesta ordem: senha aceita pela dbo.csspValidaSenha; usuário ativo (InativosN = 0); e, com
-    exigir_gerente, ser gerente (PDVGerenteSN = 1) OU usuário do MCP (UsrMCPCEOSoftware = 1). Se a base não
-    tiver o campo do MCP, ou a conta de login não puder lê-lo, só o gerente passa e o motivo volta em `aviso`.
+    exigir_gerente, ser gerente (PDVGerenteSN = 1) OU usuário do MCP (variável UsrMCPCEOSoftware com Conteudo
+    '1' na dbo.UsuariosConfiguracaoVariavel). Se a conta de login não puder ler essa tabela, só o gerente passa
+    e o motivo volta em `aviso`. Sem exigir_gerente, a variável nem é lida.
     """
     usuario = (usuario or "").strip()
     if not usuario or not senha:
@@ -113,20 +115,22 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
     if not ok:
         raise LoginInvalido()
 
-    row, usuario_mcp, aviso = _ler_usuario(cur, usuario)
+    row = cur.execute(_SQL_USUARIO, (usuario,)).fetchone()
     if not row:
         raise LoginNegado("Não foi possível verificar os dados do usuário.")
+    codigo = int(row[0]) if row[0] is not None else 0
     inativo = int(row[2]) if row[2] is not None else 1
     gerente = int(row[3]) if row[3] is not None else 0
     if inativo != 0:
         raise LoginNegado("Usuário inativo.")
-    acesso = _descrever_acesso(gerente == 1, usuario_mcp == 1)
+    usuario_mcp, aviso = _ler_usuario_mcp(cur, codigo) if exigir_gerente else (None, "")
+    acesso = _descrever_acesso(gerente == 1, usuario_mcp is True)
     if exigir_gerente and not acesso:
-        motivo = (f"Usuário sem permissão de gerente nem de usuário do MCP ({COLUNA_USUARIO_MCP} = 1 no "
-                  "cadastro de usuários do ERP).")
+        motivo = (f"Usuário sem permissão de gerente nem de usuário do MCP (variável {VARIAVEL_USUARIO_MCP} "
+                  "= 1 na configuração do usuário no ERP).")
         raise LoginNegado(motivo + (f" Atenção: {aviso}" if aviso else ""))
     return UsuarioErp(
-        codigo=int(row[0]) if row[0] is not None else 0,
+        codigo=codigo,
         nome=str(row[1] or usuario),
         empresas_autorizadas=codigos_autorizados(row[4]),
         todas_empresas=todas_autorizadas(row[4]),

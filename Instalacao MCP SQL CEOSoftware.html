@@ -105,7 +105,7 @@
   <ul class="check">
     <li><label><input type="checkbox"><span>Licença do MCP SQL contratada <small>Usuários e CNPJs; gere o <code>.key</code> no CSLicenca.</small></span></label></li>
     <li><label><input type="checkbox"><span>Conta de IA para cada usuário, com o aplicativo instalado no computador dele</span></label></li>
-    <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente ou usuário do MCP (campo <code>UsrMCPCEOSoftware</code> = 1) e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
+    <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente ou usuário do MCP (variável <code>UsrMCPCEOSoftware</code> = 1 na <code>UsuariosConfiguracaoVariavel</code>) e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
     <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação <small>Para o <a href="#p0">Passo 0</a> e, se preciso, ligar o modo misto de autenticação.</small></span></label></li>
   </ul>
 </section>
@@ -134,7 +134,7 @@
       <small>Ver Passo 0, em cada servidor.</small></span></label></li>
     <li><label><input type="checkbox"><span>Senha do <code>csagente_login</code></span></label></li>
     <li><label><input type="checkbox"><span>Senha do <code>csagente_leitura</code></span></label></li>
-    <li><label><input type="checkbox"><span>Usuário e senha do ERP <small>Usuário ativo, gerente ou usuário do MCP (<code>UsrMCPCEOSoftware</code> = 1), incluído na licença.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Usuário e senha do ERP <small>Usuário ativo, gerente ou usuário do MCP (variável <code>UsrMCPCEOSoftware</code> = 1), incluído na licença.</small></span></label></li>
     <li><label><input type="checkbox"><span>A máquina acessa o SQL Server e a internet
       <small>Validação da licença e download do Python e das dependências.</small></span></label></li>
   </ul>
@@ -176,7 +176,7 @@
     <li>Troque os dois <code>TROQUE-AQUI</code> por <b>senhas fortes e diferentes entre si</b>. Guarde as duas: a instalação pede as duas senhas.</li>
     <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (N colunas sensíveis protegidas)</code> para cada base do ERP e <code>Concluído.</code> no final.</li>
   </ol>
-  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê o campo <code>UsrMCPCEOSoftware</code> ou que falta a procedure <code>dbo.mcpUsuarioAcesso</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa que falta rodar o script de novo.</div>
+  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code> ou que falta a procedure <code>dbo.mcpUsuarioAcesso</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa que falta rodar o script de novo.</div>
 
   <details open>
     <summary>Script SQL (clique para recolher)</summary>
@@ -253,12 +253,16 @@ BEGIN
     GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
     IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    IF OBJECT_ID(N''dbo.UsuariosConfiguracaoVariavel'', N''U'') IS NOT NULL
+        REVOKE SELECT ON dbo.UsuariosConfiguracaoVariavel TO csagente_login;
     DECLARE @g nvarchar(max) = N'''';
     SELECT @g = @g + N''GRANT SELECT ON dbo.'' + QUOTENAME(t.name) + N''('' + QUOTENAME(c.name) + N'') TO csagente_login;''
     FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
     WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
           (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
-                                                 N''NivelUsuario'', N''EmpresasAutorizado'', N''UsrMCPCEOSoftware''))
+                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+       -- variável UsrMCPCEOSoftware (usuário do MCP) da configuração do usuário
+       OR (t.name = N''UsuariosConfiguracaoVariavel'' AND c.name IN (N''CodUsuario'', N''NomeVariavel'', N''Conteudo''))
        OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
     EXEC (@g);
 
@@ -271,7 +275,8 @@ BEGIN
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
 
     -- procedure que o MCP usa na primeira pergunta do dia: o usuário do ERP continua ativo e gerente ou usuário
-    -- do MCP (UsrMCPCEOSoftware = 1)? Prefixo mcp, e não cssp: a atualização do ERP apaga as procedures cssp.
+    -- do MCP (variável UsrMCPCEOSoftware com Conteudo 1 na UsuariosConfiguracaoVariavel)? Prefixo mcp, e não
+    -- cssp: a atualização do ERP apaga as procedures cssp.
     -- Roda como dono (dbo) e devolve só esses dados de um código: a csagente_leitura continua sem ler a Usuarios.
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL
     BEGIN
@@ -281,15 +286,20 @@ WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Inativo, Gerente e UsuarioMCP do usuário; UsuarioMCP vem NULL enquanto o ERP não tiver o campo
-    IF COL_LENGTH(N''''dbo.Usuarios'''', N''''UsrMCPCEOSoftware'''') IS NULL
+    -- Inativo, Gerente e UsuarioMCP do usuário; UsuarioMCP vem NULL se a base não tiver a UsuariosConfiguracaoVariavel
+    IF OBJECT_ID(N''''dbo.UsuariosConfiguracaoVariavel'''', N''''U'''') IS NULL
         SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo, CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente,
                CAST(NULL AS int) AS UsuarioMCP
         FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @CodUsuario;
     ELSE
-        EXEC sp_executesql N''''SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo,
-            CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente, CAST(ISNULL(UsrMCPCEOSoftware, 0) AS int) AS UsuarioMCP
-            FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @c'''', N''''@c int'''', @c = @CodUsuario;
+        EXEC sp_executesql N''''SELECT CAST(ISNULL(u.InativosN, 1) AS int) AS Inativo,
+            CAST(ISNULL(u.PDVGerenteSN, 0) AS int) AS Gerente,
+            CASE WHEN EXISTS (SELECT 1 FROM dbo.UsuariosConfiguracaoVariavel v WITH (NOLOCK)
+                              WHERE v.CodUsuario = u.CodUsuario AND v.NomeVariavel = @nome
+                                AND LTRIM(RTRIM(v.Conteudo)) = @valor) THEN 1 ELSE 0 END AS UsuarioMCP
+            FROM dbo.Usuarios u WITH (NOLOCK) WHERE u.CodUsuario = @c'''',
+            N''''@c int, @nome nvarchar(100), @valor nvarchar(10)'''', @c = @CodUsuario,
+            @nome = N''''UsrMCPCEOSoftware'''', @valor = N''''1'''';
 END'');
         GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura;
     END;
@@ -553,13 +563,13 @@ REVERT;</pre></div>
   <p>Refaça o <a href="#p3">passo 3</a> e rode o instalador com <code>powershell -ExecutionPolicy Bypass -File</code>, como no <a href="#p4">passo 4</a>.</p>
 
   <h3>"Acesso negado" no login do ERP (Passo 5)</h3>
-  <p>O usuário do ERP precisa estar <b>ativo</b> e ser <b>gerente</b> (<code>PDVGerenteSN</code> = 1) <b>ou usuário do MCP</b> (<code>UsrMCPCEOSoftware</code> = 1, na tabela de usuários do ERP). Ao passar, o instalador mostra como ele foi validado: gerente, usuário do MCP ou os dois.</p>
+  <p>O usuário do ERP precisa estar <b>ativo</b> e ser <b>gerente</b> (<code>PDVGerenteSN</code> = 1) <b>ou usuário do MCP</b> (variável <code>UsrMCPCEOSoftware</code> com <code>Conteudo</code> = 1 na tabela <code>UsuariosConfiguracaoVariavel</code>, no código do usuário). Ao passar, o instalador mostra como ele foi validado: gerente, usuário do MCP ou os dois.</p>
   <p>No app, a mesma regra é conferida de novo <b>na primeira pergunta de cada dia</b>. Se o supervisor tirar a permissão ou inativar o usuário no ERP, o MCP para de responder a partir do dia seguinte (ou na hora, se o aplicativo for reaberto). Quem foi liberado de novo volta a usar em até 5 minutos, sem reabrir.</p>
   <table>
     <tr><th>O instalador diz</th><th>O que fazer</th></tr>
     <tr><td>Usuário sem permissão de gerente nem de usuário do MCP</td><td>Marque o usuário como usuário do MCP no cadastro de usuários do ERP e rode o instalador de novo.</td></tr>
-    <tr><td>a base ainda não tem o campo UsrMCPCEOSoftware</td><td>O ERP dessa base ainda não foi atualizado: até lá, só gerentes passam. Atualize o ERP.</td></tr>
-    <tr><td>a conta de login não lê o campo UsrMCPCEOSoftware</td><td>O script do <a href="#p0">Passo 0</a> foi rodado antes de o campo existir: rode o script de novo no servidor. Até lá, só gerentes passam.</td></tr>
+    <tr><td>a base não tem a tabela UsuariosConfiguracaoVariavel</td><td>O ERP dessa base está desatualizado: até ser atualizado, só gerentes passam. Atualize o ERP.</td></tr>
+    <tr><td>a conta de login não lê a tabela UsuariosConfiguracaoVariavel</td><td>O script do <a href="#p0">Passo 0</a> nessa base é anterior a esta versão: rode o script de novo no servidor. Até lá, só gerentes passam.</td></tr>
     <tr><td>Usuário inativo</td><td>Reative o usuário no ERP.</td></tr>
   </table>
 
@@ -595,7 +605,7 @@ REVERT;</pre></div>
   <p>Para mudar os limites de vez, veja <a href="#limites">Como ver e alterar os limites</a>.</p>
 
   <h3>A IA diz que o usuário do ERP não está liberado para o MCP</h3>
-  <p>A conferência do dia achou o usuário do ERP do perfil sem permissão: não é gerente nem usuário do MCP (<code>UsrMCPCEOSoftware</code> = 1), está inativo ou não existe mais no cadastro. O supervisor corrige no cadastro de usuários do ERP, e o MCP volta a responder em até 5 minutos. Para ver a situação, peça à IA a <code>situacao_licenca</code> (campo <code>usuario_erp</code>).</p>
+  <p>A conferência do dia achou o usuário do ERP do perfil sem permissão: não é gerente nem usuário do MCP (variável <code>UsrMCPCEOSoftware</code> = 1), está inativo ou não existe mais no cadastro. O supervisor corrige no cadastro de usuários do ERP, e o MCP volta a responder em até 5 minutos. Para ver a situação, peça à IA a <code>situacao_licenca</code> (campo <code>usuario_erp</code>).</p>
   <p>Se o aviso for "falta a procedure dbo.mcpUsuarioAcesso", o MCP continua funcionando, mas sem a conferência diária: rode o script do <a href="#p0">Passo 0</a> de novo no servidor.</p>
 
   <h3>A IA diz que a área não está liberada no ERP</h3>

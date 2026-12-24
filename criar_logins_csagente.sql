@@ -5,8 +5,9 @@
 
    csagente_login    usada SOMENTE na tela de login:
                      EXECUTE em dbo.csspValidaSenha + leitura só das colunas
-                     de dbo.Usuarios e dbo.Empresas usadas na validação (sem
-                     as senhas). Não lê mais nada.
+                     de dbo.Usuarios, dbo.UsuariosConfiguracaoVariavel e
+                     dbo.Empresas usadas na validação (sem as senhas). Não lê
+                     mais nada.
 
    csagente_leitura  usada pela IA para consultar:
                      leitura (db_datareader) de todas as tabelas, MENOS
@@ -116,12 +117,16 @@ BEGIN
     GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
     IF OBJECT_ID(N''dbo.Empresas'', N''U'') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    IF OBJECT_ID(N''dbo.UsuariosConfiguracaoVariavel'', N''U'') IS NOT NULL
+        REVOKE SELECT ON dbo.UsuariosConfiguracaoVariavel TO csagente_login;
     DECLARE @g nvarchar(max) = N'''';
     SELECT @g = @g + N''GRANT SELECT ON dbo.'' + QUOTENAME(t.name) + N''('' + QUOTENAME(c.name) + N'') TO csagente_login;''
     FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
     WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
           (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
-                                                 N''NivelUsuario'', N''EmpresasAutorizado'', N''UsrMCPCEOSoftware''))
+                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+       -- variável UsrMCPCEOSoftware (usuário do MCP) da configuração do usuário
+       OR (t.name = N''UsuariosConfiguracaoVariavel'' AND c.name IN (N''CodUsuario'', N''NomeVariavel'', N''Conteudo''))
        OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
     EXEC (@g);
 
@@ -134,7 +139,8 @@ BEGIN
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
 
     -- procedure que o MCP usa na primeira pergunta do dia: o usuário do ERP continua ativo e gerente ou usuário
-    -- do MCP (UsrMCPCEOSoftware = 1)? Prefixo mcp, e não cssp: a atualização do ERP apaga as procedures cssp.
+    -- do MCP (variável UsrMCPCEOSoftware com Conteudo 1 na UsuariosConfiguracaoVariavel)? Prefixo mcp, e não
+    -- cssp: a atualização do ERP apaga as procedures cssp.
     -- Roda como dono (dbo) e devolve só esses dados de um código: a csagente_leitura continua sem ler a Usuarios.
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL
     BEGIN
@@ -144,15 +150,20 @@ WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Inativo, Gerente e UsuarioMCP do usuário; UsuarioMCP vem NULL enquanto o ERP não tiver o campo
-    IF COL_LENGTH(N''''dbo.Usuarios'''', N''''UsrMCPCEOSoftware'''') IS NULL
+    -- Inativo, Gerente e UsuarioMCP do usuário; UsuarioMCP vem NULL se a base não tiver a UsuariosConfiguracaoVariavel
+    IF OBJECT_ID(N''''dbo.UsuariosConfiguracaoVariavel'''', N''''U'''') IS NULL
         SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo, CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente,
                CAST(NULL AS int) AS UsuarioMCP
         FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @CodUsuario;
     ELSE
-        EXEC sp_executesql N''''SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo,
-            CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente, CAST(ISNULL(UsrMCPCEOSoftware, 0) AS int) AS UsuarioMCP
-            FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @c'''', N''''@c int'''', @c = @CodUsuario;
+        EXEC sp_executesql N''''SELECT CAST(ISNULL(u.InativosN, 1) AS int) AS Inativo,
+            CAST(ISNULL(u.PDVGerenteSN, 0) AS int) AS Gerente,
+            CASE WHEN EXISTS (SELECT 1 FROM dbo.UsuariosConfiguracaoVariavel v WITH (NOLOCK)
+                              WHERE v.CodUsuario = u.CodUsuario AND v.NomeVariavel = @nome
+                                AND LTRIM(RTRIM(v.Conteudo)) = @valor) THEN 1 ELSE 0 END AS UsuarioMCP
+            FROM dbo.Usuarios u WITH (NOLOCK) WHERE u.CodUsuario = @c'''',
+            N''''@c int, @nome nvarchar(100), @valor nvarchar(10)'''', @c = @CodUsuario,
+            @nome = N''''UsrMCPCEOSoftware'''', @valor = N''''1'''';
 END'');
         GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura;
     END;
