@@ -73,3 +73,18 @@ Cada perfil instalado manda também o nome do perfil, o servidor SQL e o banco (
 ## Aviso de vencimento
 
 A partir de 15 dias antes da validade, a IA avisa o usuário uma vez por dia que a licença vai vencer e orienta pedir a renovação. Ao renovar no CSLicenca (nova validade), o `.key` da máquina é atualizado sozinho na próxima verificação.
+
+## Usuário do ERP liberado para o MCP (conferido na instalação e a cada dia)
+
+Além da licença (que lista os usuários), o usuário do ERP de cada perfil precisa estar **ativo** e ser **gerente** (`PDVGerenteSN` = 1) **ou usuário do MCP** (`UsrMCPCEOSoftware` = 1, na tabela `Usuarios`).
+
+- **Na instalação:** o `configurar.py` recusa o usuário que não atende à regra. `-NaoExigirGerente` desliga a regra para o perfil, e essa escolha fica gravada (selada) na configuração.
+- **No app:** a mesma regra é conferida na primeira pergunta de cada dia, pela procedure `dbo.mcpUsuarioAcesso`.
+  - Usuário negado: as ferramentas de consulta respondem que o MCP está indisponível e orientam pedir a liberação ao supervisor. A conferência é refeita a cada 5 minutos, então a liberação no ERP vale sem reabrir o aplicativo.
+  - Sem a procedure, ou com o banco fora do ar: o MCP continua liberado e avisa.
+- **A procedure:** o `criar_logins_csagente.sql` cria a `dbo.mcpUsuarioAcesso` em cada base e dá EXECUTE à `csagente_leitura`.
+  - Ela roda como dono e devolve só `Inativo`, `Gerente` e `UsuarioMCP` do código pedido, então a conta de leitura continua sem ler a `Usuarios`.
+  - `UsuarioMCP` vem NULL enquanto o ERP não tem o campo; nesse caso só o gerente passa.
+  - O prefixo é `mcp`, e não `cssp`, porque a atualização do ERP apaga as procedures `cssp`.
+  - Recomendação para o ERP: a própria atualização da versão pode criar a procedure, se ela não existir, e dar o EXECUTE à `csagente_leitura`, se a conta existir. Assim ela nunca falta.
+- **Auditoria:** evento `acesso_erp` no log do MCP, gravado a cada mudança de resultado.

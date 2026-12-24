@@ -103,6 +103,6 @@ ANTES DA INSTALAÇÃO, PROVIDENCIE
 --------------------------------
 [ ] Licença do MCP SQL contratada com a CEOSoftware
 [ ] Conta de IA (de preferência paga) para cada usuário, com o aplicativo instalado no computador dele
-[ ] Usuário do ERP de cada pessoa ativo, gerente e liberado para as empresas e as rotinas do menu
-    que ela vai consultar
+[ ] Usuário do ERP de cada pessoa ativo, gerente ou marcado como usuário do MCP, e liberado para as
+    empresas e as rotinas do menu que ela vai consultar
 [ ] Alguém da TI com acesso de administrador ao SQL Server no dia da instalação

@@ -10,7 +10,8 @@ Passos:
      (C:\\CEOSoftware\\mcp-ceosoftware, ou a pasta do programa) ou o
      CSLogin.xml do ERP, nessa ordem.
   2. Login do ERP: a conta SQL de login (csagente_login, senha digitada e NÃO gravada) executa a
-     dbo.csspValidaSenha; o usuário precisa estar ativo (e ser gerente, salvo --nao-exigir-gerente).
+     dbo.csspValidaSenha; o usuário precisa estar ativo e ser gerente ou usuário do MCP (campo
+     UsrMCPCEOSoftware = 1 em Usuarios), salvo --nao-exigir-gerente.
   3. Empresa: uma das empresas de EmpresasAutorizado do usuário. Vira o filtro obrigatório. A licença de cada
      empresa escolhida é conferida na CSAPI antes de gravar: empresa fora da licença (ou com o usuário fora dela)
      não entra; escolha de novo entre as outras. Num perfil que já existe, Enter mantém as empresas atuais.
@@ -198,7 +199,7 @@ def _argumentos() -> argparse.Namespace:
     g.add_argument("--usuario-login", default="csagente_login")
     g.add_argument("--usuario-leitura", default="csagente_leitura")
     g = p.add_argument_group("regras do login")
-    g.add_argument("--nao-exigir-gerente", action="store_true", help="aceita usuários que não são gerentes")
+    g.add_argument("--nao-exigir-gerente", action="store_true", help="aceita usuários que não são gerentes nem usuários do MCP")
     g.add_argument("--empresas-somente-ativas", action="store_true")
     g = p.add_argument_group("regras das consultas (padrão = CSAgente)")
     g.add_argument("--colunas-empresa", help="padrão: CodEmpresa")
@@ -328,6 +329,8 @@ def _mostrar(caminho: Path, perfil: str) -> None:
     print(f"Conta de leitura: {c.usuario} (senha cifrada com DPAPI)")
     print(f"Empresa(s):       {s.descricao_empresas()}")
     print(f"Usuário do ERP:   {s.usuario_erp} (código {s.codusuario})")
+    print("Acesso ao MCP:    " + ("gerente ou usuário do MCP (UsrMCPCEOSoftware), conferido no app a cada dia"
+                                  if s.exigir_gerente else "qualquer usuário ativo (instalado com --nao-exigir-gerente)"))
     print(f"Configurado em:   {s.configurado_em} por {s.usuario_windows}")
     print(f"Modo empresa:     {r.modo_empresa} | colunas: {', '.join(r.colunas_empresa)}")
     print(f"Bloqueadas:       {', '.join(r.tabelas_bloqueadas)}")
@@ -700,6 +703,10 @@ def main() -> None:
                 senha_erp = ""
         if usuario is None:
             _sair("Login do ERP não validado. Se esqueceu a senha, procure o supervisor do sistema.")
+        if usuario.acesso:
+            print(f"Usuário {usuario.nome} validado como {usuario.acesso}.")
+        if usuario.aviso:
+            print(f"AVISO: {usuario.aviso}")
         try:
             empresas = erp.empresas_do_usuario(conn_login, usuario, a.empresas_somente_ativas)
         except erp.LoginNegado as e:
@@ -743,6 +750,7 @@ def main() -> None:
             empresa_nome=nome_empresa[:2000],
             usuario_windows=f"{os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}",
             configurado_em=dt.datetime.now().isoformat(timespec="seconds"),
+            exigir_gerente=not a.nao_exigir_gerente,
         ),
         regras=regras,
     )

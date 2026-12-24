@@ -13,7 +13,9 @@
                      dbo.Usuarios e as colunas sensíveis (senhas, CPF,
                      e-mail, telefone...), negadas por coluna em todas as
                      tabelas e views. Não grava, não altera e não executa
-                     procedures: o próprio banco recusa.
+                     procedures (só a dbo.mcpUsuarioAcesso, criada aqui, que
+                     devolve se um usuário do ERP está ativo e é gerente ou
+                     usuário do MCP): o próprio banco recusa.
 
    Idioma padrão das duas contas: us_english (English). Necessário para o
    sistema abrir a conexão; também faz datas no formato 'AAAA-MM-DD'
@@ -119,7 +121,7 @@ BEGIN
     FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
     WHERE t.schema_id = SCHEMA_ID(N''dbo'') AND (
           (t.name = N''Usuarios'' AND c.name IN (N''CodUsuario'', N''NomeUsuario'', N''InativosN'', N''PDVGerenteSN'',
-                                                 N''NivelUsuario'', N''EmpresasAutorizado''))
+                                                 N''NivelUsuario'', N''EmpresasAutorizado'', N''UsrMCPCEOSoftware''))
        OR (t.name = N''Empresas'' AND c.name IN (N''CodEmpresa'', N''NomeEmpresa'', N''InativosN'')));
     EXEC (@g);
 
@@ -130,6 +132,30 @@ BEGIN
         ALTER USER csagente_leitura WITH LOGIN = csagente_leitura;
     ALTER ROLE db_datareader ADD MEMBER csagente_leitura;
     IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
+
+    -- procedure que o MCP usa na primeira pergunta do dia: o usuário do ERP continua ativo e gerente ou usuário
+    -- do MCP (UsrMCPCEOSoftware = 1)? Prefixo mcp, e não cssp: a atualização do ERP apaga as procedures cssp.
+    -- Roda como dono (dbo) e devolve só esses dados de um código: a csagente_leitura continua sem ler a Usuarios.
+    IF OBJECT_ID(N''dbo.Usuarios'', N''U'') IS NOT NULL
+    BEGIN
+        IF OBJECT_ID(N''dbo.mcpUsuarioAcesso'', N''P'') IS NOT NULL DROP PROCEDURE dbo.mcpUsuarioAcesso;
+        EXEC (N''CREATE PROCEDURE dbo.mcpUsuarioAcesso @CodUsuario int
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    -- Inativo, Gerente e UsuarioMCP do usuário; UsuarioMCP vem NULL enquanto o ERP não tiver o campo
+    IF COL_LENGTH(N''''dbo.Usuarios'''', N''''UsrMCPCEOSoftware'''') IS NULL
+        SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo, CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente,
+               CAST(NULL AS int) AS UsuarioMCP
+        FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @CodUsuario;
+    ELSE
+        EXEC sp_executesql N''''SELECT CAST(ISNULL(InativosN, 1) AS int) AS Inativo,
+            CAST(ISNULL(PDVGerenteSN, 0) AS int) AS Gerente, CAST(ISNULL(UsrMCPCEOSoftware, 0) AS int) AS UsuarioMCP
+            FROM dbo.Usuarios WITH (NOLOCK) WHERE CodUsuario = @c'''', N''''@c int'''', @c = @CodUsuario;
+END'');
+        GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura;
+    END;
 
     -- e sem as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views: a barreira fica
     -- no próprio banco, mesmo que a consulta escreva o nome da coluna de outro jeito.

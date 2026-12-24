@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.23 rev. 6
+> Versão: 26.12.24 rev. 1
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -102,7 +102,7 @@ O mesmo roteiro vai no `Instalacao MCP SQL CEOSoftware.html`, dentro do pacote (
 - [ ] Nome do servidor SQL e do banco do ERP. Se o usuário vai consultar vários servidores ou bancos, ver "Vários servidores e bancos (perfis)".
 - [ ] O DBA já rodou o `criar_logins_csagente.sql` como sysadmin. É feito uma vez por servidor SQL, com o mesmo script do CSAgente, e as contas são as mesmas.
 - [ ] Senhas do `csagente_login` e do `csagente_leitura`.
-- [ ] Usuário e senha do ERP: o usuário precisa estar ativo, ser gerente e estar incluído na licença.
+- [ ] Usuário e senha do ERP: o usuário precisa estar ativo, ser gerente ou usuário do MCP (`UsrMCPCEOSoftware` = 1 em `Usuarios`) e estar incluído na licença.
 - [ ] Acesso ao SQL Server e à internet, para validar a licença e baixar o Python e as dependências. Sem internet, ver "Máquinas sem internet".
 
 Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell comum (sem administrador). Nos comandos, troque `C:\CEOSoftware\` e os nomes dos arquivos pelos reais.
@@ -150,7 +150,7 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
 4. informa se o usuário consegue gravar na pasta dos logs de acesso, `C:\CEOSoftware\mcp-ceosoftware\Logs`, criada antes do formulário, e se há licença (`.key`) na pasta comum (ver "Pasta comum" e "Licença"). Com `-Licenca`, a licença é copiada antes do formulário;
 5. roda o `configurar.py` no console, já com o servidor e o banco do formulário:
    - senha de `csagente_login`, usada só para validar o login e **não gravada**;
-   - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente);
+   - **usuário e senha do ERP**, validados pela `csspValidaSenha` (usuário ativo e gerente ou usuário do MCP: `PDVGerenteSN` = 1 ou `UsrMCPCEOSoftware` = 1). Base sem o campo `UsrMCPCEOSoftware` (ERP desatualizado), ou conta de login sem permissão nele (script SQL antigo): só gerentes passam, com aviso do motivo. A regra é conferida de novo no app na primeira pergunta de cada dia (ver "Login do ERP" na tabela de segurança);
    - escolha de uma, de várias ou de todas as empresas de `EmpresasAutorizado` do usuário (ver "Várias empresas na mesma base");
    - senha de `csagente_leitura`: a conexão é testada e as permissões conferidas no banco;
    - validação da licença na CSAPI (só avisa: a configuração é gravada mesmo sem licença);
@@ -176,7 +176,7 @@ Outros comandos:
 | Liberar quem atingiu o limite diário de consultas | `.\.venv\Scripts\python.exe configurar.py --zerar-limite --perfil matriz` (ver camada 7a em "Segurança em camadas") |
 | Mudar o teto de uso | `.\.venv\Scripts\python.exe configurar.py --limites 50000 --perfil matriz` (`--limite-minuto N` para consultas por minuto; 0 = sem limite) |
 | Mudar o limite da planilha do Excel | `.\.venv\Scripts\python.exe configurar.py --limite-exportacao 200000 --perfil matriz` (0 = sem planilha) |
-| Aceitar usuários que não são gerentes | `.\instalar.ps1 -NaoExigirGerente` |
+| Aceitar usuários que não são gerentes nem usuários do MCP | `.\instalar.ps1 -NaoExigirGerente` |
 | Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
 
@@ -353,7 +353,7 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. Resultado maior que o limite: vem só o começo, com `total_linhas` (contado no banco, sem mandar as linhas para a IA) e um `aviso` que orienta a IA a explicar ao usuário e oferecer a planilha. |
 | `exportar_consulta(query, nome_arquivo, descricao, grafico)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. `descricao` vai para a aba Sobre e é o título do gráfico; `grafico` (`colunas`, `barras`, `linha` ou `pizza`) acrescenta a aba "Gráfico", que abre primeiro: a primeira coluna é o rótulo e as colunas de valor seguintes viram as séries (até 4; a de escala 10x diferente vai para o eixo da direita). A IA só chama quando o usuário pede a planilha ou confirma a exportação. |
 | `perguntas_prontas(categoria)` | As perguntas prontas da CEOSoftware que o usuário pode usar (id, título, categoria, texto e argumentos), sem as de áreas do ERP sem permissão. Para os aplicativos que não mostram o menu de prompts (ver "Perguntas prontas"). |
-| `situacao_licenca()` | Situação da licença (ver "Licença"), o uso de hoje, as áreas sem permissão no ERP (`permissoes_erp`), a versão das perguntas prontas e o segmento do cliente. |
+| `situacao_licenca()` | Situação da licença (ver "Licença"), se o usuário do ERP continua liberado para o MCP (`usuario_erp`: gerente ou usuário do MCP, conferido a cada dia), o uso de hoje, as áreas sem permissão no ERP (`permissoes_erp`), a versão das perguntas prontas e o segmento do cliente. |
 
 - **Conhecimento do ERP:** `mcpsql/conhecimento_erp.md` vai nas instruções do servidor, depois do aviso de segurança. Ele diz quais views usar (`cns...`) e as regras de empresa e de ranking. É cópia do `CSAgente/backend/conhecimento_erp.md`: altere os dois juntos (um teste compara os arquivos quando o CSAgente está ao lado do mcp-sql).
 - **Colunas das views principais:** ao abrir, o servidor lê do banco as colunas das views citadas no conhecimento do ERP e as põe nas instruções, para a IA consultá-las sem chamar o `descrever_tabela`. Só os nomes, sem as colunas sensíveis. Views com mais de 60 colunas (ex.: `cnsclientes`) aparecem só com a contagem. No banco de teste foram cerca de 2.300 caracteres a mais nas instruções, que vão para o cache. A leitura dessas colunas e das áreas do ERP sem permissão roda em segundo plano: o servidor atende o aplicativo de IA sem esperar o banco, e a resposta do `initialize` (que leva as instruções) espera essas leituras no máximo 3 s. Com o banco lento ou fora do ar, as instruções saem sem as duas listas, o log registra `colunas_instrucoes` com o motivo, e o servidor sobe do mesmo jeito; as ferramentas conferem as permissões a cada chamada e, se o banco não responder, devolvem o erro.
@@ -396,7 +396,7 @@ A CEOSoftware mantém uma lista de perguntas prontas (ex.: "Contas a receber ven
 | # | Camada | Onde | O que garante |
 |---|---|---|---|
 | 0 | Licença | `mcpsql/licenca.py`, CSAPI | Sem licença do CSAgente (`Anthropic/OpenAI/Google`) ativa, na validade, com o CNPJ da empresa e o usuário do ERP, o servidor não oferece as ferramentas de consulta. A licença é validada online ao abrir o aplicativo e a cada dia. |
-| 1 | Login do ERP | `configurar.py`, `mcpsql/erp.py` | Só usuário ativo (e gerente) com a senha validada pela `csspValidaSenha`. A empresa sai de `EmpresasAutorizado`. |
+| 1 | Login do ERP | `configurar.py`, `mcpsql/erp.py` | Só usuário ativo (e gerente ou usuário do MCP, `UsrMCPCEOSoftware` = 1) com a senha validada pela `csspValidaSenha`. No app, `mcpsql/acesso_erp.py` confere a mesma regra na primeira ferramenta de cada dia pela procedure `dbo.mcpUsuarioAcesso` (criada pelo `criar_logins_csagente.sql`; roda como dono e devolve só ativo, gerente e usuário do MCP, sem a conta de leitura ler a `Usuarios`). Negado: as ferramentas de consulta respondem que o MCP está indisponível e por quê, e a conferência é refeita a cada 5 minutos. Sem a procedure (script antigo) ou com o banco fora do ar, o MCP continua liberado e avisa. A empresa sai de `EmpresasAutorizado`. |
 | 2 | Configuração selada | `mcpsql/configuracao.py`, `mcpsql/cofre.py` | A senha de leitura fica cifrada com DPAPI e só abre para aquele usuário naquela máquina. Um selo DPAPI cobre a empresa, a base e as regras: editar o arquivo à mão faz o servidor recusar a configuração. As regras **não** vêm de variáveis de ambiente. |
 | 3 | Conta somente leitura conferida | `mcpsql/conexao.py` | Antes da primeira ferramenta, o servidor confere no banco que a conta não é sysadmin, db_owner nem db_datawriter, não tem INSERT/UPDATE/DELETE/ALTER e **não lê `Usuarios`**. Se tiver qualquer uma dessas permissões, tudo fica bloqueado. Se a conta ainda ler colunas sensíveis, só avisa: o script SQL precisa ser rodado de novo naquele servidor. Isso cobre o `DENY` perdido numa atualização do ERP (ver `reaplicar_permissoes_pos_atualizacao.sql`). |
 | 4 | Validação do SQL | `mcpsql/sql_guard.py` | Igual ao CSAgente: um único SELECT/WITH, sem palavras proibidas, sem outro banco, sem `sys`, sem tabelas bloqueadas, sem colunas sensíveis nem `SELECT *`, e com filtro obrigatório por empresa. Os nomes são comparados como o SQL Server compara (sem diferença de acentos, largura das letras e espaços do fim), nomes com caracteres especiais são recusados e uma CTE não pode esconder uma tabela do filtro. |

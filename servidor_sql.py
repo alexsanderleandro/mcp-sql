@@ -45,7 +45,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.stdio import stdio_server
 from mcp.types import GetPromptResult, Prompt, PromptArgument, ToolAnnotations
 
-from mcpsql import configuracao, licenca, perguntas, permissoes, uso
+from mcpsql import acesso_erp, configuracao, licenca, perguntas, permissoes, uso
 from mcpsql.servidor import (
     Ferramentas, LeiturasIniciais, criar_log_auditoria, destinos_log_padrao, instrucoes, nome_servidor_mcp,
 )
@@ -130,6 +130,17 @@ CONTROLE: Optional[licenca.ControleLicenca] = (
                                 consultar=partial(licenca.consultar_api, perfil=licenca.dados_perfil(
                                     PERFIL, CFG.conexao.servidor, CFG.conexao.banco))))
     if CFG is not None else None)
+def _registrar_acesso(r: acesso_erp.Resultado) -> None:
+    """Auditoria de cada conferência do usuário do ERP (gerente ou usuário do MCP) que mudou de resultado."""
+    FERRAMENTAS._auditar(20 if r.liberado and r.motivo != acesso_erp.SEM_PROCEDURE else 30, "acesso_erp",
+                         liberado=r.liberado, motivo=r.motivo, mensagem=r.mensagem)
+
+
+# Usuário do ERP ainda gerente ou usuário do MCP? Conferido na primeira ferramenta de cada dia.
+ACESSO: Optional[acesso_erp.ControleAcesso] = (
+    acesso_erp.ControleAcesso(FERRAMENTAS._conectar, CFG.sessao.codusuario, CFG.sessao.usuario_erp,
+                              exigir=CFG.sessao.exigir_gerente, registrar=_registrar_acesso)
+    if CFG is not None else None)
 # O que a última lista de ferramentas mostrou (True = todas): quando a situação muda, o servidor avisa o
 # aplicativo (notifications/tools/list_changed) para ele pedir a lista de novo.
 _LISTA_COMPLETA = True
@@ -185,6 +196,10 @@ async def _bloqueio_licenca(ctx: Context) -> Optional[str]:
                 "até 1 minuto para responder). Tente de novo em instantes.")
     if not s.liberada:
         return f"MCP indisponível: {s.mensagem}"
+    if ACESSO is not None:
+        r = await anyio.to_thread.run_sync(ACESSO.conferir)
+        if not r.liberado:
+            return f"MCP indisponível: {r.mensagem}"
     return None
 
 
@@ -205,7 +220,7 @@ async def _acompanhar_perguntas(ctx: Optional[Context]) -> None:
 def _com_aviso(resultado: str) -> str:
     """Acrescenta à resposta da ferramenta os avisos ao usuário: licença perto de vencer (uma vez por dia) e perguntas
     prontas atualizadas (uma vez por versão), contados por usuário do Windows."""
-    avisos = [PERGUNTAS.aviso()]
+    avisos = [PERGUNTAS.aviso(), ACESSO.aviso() if ACESSO is not None else ""]
     if CONTROLE is not None:
         try:
             avisos.append(licenca.aviso_vencimento(CONTROLE.ultima()))
@@ -431,6 +446,12 @@ async def situacao_licenca(ctx: Context) -> str:
     if USO is not None:
         dados["uso"] = USO.situacao()  # teto de linhas por dia e consultas por minuto
         dados["uso"]["limite_linhas_exportacao"] = CFG.regras.max_linhas_exportacao or "exportação desligada"
+    if ACESSO is not None:
+        r = await anyio.to_thread.run_sync(ACESSO.conferir)
+        dados["usuario_erp"] = {"usuario": CFG.sessao.usuario_erp, **r.para_dict()}
+        if not r.liberado:
+            dados["liberada"] = False
+            dados["mensagem"] = r.mensagem
     if CFG is not None:
         p = FERRAMENTAS.permissoes_erp()
         dados["permissoes_erp"] = {

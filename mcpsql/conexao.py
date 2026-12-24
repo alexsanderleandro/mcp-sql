@@ -36,6 +36,10 @@ PROCEDURES_DIAGRAMA_SSMS = (
     "sp_helpdiagrams", "sp_helpdiagramdefinition", "sp_creatediagram", "sp_renamediagram",
     "sp_alterdiagram", "sp_dropdiagram", "sp_upgraddiagrams",
 )
+# Procedure que o criar_logins_csagente.sql cria e libera para a conta de leitura: devolve só se o usuário do ERP
+# está ativo e é gerente ou usuário do MCP (mcpsql/acesso_erp.py). Não conta como EXECUTE indevido.
+PROCEDURE_ACESSO = "mcpUsuarioAcesso"
+PROCEDURES_PERMITIDAS = PROCEDURES_DIAGRAMA_SSMS + (PROCEDURE_ACESSO,)
 
 
 def valor_odbc(valor: str) -> str:
@@ -192,16 +196,22 @@ def problemas_conta_leitura(conn: pyodbc.Connection, tabelas_bloqueadas: Iterabl
                           + "): rode de novo o script criar_logins_csagente.sql neste servidor, para o banco "
                           "negar essas colunas")
 
-    marcadores = ",".join("?" for _ in PROCEDURES_DIAGRAMA_SSMS)
+    marcadores = ",".join("?" for _ in PROCEDURES_PERMITIDAS)
     executa = cur.execute(
         "SELECT COUNT(*) FROM sys.objects o WHERE o.type IN ('P', 'PC', 'X') AND o.is_ms_shipped = 0 AND "
         "HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'EXECUTE') = 1 "
         f"AND NOT (SCHEMA_NAME(o.schema_id) = 'dbo' AND o.name IN ({marcadores}))",
-        PROCEDURES_DIAGRAMA_SSMS,
+        PROCEDURES_PERMITIDAS,
     ).fetchone()[0]
     if executa:
         avisos.append(f"a conta pode executar {executa} procedure(s); o servidor MCP bloqueia EXEC, mas o ideal "
                       "é a conta não ter EXECUTE")
+
+    acesso = cur.execute("SELECT HAS_PERMS_BY_NAME(?, 'OBJECT', 'EXECUTE')", (f"dbo.{PROCEDURE_ACESSO}",)).fetchone()
+    if not acesso or acesso[0] != 1:
+        avisos.append(f"falta a procedure dbo.{PROCEDURE_ACESSO} (ou o EXECUTE nela): o app não confere a cada dia se "
+                      "o usuário do ERP continua gerente ou usuário do MCP. Rode de novo o script "
+                      "criar_logins_csagente.sql neste servidor")
 
     return Diagnostico(tuple(graves), tuple(avisos))
 

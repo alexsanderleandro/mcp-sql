@@ -5,6 +5,35 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.24 rev. 1 — 24/12/2026
+
+### Incluído
+- Usuário do MCP: o login do ERP no instalador aceita o usuário ativo que for gerente (`PDVGerenteSN` = 1) **ou** usuário do MCP (campo novo `UsrMCPCEOSoftware` = 1 na tabela `Usuarios`), e mostra como ele foi validado.
+- Conferência diária no app (`mcpsql/acesso_erp.py`): na primeira pergunta de cada dia, o servidor confere de novo se o usuário do ERP continua ativo e gerente ou usuário do MCP.
+  - Negado (sem permissão, inativo ou fora do cadastro): as ferramentas de consulta respondem que o MCP está indisponível e orientam pedir a liberação ao supervisor. A conferência é refeita a cada 5 minutos.
+  - Sem a procedure ou com o banco fora do ar: o MCP continua liberado e avisa.
+- Procedure `dbo.mcpUsuarioAcesso`, criada pelo `criar_logins_csagente.sql` em cada base, com EXECUTE para a `csagente_leitura`.
+  - Roda como dono e devolve só inativo, gerente e usuário do MCP do código pedido: a conta de leitura continua sem ler a `Usuarios`.
+  - Prefixo `mcp`, e não `cssp`, porque a atualização do ERP apaga as procedures `cssp`.
+- `situacao_licenca` ganhou o campo `usuario_erp`. Evento `acesso_erp` na auditoria.
+
+### Modificado
+- `criar_logins_csagente.sql`: a `csagente_login` passa a ler a coluna `UsrMCPCEOSoftware`.
+- Base sem o campo (ERP desatualizado), ou conta de login sem permissão nele (script antigo): só gerentes passam, com aviso do motivo.
+- A configuração grava se o perfil exige a regra (`exigir_gerente`; falso com `-NaoExigirGerente`).
+  - Configurações anteriores ficam com a exigência: um perfil instalado com `-NaoExigirGerente` precisa ser configurado de novo.
+- Conferência da conta de leitura: o EXECUTE na `dbo.mcpUsuarioAcesso` não conta como permissão indevida, e há aviso quando a procedure falta.
+
+### Documentação
+- Guia do analista:
+  - seção "Acesso negado no login do ERP";
+  - item "A IA diz que o usuário do ERP não está liberado para o MCP";
+  - a procedure, no Passo 0.
+- Guia do usuário: mensagem do usuário não liberado.
+- Requisitos (HTML e txt), README e `docs/INTERNO_licenca.md`: a regra nova e a procedure.
+
+---
+
 ## 26.12.23 rev. 6 — 23/12/2026
 
 ### Incluído

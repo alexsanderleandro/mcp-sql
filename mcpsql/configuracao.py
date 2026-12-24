@@ -125,6 +125,10 @@ class Sessao:
     empresa_nome: str = ""
     usuario_windows: str = ""
     configurado_em: str = ""
+    # Exige que o usuário do ERP seja gerente ou usuário do MCP (UsrMCPCEOSoftware = 1), conferido também no app
+    # na primeira pergunta do dia (mcpsql/acesso_erp.py). False = instalado com --nao-exigir-gerente.
+    # Configurações anteriores a 26.12.24 não têm o campo e ficam com a exigência.
+    exigir_gerente: bool = True
 
     @property
     def empresas(self) -> Tuple[str, ...]:
@@ -238,6 +242,9 @@ def _empresas(valor: Any) -> str:
 
 def validar_sessao(d: Dict[str, Any]) -> Sessao:
     """Valida usuário do ERP e empresa."""
+    exigir = d.get("exigir_gerente", True)
+    if not isinstance(exigir, bool):
+        raise ConfiguracaoInvalida("exigir_gerente deve ser true ou false.")
     return Sessao(
         usuario_erp=_texto(d.get("usuario_erp"), "usuario_erp"),
         codusuario=_inteiro(d.get("codusuario"), "codusuario", 0, 2**31 - 1),
@@ -245,6 +252,7 @@ def validar_sessao(d: Dict[str, Any]) -> Sessao:
         empresa_nome=_texto(d.get("empresa_nome", ""), "empresa_nome", maximo=2000, obrigatorio=False),
         usuario_windows=_texto(d.get("usuario_windows", ""), "usuario_windows", maximo=200, obrigatorio=False),
         configurado_em=_texto(d.get("configurado_em", ""), "configurado_em", maximo=40, obrigatorio=False),
+        exigir_gerente=exigir,
     )
 
 
