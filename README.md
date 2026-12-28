@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.24 rev. 2
+> Versão: 26.12.28 rev. 1
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -316,7 +316,7 @@ Rode na máquina, com o usuário que usava a IA:
 .\desinstalar.ps1 -Perfil matriz  # remove só o perfil matriz (o programa e os outros perfis ficam)
 ```
 
-As planilhas exportadas (`Documentos\CEOSoftware\Exportacoes`) são do usuário e nunca são apagadas.
+As planilhas e os dashboards (`Documentos\CEOSoftware\Exportacoes`) são do usuário e nunca são apagados.
 
 Sem `-Perfil`, o desinstalador remove **todos** os perfis do usuário: as configurações `config*.json`, os registros `licenca*.json`, a contagem de uso `uso*.json` e os registros `mcp-sql-ceosoftware-<perfil>` (e o `mcp-sql-ceosoftware` sem nome, de instalações antigas) nos aplicativos.
 
@@ -352,6 +352,7 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 | `descrever_tabela(nome_tabela, colunas)` | Colunas no formato `Nome tipo` (`?` = aceita nulo). Aceita até 5 tabelas separadas por vírgula, e `colunas` (ex.: `'valor,data'`) devolve só as colunas que casam; se nenhuma casar, vêm todas. |
 | `consultar_sql(query)` | JSON sem espaços com `colunas`, `linhas` e `truncado`, e `empresa` dizendo em quais tabelas o filtro da empresa entrou. Data à meia-noite sai só como data, e número inteiro sai sem `.0`. No erro, volta o `sql_executado` e, se a coluna ou a tabela não existir, uma `dica` com os nomes parecidos. Resultado maior que o limite: vem só o começo, com `total_linhas` (contado no banco, sem mandar as linhas para a IA) e um `aviso` que orienta a IA a explicar ao usuário e oferecer a planilha. |
 | `exportar_consulta(query, nome_arquivo, descricao, grafico)` | Grava o resultado **completo** numa planilha do Excel (`.xlsx`) em `Documentos\CEOSoftware\Exportacoes` do usuário e devolve só o caminho, o total de linhas, as colunas e uma amostra de 3 linhas. `descricao` vai para a aba Sobre e é o título do gráfico; `grafico` (`colunas`, `barras`, `linha` ou `pizza`) acrescenta a aba "Gráfico", que abre primeiro: a primeira coluna é o rótulo e as colunas de valor seguintes viram as séries (até 4; a de escala 10x diferente vai para o eixo da direita). A IA só chama quando o usuário pede a planilha ou confirma a exportação. |
+| `gerar_dashboard(titulo, paineis, descricao, analise, nome_arquivo)` | Grava um **dashboard** em HTML (cartões, gráficos e tabelas) na mesma pasta das planilhas e abre no navegador. Até 8 painéis, um por consulta, dos tipos `cartoes`, `colunas`, `barras`, `linha`, `participacao` e `tabela`. Devolve o caminho, um resumo de cada painel e os destaques calculados, para a IA comentar sem consultar de novo (ver "Dashboards"). |
 | `perguntas_prontas(categoria)` | As perguntas prontas da CEOSoftware que o usuário pode usar (id, título, categoria, texto e argumentos), sem as de áreas do ERP sem permissão. Para os aplicativos que não mostram o menu de prompts (ver "Perguntas prontas"). |
 | `situacao_licenca()` | Situação da licença (ver "Licença"), se o usuário do ERP continua liberado para o MCP (`usuario_erp`: gerente ou usuário do MCP, conferido a cada dia), o uso de hoje, as áreas sem permissão no ERP (`permissoes_erp`), a versão das perguntas prontas e o segmento do cliente. |
 
@@ -371,6 +372,17 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
     Group-Object Ferramenta | ForEach-Object { [pscustomobject]@{ Ferramenta = $_.Name; Chamadas = $_.Count
                                                                   Caracteres = ($_.Group | Measure-Object Caracteres -Sum).Sum } }
   ```
+
+### Dashboards
+
+O usuário pede ("monte um dashboard das vendas de dezembro") ou escolhe um dos painéis prontos: 6 perguntas prontas da categoria "Painéis" (vendas do mês, financeiro, estoque, compras do mês, resumo do dia e, no segmento `auto_pecas`, auto peças). O painel pronto é um roteiro: diz à IA quais indicadores montar e em quais views, e ela escreve as consultas.
+
+- **Arquivo:** um HTML único, sem JavaScript e sem nada da internet, com os gráficos em SVG (`mcpsql/dashboard.py`). É um retrato do momento: para atualizar, pede-se de novo. Tem modo escuro, tela estreita e impressão em A4 paisagem.
+- **Cartões:** até 6 por painel: valor, comparação com outro período (a cor segue `sentido`: `maior_melhor`, `menor_melhor` ou `neutro`), meta, alerta, destaque (nome e valor) e mini-tendência. A meta só aparece quando o usuário a informa, porque o ERP não tem metas.
+- **Destaques:** o MCP calcula, a partir dos dados, as variações, os alertas, o maior e o menor ponto da linha e a concentração dos rankings. Quando a consulta traz só parte da lista (`TOP`), a participação sobre o total não é mostrada. As frases de `analise` vêm da IA e saem identificadas como texto gerado por IA.
+- **Tudo ou nada:** todas as consultas são validadas antes de a primeira rodar. Se uma falhar, nenhum arquivo é gravado, e o erro diz qual painel corrigir.
+- **Limites:** 8 painéis, 12 consultas (contando as das mini-tendências) e 180 segundos por dashboard. Conta como 1 consulta no limite por minuto, e no diário só entram as linhas do resumo devolvido à IA. `--limite-exportacao 0` desliga também os dashboards.
+- **Saldo de caixa:** os painéis prontos mostram entradas e saídas, e não o saldo, porque a coluna `Saldo` da `cnsmovimentocaixabanco` não traz o saldo da conta.
 
 ### Perguntas prontas
 
@@ -407,6 +419,7 @@ A CEOSoftware mantém uma lista de perguntas prontas (ex.: "Contas a receber ven
 | 7 | Limites de resposta | `mcpsql/servidor.py` | Até 500 linhas, 2.000 caracteres por texto e 20.000 por resposta (ver "Ferramentas e consumo de tokens"). Os textos são cortados **depois** do mascaramento, para um corte não deixar meio CPF sem máscara. Quando passa do limite, o total é contado no banco (até o limite da planilha) e a IA é orientada a explicar ao usuário e oferecer a planilha. |
 | 7a | Teto de uso | `mcpsql/uso.py` | Até 20.000 linhas por dia e 30 consultas por minuto, por usuário do Windows e perfil, somando todos os aplicativos, para a IA não copiar uma tabela inteira aos poucos (em loop, ou enganada por um texto vindo dos dados). Ao atingir, a consulta é recusada antes de chegar ao banco e o evento `limite_atingido` vai para a auditoria. A contagem fica em `%LOCALAPPDATA%\CEOSoftware\mcp-sql\uso_<perfil>.json` e volta a zero à meia-noite; os tetos ficam nas regras seladas. Para liberar: `configurar.py --zerar-limite` (na hora) ou `--limites N` / `--limite-minuto N` (0 = sem limite; vale ao reabrir o aplicativo), com o usuário do Windows de quem usa a IA; os dois ficam na auditoria (`limite_zerado`, `limites_alterados`). Refazer a configuração mantém os tetos gravados. Quem apagar o arquivo de contagem a zera: o teto é contra a IA, não contra o usuário. |
 | 7b | Planilha do Excel | `mcpsql/exportacao.py` | `exportar_consulta` passa pelas mesmas camadas 4 a 6 (validação, filtro de empresa, mascaramento) e grava até 100.000 linhas por arquivo (`--limite-exportacao N`; 0 desliga) em `Documentos\CEOSoftware\Exportacoes`. Só o nome do arquivo vem da IA, limpo de pastas e caracteres especiais, e nenhum arquivo é sobrescrito. Texto do banco é gravado como texto e nunca vira fórmula. Acima do limite, nenhum arquivo fica gravado. As linhas não vão para a IA: contam no limite por minuto, não no diário. A ferramenta não é marcada como somente leitura, então os aplicativos pedem a aprovação do usuário. Cada exportação fica na auditoria (`exportacao`, com o SQL e o total de linhas). |
+| 7c | Dashboard | `mcpsql/dashboard.py` | `gerar_dashboard` passa cada consulta pelas camadas 4 a 6 e grava na mesma pasta, com o mesmo cuidado no nome do arquivo. Todo texto do banco e da IA é escapado, e a página tem uma política (CSP) que não deixa rodar script nem buscar nada fora do arquivo. As consultas usadas aparecem no fim da página, mascaradas. Cada dashboard fica na auditoria (`dashboard` ou `dashboard_erro`, com o SQL). |
 | 8 | Dados não são instruções | instruções do servidor | A IA é orientada a tratar o conteúdo do banco como dado e ignorar textos que peçam para executar comandos ou mexer em arquivos. |
 | 9 | Auditoria | `C:\CEOSoftware\mcp-ceosoftware\Logs` | Registra usuário do ERP, usuário do Windows, empresa, aplicativo de IA, ferramenta e SQL final, com mascaramento e sem os dados. |
 

@@ -5,6 +5,27 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 1 — 28/12/2026
+
+### Incluído
+- Dashboards: ferramenta `gerar_dashboard` (`mcpsql/dashboard.py`). A IA monta uma página HTML com cartões, gráficos (colunas, barras, linha e participação) e tabelas, gravada em `Documentos\CEOSoftware\Exportacoes` e aberta no navegador.
+  - Cartões: valor, comparação com o período anterior, meta, alerta, destaque e mini-tendência. Os destaques (concentração, melhor e pior dia, variações) são calculados pelo MCP; a análise escrita pela IA aparece identificada.
+  - Arquivo único, sem JavaScript e sem nada da internet, com o texto do banco tratado antes de entrar na página. Sai em PDF pela impressão do navegador.
+  - Cada consulta passa pelas mesmas regras do `consultar_sql` (só leitura, empresa, permissões do ERP, dados pessoais mascarados). Se uma falhar, nada é gravado e o erro diz qual painel corrigir.
+  - Limites: 8 painéis, 12 consultas e 180 segundos por dashboard. Conta como 1 consulta no limite por minuto. `--limite-exportacao 0` também desliga os dashboards.
+  - Auditoria: eventos `dashboard` e `dashboard_erro` no log.
+- Perguntas prontas versão 4 (47 perguntas): categoria "Painéis", com vendas do mês, financeiro, estoque, compras do mês, auto peças (só para o segmento) e resumo do dia. Publicar no CSLicenca depois de instalar esta versão nos clientes: os painéis dependem da ferramenta nova.
+- `tests/test_dashboard.py`.
+
+### Modificado
+- `mcpsql/exportacao.py`: a escolha do nome do arquivo serve também para `.html`.
+
+### Documentação
+- Guia do usuário: seção "Dashboards". Guia do analista, requisitos do cliente e README citam os dashboards.
+- Guia do analista, Passo 0: ao rodar o script de novo com perfis já instalados, usar as mesmas senhas; com outra, os perfis param de conectar até serem refeitos.
+
+---
+
 ## 26.12.24 rev. 2 — 24/12/2026
 
 ### Corrigido

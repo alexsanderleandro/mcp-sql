@@ -42,7 +42,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from mcpsql.conexao import conectar, mensagem_falha_conexao, problemas_conta_leitura
-from mcpsql import exportacao, permissoes
+from mcpsql import dashboard, exportacao, permissoes
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.uso import ControleUso, _milhar
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
@@ -161,6 +161,15 @@ def conhecimento_erp() -> str:
         return ARQUIVO_CONHECIMENTO.read_text(encoding="utf-8-sig").strip()
     except OSError:
         return ""
+
+
+def _versao() -> str:
+    """Versão do programa (version.py fica na pasta do programa); "" se não houver."""
+    try:
+        from version import VERSION
+    except ImportError:
+        return ""
+    return VERSION
 
 
 def _nome_exibicao(schema: str, tabela: str) -> str:
@@ -794,10 +803,7 @@ class Ferramentas:
         """Aba "Sobre" da planilha: o que ela contém e de onde vieram os dados (textos mascarados); `grafico` é o
         resumo do gráfico pedido ("" = sem gráfico)."""
         s, c = self.cfg.sessao, self.cfg.conexao
-        try:
-            from version import VERSION  # version.py fica na pasta do programa
-        except ImportError:
-            VERSION = ""
+        VERSION = _versao()
         linhas = []
         if descricao.strip():
             linhas.append(("Conteúdo", mascarar_texto(descricao.strip()[:300])))
@@ -883,6 +889,113 @@ class Ferramentas:
                                   "diz o que ela contém e de onde vieram os dados. Só a amostra veio nesta resposta: o "
                                   "conteúdo completo está no arquivo. Se pediu gráfico, o campo grafico diz o que "
                                   "entrou na aba Gráfico (ou por que não foi gerado): repasse ao usuário."})
+
+    def gerar_dashboard(self, titulo: str, paineis: Any, descricao: str = "", analise: Any = None,
+                        nome_arquivo: str = "") -> str:
+        """Monta um dashboard em HTML (cartões, gráficos e tabelas) em Documentos\\CEOSoftware\\Exportacoes, abre no
+        navegador e devolve o caminho, um resumo de cada painel e os destaques. Cada consulta passa pelas mesmas
+        barreiras do consultar_sql; se uma falhar, nenhum arquivo é gravado e o erro diz qual painel corrigir."""
+        if (motivo := self._bloqueio()):
+            return _json({"erro": motivo})
+        try:
+            pedido = dashboard.validar(titulo, paineis, descricao, analise, mascarar=mascarar_texto)
+        except dashboard.DashboardInvalido as e:
+            return _json({"erro": f"Dashboard recusado: {e}"})
+        r = self.cfg.regras
+        if not r.max_linhas_exportacao:
+            return _json({"erro": "A gravação de arquivos (planilhas e dashboards) está desligada nesta instalação: "
+                                  "responda com os números na conversa."})
+        preparadas = []
+        origem = {}
+        for chave, query, ler, onde in dashboard.consultas(pedido):
+            erro, sql_final, extra = self._preparar(query)
+            if erro:
+                return self._erro_painel(erro, onde)
+            preparadas.append((chave, query, sql_final, ler, onde))
+            origem = {k: v for k, v in extra.items() if k == "origem"}
+        if (erro := self._verificar_uso(pedido.titulo)):
+            return erro
+        resultados: dict = {}
+        inicio = time.monotonic()
+        try:
+            with closing(self._conectar()) as conn:
+                cursor = conn.cursor()
+                for chave, query, sql_final, ler, onde in preparadas:
+                    if time.monotonic() - inicio > dashboard.TEMPO_MAXIMO:
+                        self._auditar(logging.WARNING, "dashboard_erro", motivo="tempo esgotado", painel=onde)
+                        return _json({"erro": f"As consultas do dashboard passaram de {dashboard.TEMPO_MAXIMO} segundos "
+                                              f"(parou no {onde}) e nenhum arquivo foi gravado. Use um período menor ou "
+                                              "menos painéis e chame gerar_dashboard de novo."})
+                    try:
+                        cursor.execute(sql_final)
+                        if not cursor.description:
+                            resultados[chave] = dashboard.Resultado([], [])
+                            continue
+                        colunas = [col[0] for col in cursor.description]
+                        decimais = [exportacao.tipo_coluna(col[1] if len(col) > 1 else None) == exportacao.DECIMAL
+                                    for col in cursor.description]
+                        brutas = cursor.fetchmany(ler)
+                    except pyodbc.Error as e:
+                        return self._erro_painel(self._erro_sql(e, query, sql_final, "dashboard_erro"), onde)
+                    linhas = [[self._valor_planilha(v, colunas[i]) for i, v in enumerate(row)] for row in brutas]
+                    resultados[chave] = dashboard.Resultado(colunas, linhas, decimais, cortado=len(brutas) >= ler)
+        except pyodbc.Error as e:  # falha ao conectar
+            return self._resposta_falha(e, "Falha ao gerar o dashboard")
+        s, c = self.cfg.sessao, self.cfg.conexao
+        cab = dashboard.Cabecalho(
+            empresa=f"{'Empresa' if len(s.empresas) == 1 else 'Empresas'} {s.descricao_empresas()}",
+            origem=f"servidor {c.servidor}, banco {c.banco}", usuario=s.usuario_erp, versao=_versao(),
+            mascarado=r.mascarar_conteudo)
+        sql_finais = {chave: mascarar_texto(sql_final) for chave, _, sql_final, _, _ in preparadas}
+        try:
+            montado = dashboard.montar(pedido, resultados, cab, sql_finais)
+        except dashboard.DashboardInvalido as e:
+            self._auditar(logging.WARNING, "dashboard_erro", motivo=e)
+            return _json({"erro": f"Dashboard não gravado: {e}"})
+        caminho = exportacao.caminho_novo(exportacao.pasta_exportacoes(), nome_arquivo or pedido.titulo,
+                                          extensao=".html")
+        try:
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            caminho.write_text(montado.html, encoding="utf-8")
+        except OSError as e:
+            self._auditar(logging.WARNING, "dashboard_erro", erro=e)
+            return _json({"erro": f"Não foi possível gravar o dashboard em {caminho.parent}: {self._erro(e)}"})
+        aberto = dashboard.abrir(caminho)
+        self._registrar_uso(montado.linhas_ia)
+        self._auditar(logging.INFO, "dashboard", titulo=pedido.titulo, paineis=len(pedido.paineis),
+                      consultas=len(preparadas), arquivo=caminho.name, aberto=aberto,
+                      sql="\n;\n".join(sql for _, _, sql, _, _ in preparadas))
+        filtradas = sorted({_nome_exibicao(sc, t) for _, q, _, _, _ in preparadas for sc, t in self._tabelas_da_consulta(q)
+                            if (normalizar_nome(sc), normalizar_nome(t)) in self.mapa_empresa()})
+        empresa = ({"empresa": f"filtro {'da empresa' if len(s.empresas) == 1 else 'das empresas'} {s.empresa} "
+                               f"aplicado em: {', '.join(filtradas)}"} if filtradas else {})
+        return _json({
+            "arquivo": str(caminho), "link_arquivo": caminho.as_uri(), "aberto_no_navegador": aberto,
+            "paineis": montado.resumo, "destaques": montado.destaques,
+            **({"avisos": montado.avisos} if montado.avisos else {}), **empresa, **origem,
+            "mensagem": ("Dashboard gravado no computador do usuário"
+                         + (" e aberto no navegador. " if aberto else
+                            ", mas não abriu sozinho: peça para ele abrir pelo link. ")
+                         + "Informe o caminho do arquivo (e, se o aplicativo aceitar links, também "
+                           "[nome do arquivo](link_arquivo)). Comente em poucas linhas os números principais, só com "
+                           "o que está em paineis e destaques (não invente números), e termine com a linha de "
+                           "conferência. Se houver avisos, leve-os em conta (ex.: lista cortada → ofereça "
+                           "exportar_consulta)."),
+        })
+
+    @staticmethod
+    def _erro_painel(erro_json: str, onde: str) -> str:
+        """Acrescenta à resposta de erro de uma consulta qual painel do dashboard falhou (nada foi gravado)."""
+        try:
+            dados = json.loads(erro_json)
+        except ValueError:
+            return erro_json
+        if isinstance(dados, dict) and "erro" in dados:
+            dados["erro"] = f"{onde[:1].upper()}{onde[1:]}: {dados['erro']} Nenhum arquivo foi gravado: corrija este " \
+                            "painel e chame gerar_dashboard de novo."
+            dados["painel"] = onde
+            return _json(dados)
+        return erro_json
 
     @staticmethod
     def _tabelas_da_consulta(query: str) -> List[Tuple[str, str]]:
@@ -1139,6 +1252,11 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
         "Se ele pedir planilha com gráfico, use exportar_consulta com grafico (colunas, barras, linha ou pizza), "
         "trazendo o rótulo na primeira coluna e os valores em seguida, ordenado pelo que deve aparecer. "
+        "Se ele pedir dashboard, painel, resumo visual ou visão geral com gráficos, use gerar_dashboard: confira "
+        "as views antes (descrever_tabela) e monte um painel por consulta (até 8), com cartões no topo para os "
+        "números de relance (total, média, contagem, saldo; comparação com o período anterior quando fizer "
+        "sentido; alerta só para o que pede ação), gráficos para comparar itens e ver a evolução e tabela para a "
+        "lista item a item; depois comente os números principais e informe o link. "
         "Ao responder com números do banco, termine com uma linha curta de conferência: período, empresa (e "
         "servidor/banco, quando houver vários perfis) e o critério usado (ex.: 'Base: vendas líquidas de 01/12 a "
         "21/12/2026, empresa 1, ranking por valor'), para o usuário conferir se a pergunta foi entendida. "

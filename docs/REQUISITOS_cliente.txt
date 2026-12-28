@@ -79,6 +79,8 @@ própria IA explica na conversa quando são atingidos:
 - Listas maiores (ex.: "todos os produtos com o NCM") vão para uma planilha do Excel: a IA avisa
   quantas linhas a lista tem e, se o usuário confirmar, grava a planilha completa (até 100.000 linhas)
   na pasta Documentos\CEOSoftware\Exportacoes do computador dele.
+- Dashboards (cartões, gráficos e tabelas): até 8 painéis por arquivo, gravados na mesma pasta e abertos
+  no navegador do usuário. Funcionam sem internet.
 - Até 20.000 linhas por dia na conversa (as planilhas não contam) e 30 consultas por minuto. A
   contagem volta a zero à meia-noite.
 - Os limites podem ser ajustados pela CEOSoftware, por usuário.

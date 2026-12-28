@@ -176,7 +176,7 @@
     <li>Troque os dois <code>TROQUE-AQUI</code> por <b>senhas fortes e diferentes entre si</b>. Guarde as duas: a instalação pede as duas senhas.</li>
     <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (N colunas sensíveis protegidas)</code> para cada base do ERP e <code>Concluído.</code> no final.</li>
   </ol>
-  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code> ou que falta a procedure <code>dbo.mcpUsuarioAcesso</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa que falta rodar o script de novo.</div>
+  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). <b>Com perfis já instalados, use as mesmas senhas de antes:</b> com outra senha na <code>csagente_leitura</code>, eles param de conectar até serem refeitos com <code>.\instalar.ps1 -SomenteConfigurar -Perfil &lt;nome&gt;</code>, em cada máquina. O CSAgente usa as mesmas contas: atualize também o <code>.env</code> dele. Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code> ou que falta a procedure <code>dbo.mcpUsuarioAcesso</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa que falta rodar o script de novo.</div>
 
   <details open>
     <summary>Script SQL (clique para recolher)</summary>
@@ -482,6 +482,7 @@ REVERT;</pre></div>
     <tr><th>Limite</th><th>Padrão</th><th>O que acontece</th><th>Como mudar</th></tr>
     <tr><td>Linhas por resposta</td><td>500 <span class="muted">(e até 20.000 caracteres)</span></td><td>A IA mostra só o começo da lista, diz quantas linhas o resultado tem e pergunta se o usuário quer a planilha do Excel.</td><td>Fixo</td></tr>
     <tr><td>Planilha do Excel</td><td>100.000 linhas por arquivo</td><td>Quando o usuário pede ou confirma, a IA grava todas as linhas em <code>Documentos\CEOSoftware\Exportacoes</code>, com gráfico se ele pedir (colunas, barras, linha ou pizza). Acima do limite, nenhum arquivo é gravado e a IA sugere filtrar (período, grupo etc.).</td><td><code>--limite-exportacao N</code> <span class="muted">(0 = sem planilha)</span></td></tr>
+    <tr><td>Dashboard</td><td>8 painéis e 180 segundos</td><td>A IA grava uma página HTML com cartões, gráficos e tabelas em <code>Documentos\CEOSoftware\Exportacoes</code> e abre no navegador. Se uma consulta falhar, nada é gravado e a IA corrige o painel.</td><td>Fixo <span class="muted">(desliga junto com a planilha)</span></td></tr>
     <tr><td>Linhas por dia</td><td>20.000</td><td>A IA para de consultar até a meia-noite. As linhas da planilha não contam.</td><td><code>--zerar-limite</code> ou <code>--limites N</code></td></tr>
     <tr><td>Consultas por minuto</td><td>30</td><td>A IA espera um minuto para consultar de novo. As planilhas também contam.</td><td><code>--limite-minuto N</code></td></tr>
     <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar.</td><td>Fixo</td></tr>
@@ -642,7 +643,7 @@ REVERT;</pre></div>
     <tr><td>Programa</td><td><code>C:\CEOSoftware\mcp-sql</code></td></tr>
     <tr><td>Configuração do usuário</td><td><code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_&lt;perfil&gt;.json</code></td></tr>
     <tr><td>Licença, perguntas prontas e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
-    <tr><td>Planilhas exportadas</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga)</span></td></tr>
+    <tr><td>Planilhas e dashboards</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga)</span></td></tr>
   </table>
 </section>
 

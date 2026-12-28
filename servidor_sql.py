@@ -44,6 +44,7 @@ from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.stdio import stdio_server
 from mcp.types import GetPromptResult, Prompt, PromptArgument, ToolAnnotations
+from pydantic import BaseModel, ConfigDict, Field
 
 from mcpsql import acesso_erp, configuracao, licenca, perguntas, permissoes, uso
 from mcpsql.servidor import (
@@ -401,6 +402,74 @@ async def exportar_consulta(ctx: Context, query: str, nome_arquivo: str = "", de
         return _json({"erro": motivo})
     return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.exportar_consulta, query, nome_arquivo, descricao,
                                                      grafico))
+
+
+class AlertaDashboard(BaseModel):
+    """Limites de alerta de um cartão."""
+    model_config = ConfigDict(extra="ignore")
+    amarelo: float = Field(description="A partir deste valor o cartão fica em Atenção.")
+    vermelho: float = Field(description="A partir deste valor fica Crítico. Vermelho maior que amarelo = quanto maior, "
+                                        "pior (ex.: vencidos); menor que amarelo = quanto menor, pior.")
+
+
+class CartaoDashboard(BaseModel):
+    """Um cartão de um painel 'cartoes': mostra o valor de uma coluna da consulta do painel."""
+    model_config = ConfigDict(extra="ignore")
+    rotulo: str = Field(description="Nome do indicador (ex.: 'Faturamento').")
+    coluna: str = Field(description="Coluna da consulta do painel com o valor.")
+    formato: str = Field("", description="moeda, numero, inteiro ou percentual (valor já em %, ex.: 12.5); "
+                                         "vazio = automático.")
+    comparar_com: str = Field("", description="Coluna com o valor do período anterior: mostra a variação %.")
+    rotulo_comparacao: str = Field("", description="Nome do período anterior (ex.: 'nov/2026').")
+    sentido: str = Field("maior_melhor", description="maior_melhor (vendas), menor_melhor (vencidos, custos) ou "
+                                                     "neutro (compras): a cor da variação.")
+    meta: Optional[float] = Field(None, description="Meta informada pelo USUÁRIO na conversa (o ERP não tem metas): "
+                                                    "barra de progresso.")
+    alerta: Optional[AlertaDashboard] = Field(None, description="Limites de alerta, só para o que pede ação.")
+    texto: str = Field("", description="Coluna de texto para cartão de destaque (ex.: nome do produto mais vendido).")
+    tendencia: str = Field("", description="Consulta SELECT opcional (rótulo, valor), até 31 pontos em ordem, "
+                                           "para a mini-tendência sob o número.")
+
+
+class PainelDashboard(BaseModel):
+    """Um painel do dashboard."""
+    model_config = ConfigDict(extra="ignore")
+    tipo: str = Field(description="cartoes (números de relance), colunas, barras (ranking), linha (evolução), "
+                                  "participacao (partes de um todo) ou tabela (lista).")
+    titulo: str = Field("", description="Título do painel (opcional nos cartões).")
+    query: str = Field(description="Consulta SELECT/WITH. Cartões: 1 linha, uma coluna por número. Gráficos: "
+                                   "rótulo na 1ª coluna, valores em seguida (até 4 séries), na ordem em que devem "
+                                   "aparecer. Tabela: até 50 linhas.")
+    largura: str = Field("metade", description="metade ou inteira (cartões ocupam sempre a largura toda).")
+    formato: str = Field("", description="Formato das colunas de valor: moeda, numero, inteiro ou percentual.")
+    criterio: str = Field("", description="Critério dos dados, no rodapé do painel (ex.: 'vendas líquidas, "
+                                          "devoluções descontadas').")
+    cartoes: List[CartaoDashboard] = Field(default_factory=list, description="Só no tipo cartoes: até 6.")
+
+
+@mcp.tool(annotations=EXPORTACAO)
+async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboard], descricao: str = "",
+                          analise: Optional[List[str]] = None, nome_arquivo: str = "") -> str:
+    """Monta um DASHBOARD em HTML (cartões, gráficos e tabelas) na pasta Documentos\\CEOSoftware\\Exportacoes do
+    usuário e abre no navegador. Use quando ele pedir dashboard, painel, resumo visual ou visão geral com gráficos.
+    Antes, confira as colunas das views (descrever_tabela). Monte até 8 painéis, um por consulta, com as mesmas
+    regras do consultar_sql (filtro de empresa, permissões, dados pessoais mascarados):
+    - comece por um painel 'cartoes' (3 a 6 números de relance: total, média, contagem, saldo), com comparar_com
+      quando o período anterior fizer sentido e alerta só para o que pede ação (vencidos, abaixo do mínimo);
+    - 'barras' para ranking (ordene e não use TOP: o gráfico mostra os 10 primeiros, ou 25 na largura inteira, e
+      calcula a participação sobre o total), 'colunas' para poucas categorias, faixas ou meses, 'linha' para
+      evolução no tempo, 'participacao' para partes de um todo (até 5 partes + Outros), 'tabela' para a lista que
+      o usuário vai ler item a item;
+    - os nomes das colunas aparecem na tela: use apelidos legíveis e com acento (AS [Mais antigo], AS [Saídas]);
+    - não repita num cartão o total de um gráfico ao lado; dê um critério a cada painel.
+    `descricao`: período e filtros (vai no cabeçalho). `analise`: até 5 frases de conclusão, SÓ se você já conhece
+    os números (de consultas anteriores); senão deixe vazio e comente na conversa. Se uma consulta falhar, nada é
+    gravado e o erro diz qual painel corrigir. A resposta traz um resumo de cada painel e os destaques calculados."""
+    if (motivo := await _bloqueio_licenca(ctx)):
+        return _json({"erro": motivo})
+    dados = [p.model_dump() for p in paineis]
+    return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.gerar_dashboard, titulo, dados, descricao,
+                                                     analise or None, nome_arquivo))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

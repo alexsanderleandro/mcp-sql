@@ -93,20 +93,20 @@ def nome_seguro(nome: Any) -> str:
     """Nome de arquivo sem pasta, extensão nem caracteres especiais (letras com acento, números, espaço,
     '-' e '_'); vazio vira 'consulta'."""
     texto = Path(str(nome or "")).name  # descarta qualquer pasta que a IA tenha posto no nome
-    texto = re.sub(r"\.xlsx?$", "", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"\.(xlsx?|html?)$", "", texto, flags=re.IGNORECASE)
     texto = re.sub(r"[^\w\- ]+", "_", texto, flags=re.UNICODE)
     texto = re.sub(r"[_ ]{2,}", "_", texto).strip(" _-.")
     return texto[:MAX_NOME].strip(" _-") or "consulta"
 
 
-def caminho_novo(pasta: Path, nome: Any, agora: Optional[dt.datetime] = None) -> Path:
-    """pasta/<nome>_AAAAMMDD_HHMMSS.xlsx, sem sobrescrever um arquivo que já existe."""
+def caminho_novo(pasta: Path, nome: Any, agora: Optional[dt.datetime] = None, extensao: str = ".xlsx") -> Path:
+    """pasta/<nome>_AAAAMMDD_HHMMSS<extensao> (.xlsx por padrão), sem sobrescrever um arquivo que já existe."""
     carimbo = (agora or dt.datetime.now()).strftime("%Y%m%d_%H%M%S")
     base = f"{nome_seguro(nome)}_{carimbo}"
-    caminho = pasta / f"{base}.xlsx"
+    caminho = pasta / f"{base}{extensao}"
     n = 2
     while caminho.exists():
-        caminho = pasta / f"{base}_{n}.xlsx"
+        caminho = pasta / f"{base}_{n}{extensao}"
         n += 1
     return caminho
 
