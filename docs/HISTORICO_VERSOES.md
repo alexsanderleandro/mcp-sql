@@ -5,6 +5,15 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 10 — 28/12/2026
+
+### Documentação
+- Manual de instalação e README: deixam claro que os comandos com `.\` (instalar.cmd, desinstalar.cmd e os com `.\.venv\Scripts\python.exe`) só rodam com o PowerShell dentro de `C:\CEOSoftware\mcp-sql`. O passo 3 mostra como abrir o PowerShell na pasta (Shift + botão direito ou `cd`), o passo 4 lembra disso e "Se algo der errado" trata o erro "não é reconhecido".
+
+O programa (MCP) é o mesmo da rev. 9, e as perguntas também.
+
+---
+
 ## 26.12.28 rev. 9 — 28/12/2026
 
 ### Modificado

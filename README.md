@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.28 rev. 9
+> Versão: 26.12.28 rev. 10
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -106,6 +106,8 @@ O mesmo roteiro vai no `Instalacao MCP SQL CEOSoftware.html`, dentro do pacote (
 - [ ] Acesso ao SQL Server e à internet, para validar a licença e baixar o Python e as dependências. Sem internet, ver "Máquinas sem internet".
 
 Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell comum (sem administrador). Nos comandos, troque `C:\CEOSoftware\` e os nomes dos arquivos pelos reais.
+
+Os comandos que começam com `.\` (como `.\instalar.cmd`, `.\desinstalar.cmd` e `.\.venv\Scripts\python.exe`) só funcionam com o PowerShell **dentro da pasta `...\mcp-sql`**: o `cd` do passo 2 leva até lá. Se você fechar e reabrir o PowerShell, rode o `cd` de novo antes. Se aparecer `O termo '.\instalar.cmd' não é reconhecido...`, é porque o PowerShell não está nessa pasta.
 
 1. **Copiar** o zip e o `.key` para a máquina, na pasta `C:\CEOSoftware`.
 2. **Extrair** o zip dentro do perfil do usuário, com os comandos abaixo ou pelo botão direito no zip > Extrair tudo. A pasta final deve ser `%USERPROFILE%\CEOSoftware\mcp-sql`, com o `instalar.ps1` dentro:

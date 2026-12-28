@@ -456,11 +456,20 @@ REVERT;</pre></div>
 <section class="card" id="p3">
   <div class="step-head"><div class="num">3</div><h2>Desbloquear os arquivos</h2></div>
   <p>Arquivos vindos de outra máquina, pendrive ou download costumam vir bloqueados pelo Windows. Dentro da pasta <code>mcp-sql</code>, rode no PowerShell:</p>
+  <div class="box info"><b class="t">Abra o PowerShell na pasta do programa</b>
+    Os comandos que começam com <code>.\</code> (como <code>.\instalar.cmd</code>, <code>.\desinstalar.cmd</code> e <code>.\.venv\Scripts\python.exe</code>) só funcionam com o PowerShell <b>dentro de <code>C:\CEOSoftware\mcp-sql</code></b>: o <code>.\</code> quer dizer "um arquivo desta pasta". Duas formas de chegar lá:
+    <ul>
+      <li>no Explorer, abra <code>C:\CEOSoftware\mcp-sql</code>, segure <b>Shift</b>, clique com o botão direito num espaço vazio da pasta e escolha <b>"Abrir janela do PowerShell aqui"</b>; ou</li>
+      <li>abra o PowerShell e vá até a pasta com:
+        <div class="cmd"><button class="copy">Copiar</button><pre>cd "C:\CEOSoftware\mcp-sql"</pre></div></li>
+    </ul>
+    O começo da linha deve mostrar <code>C:\CEOSoftware\mcp-sql&gt;</code>. Se aparecer <code>O termo '.\instalar.cmd' não é reconhecido...</code>, é porque o PowerShell não está nessa pasta.</div>
   <div class="cmd"><button class="copy">Copiar</button><pre>Get-ChildItem -Recurse | Unblock-File</pre></div>
 </section>
 
 <section class="card" id="p4">
   <div class="step-head"><div class="num">4</div><h2>Instalar, já copiando a licença</h2></div>
+  <p>No mesmo PowerShell, ainda dentro de <code>C:\CEOSoftware\mcp-sql</code> (<a href="#p3">passo 3</a>), rode:</p>
   <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">.\instalar.cmd -Licenca "C:\CEOSoftware\Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key"</pre></div>
   <p class="muted">O <code>.\instalar.cmd</code> é um atalho que evita o erro de política de execução do PowerShell; o comando completo equivalente é <code>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</code>, com os mesmos parâmetros.</p>
   <div class="box info"><b class="t">Servidor de terminais (TS)</b>
@@ -649,6 +658,11 @@ REVERT;</pre></div>
 
   <h3>Os scripts não rodam ("não está assinado", "execução de scripts desabilitada")</h3>
   <p>Use o atalho <code>.\instalar.cmd</code> (<a href="#p4">passo 4</a>): ele roda o instalador sem a política de execução atrapalhar. Se até o <code>.cmd</code> for recusado, refaça o <a href="#p3">passo 3</a> e rode <code>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</code>, com os mesmos parâmetros.</p>
+
+  <h3>"O termo '.\instalar.cmd' (ou '.\instalar.ps1') não é reconhecido..."</h3>
+  <p>O PowerShell não está na pasta do programa. Vá até ela e rode o comando de novo (<a href="#p3">passo 3</a>):</p>
+  <div class="cmd"><button class="copy">Copiar</button><pre>cd "C:\CEOSoftware\mcp-sql"</pre></div>
+  <p class="muted">O <code>.\</code> procura o arquivo na pasta atual; fora de <code>C:\CEOSoftware\mcp-sql</code> ele não encontra o instalador. O mesmo vale para o <code>.\desinstalar.cmd</code> e para os comandos com <code>.\.venv\Scripts\python.exe</code>.</p>
 
   <h3>"Acesso negado" no login do ERP (Passo 5)</h3>
   <p>O usuário do ERP precisa estar <b>ativo</b> e ser <b>gerente</b> (<code>PDVGerenteSN</code> = 1) <b>ou usuário do MCP</b> (variável <code>UsrMCPCEOSoftware</code> com <code>Conteudo</code> = 1 na tabela <code>UsuariosConfiguracaoVariavel</code>, no código do usuário). Ao passar, o instalador mostra como ele foi validado: gerente, usuário do MCP ou os dois.</p>
