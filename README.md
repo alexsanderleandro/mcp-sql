@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.28 rev. 2
+> Versão: 26.12.28 rev. 3
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -169,6 +169,7 @@ Outros comandos:
 | Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
 | Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
 | Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
+| Só criar a procedure da conferência diária onde faltar | `.\.venv\Scripts\python.exe configurar.py --criar-procedure` (o instalador já faz isto no final; `-SemProcedure` desliga) |
 | Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
 | Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
 | Ver a configuração de um perfil | `.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz` |

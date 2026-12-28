@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mcpsql import procedure_acesso
 from mcpsql.conexao import padrao_like
 from mcpsql.sql_guard import (
     COLUNAS_SENSIVEIS_PADRAO, ConsultaRecusada, RegrasConsulta, coluna_sensivel, nome_aceito, normalizar_nome,
@@ -119,7 +120,8 @@ def test_script_sql_nega_as_mesmas_colunas_do_validador(arquivo):
 
 
 def test_sql_so_da_procedure_no_manual_e_igual_ao_do_script():
-    """O manual traz a dbo.mcpUsuarioAcesso no script completo e num SQL separado, que não mexe nas senhas."""
+    """A dbo.mcpUsuarioAcesso está no script completo, num SQL separado do manual (que não mexe nas senhas) e no
+    programa (o instalador cria a procedure onde ela faltar)."""
     script = (RAIZ / "criar_logins_csagente.sql").read_text(encoding="utf-8-sig")
     manual = html.unescape((RAIZ / "Instalacao MCP SQL CEOSoftware.html").read_text(encoding="utf-8"))
     separado = manual[manual.index('id="p0-procedure"'):]
@@ -129,7 +131,7 @@ def test_sql_so_da_procedure_no_manual_e_igual_ao_do_script():
     def corpo(texto):
         return re.sub("'+", "'", re.search(padrao, texto, re.S).group(0))
 
-    assert corpo(separado) == corpo(script)
+    assert corpo(separado) == corpo(script) == re.sub("'+", "'", procedure_acesso.SQL_CRIAR)
     assert "GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura" in separado
     assert not re.search(r"PASSWORD|(CREATE|ALTER) (LOGIN|USER)", separado)
 

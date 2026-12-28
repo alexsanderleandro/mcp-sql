@@ -5,6 +5,25 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 3 — 28/12/2026
+
+### Incluído
+- O instalador cria a procedure `dbo.mcpUsuarioAcesso` onde ela faltar. No final de toda execução, também quando só atualiza o programa, ele confere a base de cada perfil (`configurar.py --criar-procedure`, `mcpsql/procedure_acesso.py`).
+  - Usa o usuário do Windows, se ele for administrador do SQL Server ou dono da base. Senão, pede uma conta administradora uma vez por servidor (Enter = `sa`, N = deixar para depois). A senha não é gravada.
+  - Só a base do perfil é alterada, e só com esta procedure, numa transação. Contas e senhas não mudam, e as contas do MCP continuam sem permissão para criar nada.
+  - Depois de criar, executa a procedure com a conta de leitura e avisa se o usuário do ERP do perfil vai ficar bloqueado.
+  - Perfil instalado com `-NaoExigirGerente` não entra, porque não usa a conferência diária.
+  - `-SemProcedure` desliga o passo. Evento `procedure_criada` no log.
+- `tests/test_procedure_acesso.py`; o teste das cópias da procedure compara também a do programa.
+
+### Modificado
+- Avisos de "falta a procedure" (app e instalador): orientam rodar o instalador de novo, e não mais o `criar_logins_csagente.sql`, que redefine as senhas das contas.
+
+### Documentação
+- Guia do analista (Passo 0, Passo 5 e problemas), README e `docs/INTERNO_licenca.md` explicam a criação pelo instalador.
+
+---
+
 ## 26.12.28 rev. 2 — 28/12/2026
 
 ### Documentação

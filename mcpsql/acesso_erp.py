@@ -7,7 +7,7 @@ em cada dia: se o supervisor tirar a permissão ou inativar o usuário no ERP, o
 dia seguinte (ou na hora, se o aplicativo for aberto de novo).
 
 A conta de leitura (csagente_leitura) não lê a tabela Usuarios. A conferência usa a procedure
-dbo.mcpUsuarioAcesso, criada pelo criar_logins_csagente.sql: ela roda como dono e devolve só Inativo, Gerente e
+dbo.mcpUsuarioAcesso, criada pelo criar_logins_csagente.sql ou pelo instalador (mcpsql/procedure_acesso.py): ela roda como dono e devolve só Inativo, Gerente e
 UsuarioMCP do código pedido (UsuarioMCP NULL se a base não tiver a UsuariosConfiguracaoVariavel: aí só o gerente
 passa).
 
@@ -67,7 +67,7 @@ def consultar(conn: pyodbc.Connection, codusuario: int, usuario_erp: str) -> Res
         if not any(codigo in str(e) for codigo in _ERROS_SEM_PROCEDURE):
             raise
         texto = (f"a conferência diária do usuário do ERP está desligada nesta base: falta a procedure {PROCEDURE}. "
-                 "Peça à TI para rodar de novo o criar_logins_csagente.sql no servidor SQL.")
+                 "Peça à TI para rodar o instalador do MCP SQL de novo: ele cria a procedure.")
         return Resultado(True, SEM_PROCEDURE, texto, aviso=f"Aviso do MCP SQL: {texto}")
     quem = f"o usuário do ERP {usuario_erp}"
     if row is None:

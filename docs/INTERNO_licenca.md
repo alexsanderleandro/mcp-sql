@@ -83,6 +83,7 @@ Além da licença (que lista os usuários), o usuário do ERP de cada perfil pre
   - Usuário negado: as ferramentas de consulta respondem que o MCP está indisponível e orientam pedir a liberação ao supervisor. A conferência é refeita a cada 5 minutos, então a liberação no ERP vale sem reabrir o aplicativo.
   - Sem a procedure, ou com o banco fora do ar: o MCP continua liberado e avisa.
 - **A procedure:** o `criar_logins_csagente.sql` cria a `dbo.mcpUsuarioAcesso` em cada base e dá EXECUTE à `csagente_leitura`.
+  - O instalador confere as bases dos perfis no final de toda execução e cria a procedure onde faltar (`configurar.py --criar-procedure`, `mcpsql/procedure_acesso.py`). Usa o usuário do Windows, se for administrador do SQL Server, ou uma conta administradora digitada na hora, que não é gravada. Evento `procedure_criada` no log.
   - Ela roda como dono e devolve só `Inativo`, `Gerente` e `UsuarioMCP` do código pedido, então a conta de leitura continua sem ler a `Usuarios`.
   - `UsuarioMCP` vem NULL enquanto o ERP não tem o campo; nesse caso só o gerente passa.
   - O prefixo é `mcp`, e não `cssp`, porque a atualização do ERP apaga as procedures `cssp`.

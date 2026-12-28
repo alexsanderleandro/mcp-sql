@@ -47,6 +47,7 @@
     .\instalar.ps1 -VersaoPython 3.13.14       # versao do Python baixada quando a maquina nao tiver
     .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"  # copia a licenca
     .\instalar.ps1 -SomenteConfigurar -Perfil matriz    # reconfigura (ou cria) o perfil "matriz"
+    .\instalar.ps1 -SemProcedure               # nao confere nem cria a dbo.mcpUsuarioAcesso no final
 
   Perfis: cada perfil e uma base (servidor/banco) que o usuario do Windows consulta pela IA, com um nome dado
   na instalacao, mesmo quando e um so (ex.: matriz). Configuracao em config_<nome>.json, base do formulario
@@ -68,6 +69,7 @@ param(
     [switch]$NaoFecharClaude,
     [switch]$SemCodex,
     [switch]$SemAntigravity,
+    [switch]$SemProcedure,
     [string]$Perfil = "",
     [string]$NomeServidorMcp = "mcp-sql-ceosoftware",
     [string]$VersaoPython = "3.13.14"
@@ -1411,7 +1413,7 @@ if ($perfisExtras.Count -gt 0) {
         Write-Host ""
         Write-Host "=== Perfil $p ($n de $($perfisExtras.Count + 1)) ===" -ForegroundColor Cyan
         $argsFilho = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath,
-                       "-SomenteConfigurar", "-Perfil", $p, "-NaoFecharClaude")
+                       "-SomenteConfigurar", "-Perfil", $p, "-NaoFecharClaude", "-SemProcedure")  # a procedure e conferida uma vez, no fim
         foreach ($opcao in @("NaoExigirGerente", "SemFormulario", "SemClaudeCode", "SemClaudeDesktop", "SemCodex", "SemAntigravity")) {
             if ((Get-Variable $opcao -ValueOnly)) { $argsFilho += "-$opcao" }
         }
@@ -1423,6 +1425,22 @@ if ($perfisExtras.Count -gt 0) {
             Write-Host "AVISO: o perfil '$p' nao foi concluido. Para refazer: .\instalar.ps1 -SomenteConfigurar -Perfil $p" -ForegroundColor Yellow
             $script:avisos++
         }
+    }
+}
+
+# Procedure dbo.mcpUsuarioAcesso (conferencia diaria do usuario do ERP): conferida nas bases de todos os perfis deste
+# usuario, tambem quando so atualiza o programa, e criada onde faltar. As contas do MCP nao podem criar nada: usa o
+# usuario do Windows ou uma conta administradora digitada na hora (nao gravada).
+if (-not $SemProcedure -and (Get-PerfisExistentes).Count -gt 0) {
+    Write-Host "Conferindo a procedure da conferencia diaria do usuario do ERP..." -ForegroundColor Cyan
+    $ErrorActionPreference = "Continue"
+    & $venvPython "configurar.py" "--criar-procedure"
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($codigo -ne 0) {
+        Write-Host "AVISO: a conferencia diaria do usuario do ERP nao esta ativa em todas as bases (veja acima). Para tentar" -ForegroundColor Yellow
+        Write-Host "de novo:  .\.venv\Scripts\python.exe configurar.py --criar-procedure" -ForegroundColor Yellow
+        $script:avisos++
     }
 }
 

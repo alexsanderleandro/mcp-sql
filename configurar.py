@@ -32,6 +32,9 @@ Outros usos:
                                              por minuto; 0 = sem limite), sem refazer o login
   python configurar.py --limite-exportacao 200000   muda o teto de linhas de uma planilha exportada para o
                                              Excel (0 = sem exportação), sem refazer o login
+  python configurar.py --criar-procedure     confere em cada perfil (ou no --perfil) a dbo.mcpUsuarioAcesso, da
+                                             conferência diária do usuário do ERP, e a cria onde faltar. O
+                                             instalar.ps1 roda isto no final. Código de saída 3 se ficou faltando
 
 Ao final da configuração, a licença é validada de novo. Sem o arquivo .key ou sem resposta da CSAPI, não dá para
 conferir no passo 3: a configuração é gravada mesmo assim, mas o MCP fica indisponível nos aplicativos de IA até a
@@ -56,8 +59,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pyodbc
 
-from mcpsql import cofre, configuracao, erp, licenca, permissoes, uso
-from mcpsql.conexao import conectar, ler_cslogin, problemas_conta_leitura
+from mcpsql import acesso_erp, cofre, configuracao, erp, licenca, permissoes, procedure_acesso, uso
+from mcpsql.conexao import conectar, ler_cslogin, mensagem_falha_conexao, problemas_conta_leitura
 from mcpsql.configuracao import (
     BANCO_VALIDO, SEPARADOR_NOMES, SERVIDOR_VALIDO, Conexao, Configuracao, ConfiguracaoInvalida, Regras, Sessao,
 )
@@ -185,6 +188,8 @@ def _argumentos() -> argparse.Namespace:
     p.add_argument("--testar", action="store_true", help="testa a configuração atual e sai")
     p.add_argument("--zerar-limite", action="store_true",
                    help="zera a contagem de uso de hoje (libera na hora quem atingiu o limite diário) e sai")
+    p.add_argument("--criar-procedure", action="store_true",
+                   help="cria a dbo.mcpUsuarioAcesso nas bases dos perfis onde ela faltar (pede uma conta administradora) e sai")
     g = p.add_argument_group("base")
     g.add_argument("--servidor")
     g.add_argument("--banco")
@@ -503,6 +508,134 @@ def _testar(caminho: Path, perfil: str) -> None:
         sys.exit(2)
 
 
+def _bases_sem_procedure(perfis: Sequence[str]) -> Tuple[List[Tuple[Configuracao, str]], bool]:
+    """Bases dos perfis em que falta a dbo.mcpUsuarioAcesso, uma vez cada: (configuração do perfil, usuário da conta
+    de leitura na base). O segundo valor diz se todas as bases puderam ser conferidas.
+
+    Perfil instalado com -NaoExigirGerente não usa a conferência diária: não entra.
+    """
+    faltam: List[Tuple[Configuracao, str]] = []
+    vistas, todas = set(), True
+    for perfil in perfis:
+        nome = perfil or "sem nome"
+        try:
+            cfg = configuracao.carregar(configuracao.caminho_padrao(perfil))
+            c = cfg.conexao
+            chave = (c.servidor.lower(), c.banco.lower())
+            if not cfg.sessao.exigir_gerente or chave in vistas:
+                continue
+            vistas.add(chave)
+            with closing(conectar(c, c.usuario, cfg.senha_leitura(), 30)) as conn:
+                falta, usuario = procedure_acesso.falta(conn)
+        except ConfiguracaoInvalida as e:
+            print(f"AVISO: perfil {nome} não conferido: {e}")
+            todas = False
+            continue
+        except pyodbc.Error as e:
+            print(f"AVISO: perfil {nome} não conferido: {mensagem_falha_conexao(e, c.servidor, c.banco) or e}")
+            todas = False
+            continue
+        if falta:
+            faltam.append((cfg, usuario))
+    return faltam, todas
+
+
+def _conectar_admin(conexao: Conexao) -> Optional[pyodbc.Connection]:
+    """Conexão com uma conta que pode criar a procedure: a do Windows de quem instala ou, se ela não puder, uma conta
+    SQL digitada (a senha não é gravada). None se quem instala deixar para depois."""
+    try:
+        conn = conectar(conexao, None, None, 30, somente_leitura=False)
+        if procedure_acesso.pode_criar(conn, conexao.banco):
+            return conn
+        conn.close()
+    except pyodbc.Error:
+        pass  # o usuário do Windows não entra neste servidor: segue com a conta SQL
+    print("Para criar agora, informe uma conta administradora do SQL Server (ex.: sa). A senha não será gravada.")
+    print("Para deixar para depois, digite N no lugar da conta.")
+    conta = "sa"
+    for tentativa in range(1, TENTATIVAS_SENHA + 1):
+        conta = _perguntar("Conta administradora", conta)
+        if conta.upper() == "N":
+            return None
+        senha = _ler_senha(f"Senha da conta SQL '{conta}' (não será gravada): ")
+        resta = f" (tentativa {tentativa + 1} de {TENTATIVAS_SENHA})" if tentativa < TENTATIVAS_SENHA else ""
+        if not senha:
+            print(f"Senha vazia.{resta}")
+            continue
+        try:
+            conn = conectar(conexao, conta, senha, 30, somente_leitura=False)
+        except pyodbc.Error as e:
+            if not _erro_login(e):
+                print(f"Não foi possível conectar: {mensagem_falha_conexao(e, conexao.servidor, conexao.banco) or e}")
+                return None
+            print(f"O servidor recusou a conta '{conta}'. Confira a conta e a senha.{resta}")
+            continue
+        finally:
+            senha = ""
+        if procedure_acesso.pode_criar(conn, conexao.banco):
+            return conn
+        conn.close()
+        print(f"A conta '{conta}' não é administradora do servidor nem dona da base {conexao.banco}.{resta}")
+    return None
+
+
+def _executar_procedure(cfg: Configuracao) -> acesso_erp.Resultado:
+    """Executa a procedure nova com a conta de leitura, como o app faz na primeira pergunta do dia."""
+    c = cfg.conexao
+    with closing(conectar(c, c.usuario, cfg.senha_leitura(), 30)) as conn:
+        return acesso_erp.consultar(conn, cfg.sessao.codusuario, cfg.sessao.usuario_erp)
+
+
+def _criar_procedures(perfil: str) -> None:
+    """--criar-procedure: cria a dbo.mcpUsuarioAcesso nas bases dos perfis (ou só do --perfil) onde ela faltar.
+
+    Encerra com código 3 se alguma base ficou sem a procedure ou não pôde ser conferida.
+    """
+    faltam, completo = _bases_sem_procedure([perfil] if perfil else configuracao.perfis_configurados())
+    if not faltam:
+        if completo:
+            print("OK: a conferência diária do usuário do ERP está ativa nas bases dos perfis.")
+            return
+        sys.exit(3)
+    log = criar_log_auditoria(destinos_log_padrao())
+    por_servidor: Dict[str, List[Tuple[Configuracao, str]]] = {}
+    for item in faltam:
+        por_servidor.setdefault(item[0].conexao.servidor.lower(), []).append(item)
+    for itens in por_servidor.values():
+        servidor = itens[0][0].conexao.servidor
+        bases = ", ".join(cfg.conexao.banco for cfg, _ in itens)
+        print(f"\nFalta a procedure {acesso_erp.PROCEDURE} em {servidor}: {bases}.")
+        print("Ela confere a cada dia se o usuário do ERP continua liberado para o MCP.")
+        conn = _conectar_admin(itens[0][0].conexao)
+        if conn is None:
+            completo = False
+            print(f"AVISO: procedure não criada em {servidor}. O MCP funciona, mas sem a conferência diária. Para criar "
+                  "depois, rode o instalador de novo ou o SQL da procedure (Passo 0 do guia de instalação).")
+            continue
+        with closing(conn):
+            for cfg, usuario in itens:
+                banco = cfg.conexao.banco
+                try:
+                    procedure_acesso.criar(conn, banco, usuario)
+                    r = _executar_procedure(cfg)
+                except (pyodbc.Error, ConfiguracaoInvalida) as e:
+                    completo = False
+                    print(f"AVISO: não foi possível criar ou conferir a procedure em {banco}: {e}")
+                    continue
+                if r.motivo == acesso_erp.SEM_PROCEDURE:
+                    completo = False
+                    print(f"AVISO: a procedure foi criada em {banco}, mas a conta de leitura não consegue executá-la.")
+                    continue
+                print(f"OK: procedure criada em {banco}.")
+                if not r.liberado:
+                    print(f"AVISO: com a conferência ativa, o MCP vai parar neste perfil: {r.mensagem}")
+                log.info("%s %s", "procedure_criada", json.dumps(
+                    {"servidor": servidor, "banco": banco, "procedure": acesso_erp.PROCEDURE,
+                     "windows": f"{os.getenv('USERDOMAIN', '')}\\{getpass.getuser()}"}, ensure_ascii=False))
+    if not completo:
+        sys.exit(3)
+
+
 def _empresas_anteriores(caminho: Path) -> List[str]:
     """Códigos das empresas da configuração que já existe neste perfil (o Enter mantém na instalação complementar)."""
     try:
@@ -655,6 +788,8 @@ def main() -> None:
         return _mostrar(caminho, a.perfil)
     if a.testar:
         return _testar(caminho, a.perfil)
+    if a.criar_procedure:
+        return _criar_procedures(a.perfil)
     if a.zerar_limite or a.limites is not None or a.limite_minuto is not None or a.limite_exportacao is not None:
         return _ajustar_limites(caminho, a)
 

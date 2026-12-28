@@ -210,8 +210,8 @@ def problemas_conta_leitura(conn: pyodbc.Connection, tabelas_bloqueadas: Iterabl
     acesso = cur.execute("SELECT HAS_PERMS_BY_NAME(?, 'OBJECT', 'EXECUTE')", (f"dbo.{PROCEDURE_ACESSO}",)).fetchone()
     if not acesso or acesso[0] != 1:
         avisos.append(f"falta a procedure dbo.{PROCEDURE_ACESSO} (ou o EXECUTE nela): o app não confere a cada dia se "
-                      "o usuário do ERP continua gerente ou usuário do MCP. Rode de novo o script "
-                      "criar_logins_csagente.sql neste servidor")
+                      "o usuário do ERP continua gerente ou usuário do MCP. O instalador cria a procedure no final; "
+                      "se ela continuar faltando, rode o SQL da procedure (Passo 0 do guia de instalação)")
 
     return Diagnostico(tuple(graves), tuple(avisos))
 

@@ -61,7 +61,7 @@ def test_sem_procedure_libera_com_aviso(erro):
     """Script antigo (procedure ausente ou sem EXECUTE): continua liberado e avisa o que fazer."""
     r = acesso_erp.consultar(_Conn(erro=erro), 7, "ANA")
     assert r.liberado and r.motivo == acesso_erp.SEM_PROCEDURE
-    assert "criar_logins_csagente.sql" in r.aviso
+    assert "rodar o instalador" in r.aviso
 
 
 def test_outro_erro_do_banco_sobe():
