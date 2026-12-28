@@ -17,14 +17,19 @@ Atualização: a CEOSoftware publica uma versão nova no CSLicenca (Neon). Na ve
 manda a versão que tem (perguntas_versao) e, se a CSAPI devolver uma maior (perguntas_atualizadas), regrava o
 perguntas.json. A regravação troca o conteúdo no lugar, como a dos .key: na pasta comum os usuários só alteram
 o conteúdo do arquivo (não apagam nem renomeiam). Uma lista inválida é recusada inteira e a atual continua.
+O número publicado é o maior entre a última versão publicada + 1 e o `versao` do arquivo: ao mudar o conteúdo,
+suba o `versao` de perguntas_padrao.json, para o pacote e o Neon terem o mesmo número (o MCP só aceita versão
+maior que a sua, e a instalação grava na máquina o número do pacote).
 
 Formato (as mesmas regras valem na publicação pelo CSLicenca):
-  {"versao": 3, "atualizado_em": "2026-12-22", "perguntas": [
+  {"versao": 3, "atualizado_em": "2026-12-22 10:30", "perguntas": [
      {"id": "vendas_mes_vendedor", "titulo": "Vendas do mês por vendedor", "categoria": "Vendas",
       "area": "vendas", "texto": "Mostre o total vendido em {periodo} por vendedor...",
       "argumentos": [{"nome": "periodo", "descricao": "Mês (ex.: 12/2026)", "obrigatorio": false,
                       "padrao": "o mês atual"}]}]}
   `area` (opcional) é a chave de mcpsql/areas_erp.json: a pergunta some para quem não tem a área no ERP.
+  `atualizado_em` (opcional) é a data e a hora da última mudança na lista (AAAA-MM-DD HH:MM). Serve para conferir
+  se o arquivo é o mesmo já publicado; listas antigas, só com a data, continuam válidas.
 
 Segmentos (opcional): o ramo de atividade do cliente vem na licença (CSLicenca, SEGMENTOS_CSAGENTE). A lista
 pode descrever cada segmento no topo e marcar perguntas do ramo:

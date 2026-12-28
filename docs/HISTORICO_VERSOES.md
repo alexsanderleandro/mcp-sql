@@ -5,6 +5,19 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 9 — 28/12/2026
+
+### Modificado
+- Perguntas prontas: o `atualizado_em` do `perguntas_padrao.json` passa a ter data e hora (AAAA-MM-DD HH:MM), para conferir com a data e a hora da publicação no CSLicenca. Listas antigas, só com a data, continuam válidas.
+- A descrição do formato explica a numeração: o número publicado é o maior entre a última versão publicada + 1 e o `versao` do arquivo, que deve subir a cada mudança no conteúdo (CSLicenca 26.12.28 rev. 1).
+
+### Testes
+- Novo teste: o arquivo do pacote precisa trazer data e hora no `atualizado_em`.
+
+O programa (MCP) é o mesmo da rev. 8, e as perguntas também.
+
+---
+
 ## 26.12.28 rev. 8 — 28/12/2026
 
 ### Incluído

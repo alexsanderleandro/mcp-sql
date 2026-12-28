@@ -1,6 +1,7 @@
 """Testes das perguntas prontas: formato, lista em uso, atualização vinda da CSAPI, filtro por área e aviso."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,11 @@ def test_pacote_traz_lista_valida_com_areas_do_dicionario():
     dados = json.loads(perguntas.PADRAO.read_text(encoding="utf-8"))
     cat = perguntas.validar(dados, permissoes.carregar_areas().keys())
     assert cat.versao >= 1 and cat.perguntas
+
+
+def test_pacote_traz_data_e_hora_da_ultima_mudanca():
+    dados = json.loads(perguntas.PADRAO.read_text(encoding="utf-8"))
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", dados.get("atualizado_em") or "")
 
 
 def test_validar_aceita_e_usa_categoria_geral():
