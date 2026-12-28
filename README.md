@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.28 rev. 7
+> Versão: 26.12.28 rev. 8
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -22,7 +22,7 @@ O servidor é o mesmo para todos: MCP local via stdio, com as mesmas barreiras d
   - um arquivo inválido (TOML ou JSON quebrado) não é alterado: o instalador avisa.
 - **Arquivo de versões antigas do Antigravity:** se existir `.gemini\antigravity\mcp_config.json`, ele também é atualizado.
 - **Codex:** o registro já sai com `startup_timeout_sec = 30` e `tool_timeout_sec = 120`. O padrão do Codex (10 s para iniciar) pode não bastar num TS carregado.
-- **Só alguns aplicativos:** `.\instalar.ps1 -SemCodex -SemAntigravity` (ou `-SemClaudeCode`, `-SemClaudeDesktop`).
+- **Só alguns aplicativos:** `.\instalar.cmd -SemCodex -SemAntigravity` (ou `-SemClaudeCode`, `-SemClaudeDesktop`).
 - **Auditoria:** o log registra qual aplicativo fez cada chamada (campo `cliente`, com o nome que o próprio aplicativo informa ao conectar).
 
 Para registrar à mão (ex.: o arquivo estava inválido), use o caminho do Python do `.venv` e do `servidor_sql.py` da instalação:
@@ -52,7 +52,7 @@ tool_timeout_sec = 120
 
 O MCP só fica disponível, em qualquer aplicativo de IA, com uma **licença do CSAgente do tipo `Anthropic/OpenAI/Google`**, gerada pelo CSLicenca (aba Licença CSAgente). A licença precisa estar **ativa e na validade**, incluir o **CNPJ de cada empresa configurada** e o **usuário do ERP** que fez o login no `configurar.py`.
 
-- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.ps1 -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível e regravável por todos os usuários da máquina ou do TS (para a atualização automática, abaixo). O `instalar.ps1` libera essa gravação também nos `.key` que já estão na pasta, a cada execução.
+- **Onde fica:** o arquivo `.key` vai para `C:\CEOSoftware\mcp-ceosoftware`. Para copiar com as permissões certas, use o `-Licenca` já na instalação (passo 4 do "Passo a passo") ou, depois dela, `.\instalar.cmd -SomenteConfigurar -Licenca "<caminho do .key>"`: a licença fica legível e regravável por todos os usuários da máquina ou do TS (para a atualização automática, abaixo). O `instalar.ps1` libera essa gravação também nos `.key` que já estão na pasta, a cada execução.
 - **Como é validada:** online, pela CSAPI (`POST /csagente/validar-licenca`). A requisição leva também a versão do programa e o perfil (nome, servidor SQL e banco), que a CSAPI registra para o painel do CSLicenca; eles nunca mudam o resultado da licença. A CSAPI confere no banco se a licença existe, se o token é o atual, se está ativa, se está na validade e se o usuário está na lista. O token é assinado com a `MASTER_KEY` do CSLicenca, e essa chave não vai para a máquina do cliente: quem tem a chave para conferir a assinatura também consegue gerar licenças.
 - **Atualização automática do `.key`:** cada gravação da licença no CSLicenca gera um token novo. Quando o `.key` da máquina tem um token anterior da mesma licença (substituído há até 180 dias), a CSAPI valida a licença atual e devolve o token novo, e o mcp-sql regrava o `.key` sozinho com os dados atuais (CNPJs, usuários, validade). Um CNPJ incluído na licença também entra assim, sem copiar arquivo. Se o usuário do Windows não puder gravar o arquivo, o MCP funciona do mesmo jeito e avisa para rodar o `instalar.ps1` com quem copiou a licença. Requer a `migration_csagente_v3.sql` do CSLicenca no banco.
 - **Quando:** cada vez que o aplicativo de IA abre (ele inicia o servidor MCP) e de novo quando o dia vira com o aplicativo aberto.
@@ -66,7 +66,7 @@ Motivos de recusa e o que fazer. Eles aparecem no final do `instalar.ps1`, no `c
 
 | Motivo | O que significa | O que fazer |
 |---|---|---|
-| `licenca_expirada` | a validade venceu | pedir a renovação e copiar o `.key` novo com `.\instalar.ps1 -SomenteConfigurar -Licenca "<arquivo .key>"` |
+| `licenca_expirada` | a validade venceu | pedir a renovação e copiar o `.key` novo com `.\instalar.cmd -SomenteConfigurar -Licenca "<arquivo .key>"` |
 | `usuario_nao_autorizado` | o usuário do ERP não está na licença | pedir à CEOSoftware para incluir o usuário |
 | `token_invalido` | `.key` antigo demais (token substituído há mais de 180 dias, ou licença recriada sem nenhum CNPJ em comum), alterado ou não cadastrado na CSAPI. Sem o API_TOKEN, a CSAPI não diz qual dos três, para não revelar quais CNPJs têm licença | pedir a licença atualizada e copiá-la |
 | `licenca_desativada` | a licença foi desativada no CSLicenca | falar com a CEOSoftware |
@@ -122,13 +122,13 @@ Faça tudo logado no Windows com o usuário que vai usar a IA, num PowerShell co
 4. **Instalar**, já copiando a licença para a pasta comum:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
+   .\instalar.cmd -Licenca "C:\CEOSoftware\Licenca_CSAgente_<EMPRESA>_Anthropic-OpenAI-Google.key"
    ```
 
    Num TS, a licença só precisa ser copiada uma vez por máquina. Os outros usuários fazem os passos 2 a 6 e rodam o instalador sem o `-Licenca`:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+   .\instalar.cmd
    ```
 5. **Responder** quantos perfis serão instalados (Enter = 1; um por servidor/banco, ver "Vários servidores e bancos") e o nome de cada um (ex.: `matriz`), o formulário (servidor e banco) e as perguntas do console (senhas, usuário do ERP e empresa). No final aparece "Licença liberada". Com mais de um perfil, o formulário e as perguntas se repetem para cada um. Os detalhes estão em "O que o instalador faz".
 6. **Conferir** a conexão, as permissões e a licença:
@@ -164,24 +164,24 @@ Outros comandos:
 
 | Para | Comando |
 |---|---|
-| Trocar empresa ou base de um perfil | `.\instalar.ps1 -SomenteConfigurar -Perfil matriz` (abre o formulário de novo; sem `-Perfil`, pergunta qual) |
-| Mais perfis, depois da instalação | `.\instalar.ps1` (mostra os perfis que já existem e pergunta quantos novos) ou `.\instalar.ps1 -SomenteConfigurar -Perfil <nome novo>` (ver "Vários servidores e bancos") |
-| Copiar a licença para a pasta comum | `.\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
-| Instalar sem formulário (automatizado) | `.\instalar.ps1 -Servidor "SRV\INST" -Banco "ERP"` |
-| Tudo no console (ex.: sessão remota sem tela) | `.\instalar.ps1 -SemFormulario` |
+| Trocar empresa ou base de um perfil | `.\instalar.cmd -SomenteConfigurar -Perfil matriz` (abre o formulário de novo; sem `-Perfil`, pergunta qual) |
+| Mais perfis, depois da instalação | `.\instalar.cmd` (mostra os perfis que já existem e pergunta quantos novos) ou `.\instalar.cmd -SomenteConfigurar -Perfil <nome novo>` (ver "Vários servidores e bancos") |
+| Copiar a licença para a pasta comum | `.\instalar.cmd -SomenteConfigurar -Licenca "C:\CEOSoftware\Licenca_CSAgente_EMPRESA_Anthropic-OpenAI-Google.key"` |
+| Instalar sem formulário (automatizado) | `.\instalar.cmd -Servidor "SRV\INST" -Banco "ERP"` |
+| Tudo no console (ex.: sessão remota sem tela) | `.\instalar.cmd -SemFormulario` |
 | Só criar a procedure da conferência diária onde faltar | `.\.venv\Scripts\python.exe configurar.py --criar-procedure` (o instalador já faz isto no final; `-SemProcedure` desliga) |
-| Não encerrar o Claude Desktop no final | `.\instalar.ps1 -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
-| Não registrar no Codex ou no Antigravity | `.\instalar.ps1 -SemCodex` / `-SemAntigravity` |
+| Não encerrar o Claude Desktop no final | `.\instalar.cmd -NaoFecharClaude` (vale também no `desinstalar.ps1`) |
+| Não registrar no Codex ou no Antigravity | `.\instalar.cmd -SemCodex` / `-SemAntigravity` |
 | Ver a configuração de um perfil | `.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz` |
 | Testar conexão, permissões e licença | `.\.venv\Scripts\python.exe configurar.py --testar --perfil matriz` |
 | Liberar quem atingiu o limite diário de consultas | `.\.venv\Scripts\python.exe configurar.py --zerar-limite --perfil matriz` (ver camada 7a em "Segurança em camadas") |
 | Mudar o teto de uso | `.\.venv\Scripts\python.exe configurar.py --limites 50000 --perfil matriz` (`--limite-minuto N` para consultas por minuto; 0 = sem limite) |
 | Mudar o limite da planilha do Excel | `.\.venv\Scripts\python.exe configurar.py --limite-exportacao 200000 --perfil matriz` (0 = sem planilha) |
-| Aceitar usuários que não são gerentes nem usuários do MCP | `.\instalar.ps1 -NaoExigirGerente` |
-| Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.ps1 -VersaoPython 3.13.14` |
+| Aceitar usuários que não são gerentes nem usuários do MCP | `.\instalar.cmd -NaoExigirGerente` |
+| Outra versão do Python a baixar, quando a máquina não tiver | `.\instalar.cmd -VersaoPython 3.13.14` |
 | Regras das consultas (modo estrito, tabelas globais...) | `configurar.py --help` |
 
-Se a política de execução do Windows recusar o `.\instalar.ps1`, use a forma do passo a passo, com os mesmos parâmetros: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar`.
+O atalho `.\instalar.cmd` evita o erro de política de execução do PowerShell (ele chama o `instalar.ps1` com `-ExecutionPolicy Bypass` e repassa os mesmos parâmetros). Se até o `.cmd` for recusado, rode direto: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1`, com os mesmos parâmetros.
 
 **Encerramento do Claude Desktop:** os dois scripts encerram só os processos do Claude Desktop (`...\WindowsApps\Claude_*\app\Claude.exe` ou `%LOCALAPPDATA%\AnthropicClaude\`), e só na sessão do Windows atual. Não usam `taskkill /IM claude.exe`, porque o Claude Code (CLI e extensão do VS Code) também se chama `claude.exe` e as sessões abertas seriam derrubadas. As sessões do Claude Code já abertas continuam rodando: o servidor aparece (ou some) nas próximas sessões.
 
@@ -201,7 +201,7 @@ Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores n
 **Na instalação:** logo no início, o instalador pergunta quantos perfis serão instalados (Enter = 1) e o **nome de cada um**, mesmo quando é um só (até 24 letras minúsculas, números, `-` ou `_`, ex.: `matriz`, `filial-sp`). Cada perfil aparece nos aplicativos como `mcp-sql-ceosoftware-<nome>`.
 - **Ordem:** o 1º é configurado primeiro. No final, o instalador configura os outros, um de cada vez, com o mesmo formulário (servidor e banco), o login do ERP, a empresa e a senha da conta de leitura daquele servidor.
 - **Rodar de novo** (atualização ou mais perfis): o instalador mostra os perfis que já existem e **não os altera**. Ele pergunta quantos perfis **novos** instalar: 0 só atualiza o programa; com 2, por exemplo, pede os 2 nomes novos e configura só eles.
-- **Reconfigurar um perfil** (trocar empresa, base, senha ou aplicar uma regra nova, como o limite de resposta): `.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`. Sem `-Perfil`, ele pergunta qual. Na escolha das empresas, Enter mantém as atuais do perfil; para incluir uma, digite as atuais e a nova. A licença de cada empresa escolhida é conferida na CSAPI antes de gravar: a que estiver fora da licença (ou com o usuário fora dela) não entra.
+- **Reconfigurar um perfil** (trocar empresa, base, senha ou aplicar uma regra nova, como o limite de resposta): `.\instalar.cmd -SomenteConfigurar -Perfil <nome>`. Sem `-Perfil`, ele pergunta qual. Na escolha das empresas, Enter mantém as atuais do perfil; para incluir uma, digite as atuais e a nova. A licença de cada empresa escolhida é conferida na CSAPI antes de gravar: a que estiver fora da licença (ou com o usuário fora dela) não entra.
 
 | | Perfil `matriz` |
 |---|---|
@@ -210,7 +210,7 @@ Quando o usuário precisa consultar mais de uma base, por exemplo 3 servidores n
 | Última validação da licença | `licenca_matriz.json` |
 | Servidor e banco do formulário | `C:\CEOSoftware\mcp-ceosoftware\instalacao_matriz.json` |
 
-**Instalações anteriores à 26.12.16 rev. 2** podem ter um perfil sem nome: `mcp-sql-ceosoftware`, com `config.json`, `licenca.json` e `instalacao.json`. Ele continua funcionando e aparece na lista como "sem nome". Para reconfigurá-lo, use `.\instalar.ps1 -SomenteConfigurar` sem `-Perfil`.
+**Instalações anteriores à 26.12.16 rev. 2** podem ter um perfil sem nome: `mcp-sql-ceosoftware`, com `config.json`, `licenca.json` e `instalacao.json`. Ele continua funcionando e aparece na lista como "sem nome". Para reconfigurá-lo, use `.\instalar.cmd -SomenteConfigurar` sem `-Perfil`.
 
 **Pontos a saber:**
 - **Licença:** o `.key` precisa incluir o CNPJ da empresa escolhida em cada perfil. Pode ser um arquivo com vários CNPJs ou vários arquivos na pasta. O usuário do ERP precisa estar na licença e existir no banco de cada perfil.
@@ -311,10 +311,10 @@ O instalador só aplica as permissões em itens que ainda herdam permissões. Aj
 Rode na máquina, com o usuário que usava a IA:
 
 ```powershell
-.\desinstalar.ps1                 # pede confirmação
-.\desinstalar.ps1 -RemoverLogs    # apaga também os logs de acesso do usuário
-.\desinstalar.ps1 -RemoverPasta   # apaga também a pasta de instalação
-.\desinstalar.ps1 -Perfil matriz  # remove só o perfil matriz (o programa e os outros perfis ficam)
+.\desinstalar.cmd                 # pede confirmação
+.\desinstalar.cmd -RemoverLogs    # apaga também os logs de acesso do usuário
+.\desinstalar.cmd -RemoverPasta   # apaga também a pasta de instalação
+.\desinstalar.cmd -Perfil matriz  # remove só o perfil matriz (o programa e os outros perfis ficam)
 ```
 
 As planilhas e os dashboards (`Documentos\CEOSoftware\Exportacoes`) são do usuário e nunca são apagados.
@@ -341,7 +341,7 @@ O script **não** remove:
 - o Python e o driver ODBC, que podem ser usados por outros programas, como o ERP. Se o Python foi instalado pelo `instalar.ps1`, ele fica só no perfil do usuário e pode ser removido em Configurações > Aplicativos, sem administrador;
 - os logins `csagente_*` do SQL Server, que são compartilhados com o CSAgente e com as outras máquinas.
 
-Com o PowerShell como administrador, `.\desinstalar.ps1 -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code, no Codex e no Antigravity de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
+Com o PowerShell como administrador, `.\desinstalar.cmd -TodosUsuarios -Forcar` apaga a configuração de todos os usuários da máquina. O registro no Claude Code, no Codex e no Antigravity de cada outro usuário continua lá, mas sem configuração e sem `.venv` o servidor deixa de funcionar. Cada usuário pode limpar o próprio registro com `claude mcp remove mcp-sql-ceosoftware --scope user`. O desinstalador também remove o registro com o nome antigo (`sqlserver-ceosoftware`), se existir.
 
 ## Ferramentas e consumo de tokens
 
@@ -362,7 +362,7 @@ Tudo o que as ferramentas devolvem entra no contexto do modelo e é cobrado em t
 - **Números:** valores com fração saem com até 4 casas decimais, as mesmas dos tipos do ERP. Médias e divisões deixam de vir com 10 ou mais casas. Um valor muito pequeno fica com 4 algarismos significativos, para não virar zero.
 - **Cache de prompt:** as instruções e as descrições das ferramentas são fixas para cada usuário, sem data, hora ou contadores. Assim os aplicativos aproveitam o cache de prompt entre as chamadas.
 - **Limite da resposta:** 20.000 caracteres (~5 mil tokens) por resposta. Acima disso, as linhas do fim são cortadas, com o aviso para agregar ou exportar.
-- **Listas grandes:** a IA não traz uma lista de 30 mil linhas para a conversa. Ela diz quantas linhas o resultado tem e oferece a planilha do Excel (`exportar_consulta`), cujas linhas não passam pela IA nem gastam tokens. Na base de teste, a lista de produtos com NCM (34.023 linhas) virou uma planilha de 1,1 MB em 9 segundos. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até o perfil ser reconfigurado (`.\instalar.ps1 -SomenteConfigurar -Perfil <nome>`).
+- **Listas grandes:** a IA não traz uma lista de 30 mil linhas para a conversa. Ela diz quantas linhas o resultado tem e oferece a planilha do Excel (`exportar_consulta`), cujas linhas não passam pela IA nem gastam tokens. Na base de teste, a lista de produtos com NCM (34.023 linhas) virou uma planilha de 1,1 MB em 9 segundos. Configurações gravadas antes da versão 26.12.14 rev. 5 mantêm os 60.000 de antes até o perfil ser reconfigurado (`.\instalar.cmd -SomenteConfigurar -Perfil <nome>`).
 - **Medição:** o log de acesso registra, em `caracteres`, o tamanho de cada resposta do `listar_tabelas`, do `descrever_tabela` e do `consultar_sql`. Para somar por ferramenta (num PowerShell de administrador, para ler os logs de todos os usuários):
 
   ```powershell
@@ -453,7 +453,7 @@ O pacote que vai para o cliente leva só o que roda na máquina dele: sem testes
 ```powershell
 $versao = (Select-String version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value -replace ' rev\. ', '_rev'
 New-Item -ItemType Directory -Force dist | Out-Null
-git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" "Guia do Usuario MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
+git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" "Guia do Usuario MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 desinstalar.cmd instalar.ps1 instalar.cmd requirements.txt servidor_sql.py version.py mcpsql
 Copy-Item "Instalacao MCP SQL CEOSoftware.html", "Guia do Usuario MCP SQL CEOSoftware.html", "Requisitos MCP SQL CEOSoftware.html", "Termo de Licenca de Uso MCP SQL CEOSoftware.html" dist\
 ```
 

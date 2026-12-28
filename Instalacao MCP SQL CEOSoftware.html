@@ -176,7 +176,7 @@
     <li>Troque os dois <code>TROQUE-AQUI</code> por <b>senhas fortes e diferentes entre si</b>. Guarde as duas: a instalação pede as duas senhas.</li>
     <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (N colunas sensíveis protegidas)</code> para cada base do ERP e <code>Concluído.</code> no final.</li>
   </ol>
-  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). <b>Com perfis já instalados, use as mesmas senhas de antes:</b> com outra senha na <code>csagente_leitura</code>, eles param de conectar até serem refeitos com <code>.\instalar.ps1 -SomenteConfigurar -Perfil &lt;nome&gt;</code>, em cada máquina. O CSAgente usa as mesmas contas: atualize também o <code>.env</code> dele. Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa: rode o instalador de novo, que ele cria a procedure sem mexer nas senhas.</div>
+  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). <b>Com perfis já instalados, use as mesmas senhas de antes:</b> com outra senha na <code>csagente_leitura</code>, eles param de conectar até serem refeitos com <code>.\instalar.cmd -SomenteConfigurar -Perfil &lt;nome&gt;</code>, em cada máquina. O CSAgente usa as mesmas contas: atualize também o <code>.env</code> dele. Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa: rode o instalador de novo, que ele cria a procedure sem mexer nas senhas.</div>
 
   <details open>
     <summary>Script SQL (clique para recolher)</summary>
@@ -461,10 +461,11 @@ REVERT;</pre></div>
 
 <section class="card" id="p4">
   <div class="step-head"><div class="num">4</div><h2>Instalar, já copiando a licença</h2></div>
-  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Licenca "C:\CEOSoftware\Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key"</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">.\instalar.cmd -Licenca "C:\CEOSoftware\Licenca_CSAgente_&lt;EMPRESA&gt;_Anthropic-OpenAI-Google.key"</pre></div>
+  <p class="muted">O <code>.\instalar.cmd</code> é um atalho que evita o erro de política de execução do PowerShell; o comando completo equivalente é <code>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</code>, com os mesmos parâmetros.</p>
   <div class="box info"><b class="t">Servidor de terminais (TS)</b>
     A licença só precisa ser copiada <b>uma vez</b> para a máquina. Os demais usuários fazem os passos 2 a 6 e, no passo 4, rodam sem o <code>-Licenca</code>:
-    <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</pre></div>
+    <div class="cmd"><button class="copy">Copiar</button><pre>.\instalar.cmd</pre></div>
   </div>
 </section>
 
@@ -524,7 +525,7 @@ REVERT;</pre></div>
     <li><b>Servidor SQL:</b> num servidor novo, ou num banco novo de um servidor já preparado, rode o script do <a href="#p0">Passo 0</a> nele.</li>
     <li><b>Máquina do usuário:</b> dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA, crie o perfil (troque <code>filial-rj</code> pelo nome do perfil novo):</li>
   </ol>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil filial-rj</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\instalar.cmd -SomenteConfigurar -Perfil filial-rj</pre></div>
   <p>Responda como no <a href="#p5">Passo 5</a>. Os perfis que já existem não são alterados. Não precisa copiar o <code>.key</code> novo: na validação, o MCP recebe a licença atualizada da CSAPI e regrava o <code>.key</code> da pasta comum sozinho (veja <a href="#atualizacao">Atualização automática da licença</a>).</p>
   <p class="muted">Se preferir copiar o <code>.key</code> novo mesmo assim (ou se a licença foi gerada há mais de 180 dias), acrescente <code>-Licenca "C:\CEOSoftware\&lt;arquivo novo&gt;.key"</code> ao comando.</p>
 
@@ -535,7 +536,7 @@ REVERT;</pre></div>
     <li><b>ERP:</b> confira se a empresa está liberada para o usuário (EmpresasAutorizado). Só aparecem na instalação as empresas liberadas para ele.</li>
     <li><b>Máquina do usuário:</b> dentro da pasta <code>mcp-sql</code>, com o usuário do Windows de quem usa a IA, refaça o perfil (troque <code>matriz</code> pelo nome do perfil):</li>
   </ol>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\instalar.cmd -SomenteConfigurar -Perfil matriz</pre></div>
   <p>Responda como no <a href="#p5">Passo 5</a>. Na escolha das empresas, o instalador mostra as atuais do perfil: <b>Enter</b> mantém só as atuais; para incluir a nova, digite os números das atuais e o da nova (ex.: <code>1,3,4</code>). A licença da empresa nova é conferida antes de gravar.</p>
 
   <h3>Excluir um perfil (o cliente não vai mais pagar)</h3>
@@ -543,8 +544,8 @@ REVERT;</pre></div>
     <li><b>Licença (é o que bloqueia):</b> tire do CSLicenca o CNPJ ou o usuário que deixou de ser pago. Na verificação do dia seguinte, o perfil para de funcionar, mesmo que ninguém mexa na máquina. Até lá, continua liberado no máximo até o fim do dia. Não precisa trocar o <code>.key</code> na máquina: nos perfis que continuam, ele é atualizado sozinho.</li>
     <li><b>Máquina do usuário (limpeza):</b> remova o perfil com o usuário do Windows de quem usa a IA. Saem o registro nos aplicativos de IA e a configuração do perfil; o programa e os outros perfis continuam.</li>
   </ol>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil filial-rj</pre></div>
-  <div class="box warn"><b class="t">Antes de tirar um CNPJ da licença</b>Confira se nenhum perfil que continua usa esse CNPJ (ex.: dois bancos da mesma empresa). Se um perfil que continua tiver várias empresas e uma delas for a removida, o MCP fica indisponível nesse perfil: refaça-o sem ela, com <code>.\instalar.ps1 -SomenteConfigurar -Perfil &lt;nome&gt;</code>.</div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\desinstalar.cmd -Perfil filial-rj</pre></div>
+  <div class="box warn"><b class="t">Antes de tirar um CNPJ da licença</b>Confira se nenhum perfil que continua usa esse CNPJ (ex.: dois bancos da mesma empresa). Se um perfil que continua tiver várias empresas e uma delas for a removida, o MCP fica indisponível nesse perfil: refaça-o sem ela, com <code>.\instalar.cmd -SomenteConfigurar -Perfil &lt;nome&gt;</code>.</div>
   <p class="muted">Os nomes dos perfis aparecem no início do <code>instalar.ps1</code> e nos aplicativos de IA (<code>mcp-sql-ceosoftware-&lt;nome do perfil&gt;</code>). Confira o nome antes de excluir.</p>
 
   <h3 id="atualizacao">Atualização automática da licença</h3>
@@ -647,7 +648,7 @@ REVERT;</pre></div>
   <h2>Se algo der errado</h2>
 
   <h3>Os scripts não rodam ("não está assinado", "execução de scripts desabilitada")</h3>
-  <p>Refaça o <a href="#p3">passo 3</a> e rode o instalador com <code>powershell -ExecutionPolicy Bypass -File</code>, como no <a href="#p4">passo 4</a>.</p>
+  <p>Use o atalho <code>.\instalar.cmd</code> (<a href="#p4">passo 4</a>): ele roda o instalador sem a política de execução atrapalhar. Se até o <code>.cmd</code> for recusado, refaça o <a href="#p3">passo 3</a> e rode <code>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</code>, com os mesmos parâmetros.</p>
 
   <h3>"Acesso negado" no login do ERP (Passo 5)</h3>
   <p>O usuário do ERP precisa estar <b>ativo</b> e ser <b>gerente</b> (<code>PDVGerenteSN</code> = 1) <b>ou usuário do MCP</b> (variável <code>UsrMCPCEOSoftware</code> com <code>Conteudo</code> = 1 na tabela <code>UsuariosConfiguracaoVariavel</code>, no código do usuário). Ao passar, o instalador mostra como ele foi validado: gerente, usuário do MCP ou os dois.</p>
@@ -701,13 +702,13 @@ REVERT;</pre></div>
   <h3>Comandos úteis</h3>
 
   <p><b>Copiar ou trocar a licença depois da instalação</b></p>
-  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Licenca "C:\CEOSoftware\&lt;arquivo novo&gt;.key"</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre class="wrap">.\instalar.cmd -SomenteConfigurar -Licenca "C:\CEOSoftware\&lt;arquivo novo&gt;.key"</pre></div>
 
   <p><b>Trocar empresa ou banco de um perfil (ou refazer o perfil)</b></p>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -SomenteConfigurar -Perfil matriz</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\instalar.cmd -SomenteConfigurar -Perfil matriz</pre></div>
 
   <p><b>Acrescentar perfis (outro servidor/banco)</b> — rode o instalador de novo e informe quantos perfis novos (com licença nova, ver <a href="#perfis">Incluir ou excluir um perfil</a>):</p>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\instalar.ps1</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\instalar.cmd</pre></div>
 
   <p><b>Ver ou testar um perfil</b></p>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --testar --perfil matriz</pre></div>
@@ -716,10 +717,10 @@ REVERT;</pre></div>
   <div class="cmd"><button class="copy">Copiar</button><pre>.\.venv\Scripts\python.exe configurar.py --mostrar --perfil matriz</pre></div>
 
   <p><b>Remover só um perfil</b></p>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1 -Perfil matriz</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\desinstalar.cmd -Perfil matriz</pre></div>
 
   <p><b>Desinstalar</b></p>
-  <div class="cmd"><button class="copy">Copiar</button><pre>powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1</pre></div>
+  <div class="cmd"><button class="copy">Copiar</button><pre>.\desinstalar.cmd</pre></div>
 </section>
 
 <section class="card" id="onde">

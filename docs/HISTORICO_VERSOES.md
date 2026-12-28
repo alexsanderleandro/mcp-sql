@@ -5,6 +5,16 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 8 — 28/12/2026
+
+### Incluído
+- Atalhos `instalar.cmd` e `desinstalar.cmd`: rodam o instalador e o desinstalador sem esbarrar na política de execução do PowerShell (chamam o `.ps1` com `-ExecutionPolicy Bypass` e repassam os parâmetros). O analista roda `.\instalar.cmd` em vez do comando longo; com dois cliques, sem parâmetros, o atalho pausa no fim para mostrar o resultado.
+
+### Documentação
+- Guia do analista e README passam a usar `.\instalar.cmd` / `.\desinstalar.cmd`, mantendo o comando `powershell -ExecutionPolicy Bypass -File .\instalar.ps1` como alternativa, caso em algum ambiente travado até o `.cmd` seja barrado.
+
+O programa (MCP) é o mesmo da rev. 7.
+
 ## 26.12.28 rev. 7 — 28/12/2026
 
 ### Documentação
