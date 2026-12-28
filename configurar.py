@@ -374,8 +374,10 @@ def _mostrar_permissoes(cfg: Configuracao) -> None:
     elif p.estado == permissoes.FALHA:
         print(f"Permissões ERP:   AVISO: {p.detalhe}. Até conseguir ler, a IA não consulta nenhuma área do ERP.")
     else:
-        print("Permissões ERP:   áreas sem permissão no menu do ERP (a IA não consulta): "
-              + ("; ".join(p.bloqueadas) or "nenhuma"))
+        print("Permissões ERP:   áreas sem permissão no menu do ERP (a IA não consulta):"
+              + ("" if p.motivos else " " + ("; ".join(p.bloqueadas) or "nenhuma")))
+        for area, motivo in p.motivos:
+            print(f"                  - {area}: {motivo}")
         if p.detalhe:
             print(f"                  AVISO: {p.detalhe}")
 

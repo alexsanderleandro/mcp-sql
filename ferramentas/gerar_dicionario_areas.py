@@ -51,7 +51,7 @@ def gerar(perfil: str, saida: Path) -> None:
     linhas_por_usuario = collections.defaultdict(list)
     for rotina, sistema, usuario, liberado in menu:
         sistemas_de[rotina].add(sistema)
-        linhas_por_usuario[int(usuario)].append((rotina, liberado, liberado))
+        linhas_por_usuario[int(usuario)].append((rotina, sistema, liberado, liberado))
         if liberado:
             liberadas_por_usuario[int(usuario)].add(rotina)
     existentes = set(sistemas_de)
@@ -74,8 +74,12 @@ def gerar(perfil: str, saida: Path) -> None:
          f"- MenuEstrutura: {len(existentes)} rotinas, {len(usuarios)} usuários, sistemas: {', '.join(sistemas)}.",
          f"- Objetos (tabelas e views) no banco: {len(objetos)}.", "",
          "## Regras", "",
+         "- Quem decide são os dois ERPs completos, **WinConte e Gestão (CSCOMERCIAL)**: a rotina que o usuário tem num "
+         "deles só conta neles. Os outros sistemas (CSFinanc, CSCompras, CSBalcao, CSPAFECF...) só contam para a rotina "
+         "que ele não tem em nenhum dos dois. O menu guarda sistemas antigos que a empresa não usa mais, e um bloqueio "
+         "esquecido neles não fecha a área.",
          "- A área segue as suas **rotinas de consulta** (`mnuCns*`, listadas em cada área abaixo). Uma consulta "
-         "bloqueada (LiberadoSN = 0) em **qualquer** NomeSistema em que o usuário a tem não conta. A área fica "
+         "bloqueada (LiberadoSN = 0) em **qualquer** sistema que conta para ela não vale. A área fica "
          "liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.",
          "- Cada consulta do menu tem a sua área: notas de saída, pedidos, orçamentos e vendas são áreas separadas "
          "(o mesmo em compras, estoque e transportadores). Bloquear uma consulta fecha só as views dela.",
@@ -83,11 +87,9 @@ def gerar(perfil: str, saida: Path) -> None:
          "(mostra notas de vários tipos), as consultas secundárias de notas (`mnuCNSNotaSaida...`, "
          "`mnuCNSNotaEntrada...`), a `mnuCnsMediaVendas` (vendas seguem também os relatórios de venda) e a "
          "`mnuCnsFornecedores`.",
-         "- A empresa usa um sistema só (ex.: WinConte ou o Gestão). No que ela não usa, a rotina costuma nem existir "
-         "para o usuário: só contam os sistemas em que ele tem a rotina.",
          "- Se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que "
          "ele não tem), vale a regra geral: a área fica liberada se **qualquer** rotina dela estiver liberada em "
-         "**qualquer** NomeSistema.",
+         "**qualquer** sistema que conta para ela.",
          "- Se o usuário não tem **nenhuma** rotina da área (ex.: pedidos de venda, que só existem no CSLogis e no "
          "CSPedido), ele não usa o sistema da área, e a área não se aplica a ele. Usuário sem nenhuma rotina no menu "
          "fica com todas as áreas bloqueadas.",

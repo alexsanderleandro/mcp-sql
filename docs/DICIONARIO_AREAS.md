@@ -2,17 +2,17 @@
 
 Uso interno da CEOSoftware. Gerado por `ferramentas/gerar_dicionario_areas.py` a partir de `mcpsql/areas_erp.json`, conferido contra o banco abaixo. **Não edite este arquivo à mão:** ajuste o `areas_erp.json` e gere de novo.
 
-- Banco: LOCAL (servidor CEOSOFT-008\SQL2025DEV), perfil `ceosoft-008`; gerado em 18/12/2026 16:53.
+- Banco: LOCAL (servidor CEOSOFT-008\SQL2025DEV), perfil `ceosoft-008`; gerado em 28/12/2026 08:52.
 - MenuEstrutura: 651 rotinas, 27 usuários, sistemas: CEOsoftwareERP, CSBalcao, CSCOMERCIAL, CSCOMPRAS, CSCPM, CSComercial, CSCompras, CSFISCAL, CSFiscal, CSGESTAOECF, CSLogis, CSPAFECF, CSPEDIDO, GCBalcao, PDVENDA, WinConte.
-- Objetos (tabelas e views) no banco: 1300.
+- Objetos (tabelas e views) no banco: 1302.
 
 ## Regras
 
-- A área segue as suas **rotinas de consulta** (`mnuCns*`, listadas em cada área abaixo). Uma consulta bloqueada (LiberadoSN = 0) em **qualquer** NomeSistema em que o usuário a tem não conta. A área fica liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.
+- Quem decide são os dois ERPs completos, **WinConte e Gestão (CSCOMERCIAL)**: a rotina que o usuário tem num deles só conta neles. Os outros sistemas (CSFinanc, CSCompras, CSBalcao, CSPAFECF...) só contam para a rotina que ele não tem em nenhum dos dois. O menu guarda sistemas antigos que a empresa não usa mais, e um bloqueio esquecido neles não fecha a área.
+- A área segue as suas **rotinas de consulta** (`mnuCns*`, listadas em cada área abaixo). Uma consulta bloqueada (LiberadoSN = 0) em **qualquer** sistema que conta para ela não vale. A área fica liberada se pelo menos uma consulta dela estiver liberada em todos esses sistemas.
 - Cada consulta do menu tem a sua área: notas de saída, pedidos, orçamentos e vendas são áreas separadas (o mesmo em compras, estoque e transportadores). Bloquear uma consulta fecha só as views dela.
 - Consultas que ficam na área mas **não decidem** (`nao_decidem` no dicionário): a `mnuCnsNotasFiscais` (mostra notas de vários tipos), as consultas secundárias de notas (`mnuCNSNotaSaida...`, `mnuCNSNotaEntrada...`), a `mnuCnsMediaVendas` (vendas seguem também os relatórios de venda) e a `mnuCnsFornecedores`.
-- A empresa usa um sistema só (ex.: WinConte ou o Gestão). No que ela não usa, a rotina costuma nem existir para o usuário: só contam os sistemas em que ele tem a rotina.
-- Se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que ele não tem), vale a regra geral: a área fica liberada se **qualquer** rotina dela estiver liberada em **qualquer** NomeSistema.
+- Se o usuário não tem nenhuma consulta da área (a área não tem consulta, ou ela só existe num sistema que ele não tem), vale a regra geral: a área fica liberada se **qualquer** rotina dela estiver liberada em **qualquer** sistema que conta para ela.
 - Se o usuário não tem **nenhuma** rotina da área (ex.: pedidos de venda, que só existem no CSLogis e no CSPedido), ele não usa o sistema da área, e a área não se aplica a ele. Usuário sem nenhuma rotina no menu fica com todas as áreas bloqueadas.
 - Só contam rotinas de menu, consulta e relatório de **uma** área. Não liberam área nenhuma: botões de dentro das telas (`CRGravar`, `NFSNovo`...), painéis (`plTotaisReceber`...) e relatórios que juntam duas áreas (`mnuRelMensalPagarReceber`, `mnuRelPagarReceber`, `mnuCnsIntegradaPagarReceber`).
 - Área cujas rotinas não existem neste banco não é aplicada.
@@ -29,17 +29,17 @@ Uso interno da CEOSoftware. Gerado por `ferramentas/gerar_dicionario_areas.py` a
 | Financeiro | Contas a receber | 21 | 39 | 7, 8, 9, 10, 14, 20, 23, 25 |
 | Financeiro | Contas a pagar | 15 | 21 | 7, 8, 9, 10, 14, 20, 23, 25 |
 | Financeiro | Caixa e bancos | 7 | 22 | 7, 8, 9, 10, 14, 20, 23, 25 |
-| Financeiro | Cobrança bancária e boletos | 9 | 9 | 7, 10, 20, 25 |
+| Financeiro | Cobrança bancária e boletos | 9 | 9 | 7, 9, 10, 14, 16, 19, 20, 25 |
 | Financeiro | Cheques | 7 | 7 | 7, 8, 9, 10, 14, 20, 23, 25 |
 | Financeiro | Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos) | 17 | 16 | 7, 9, 10, 14, 20, 25 |
-| Comercial | Notas de saída | 14 | 56 | 1, 9, 10, 14, 25 |
+| Comercial | Notas de saída | 14 | 56 | 9, 10, 14, 25 |
 | Comercial | Pedidos de venda | 4 | 8 | 24 |
 | Comercial | Orçamentos e propostas | 9 | 11 | 7, 9, 10, 14, 20, 25 |
 | Comercial | Vendas (faturamento e análises) | 44 | 11 | 25 |
 | Comercial | Comissões | 13 | 5 | 9, 10, 25 |
-| Compras | Notas de entrada | 18 | 31 | 7, 8, 9, 10, 14, 20, 23, 25 |
+| Compras | Notas de entrada | 18 | 31 | 9, 10, 14, 25 |
 | Compras | Compras (pedidos, cotações e análises) | 20 | 23 | 7, 8, 10, 14, 20, 23, 25 |
-| Estoque | Saldo de estoque | 40 | 10 | 7, 9, 10, 14, 20, 25 |
+| Estoque | Saldo de estoque | 40 | 10 | 9, 10, 14, 25 |
 | Estoque | Movimento de estoque | 4 | 25 | 7, 8, 10, 20, 23, 25 |
 | Estoque | Lotes e séries | 1 | 4 | 9, 25 |
 | Estoque | Inventário e contagem física | 15 | 9 | 9, 14, 25 |
@@ -49,11 +49,11 @@ Uso interno da CEOSoftware. Gerado por `ferramentas/gerar_dicionario_areas.py` a
 | Cadastros | Clientes e fornecedores (cadastro) | 32 | 42 | 7, 9, 10, 14, 20, 25 |
 | Cadastros | Produtos por fornecedor | 4 | 3 | 7, 8, 10, 14, 20, 23 |
 | Cadastros | Produtos (cadastro de mercadorias) | 24 | 35 | 10, 14, 25 |
-| Cadastros | Tabelas de preço, preços e custos | 21 | 15 | 25 |
+| Cadastros | Tabelas de preço, preços e custos | 21 | 15 | 10, 25 |
 | Cadastros | Vendedores e compradores | 6 | 11 | 7, 8, 9, 10, 14, 20, 23, 25 |
 | Cadastros | Condições e formas de pagamento | 4 | 8 | 9, 10, 16, 19, 25 |
 | Cadastros | Portadores, contas, centros de custo, índices e moedas | 8 | 9 | 7, 8, 9, 10, 14, 20, 23, 25 |
-| Cadastros | Cadastros fiscais (naturezas de operação, tributação, séries) | 7 | 14 | 9, 10, 25 |
+| Cadastros | Cadastros fiscais (naturezas de operação, tributação, séries) | 7 | 14 | 9, 10, 16, 25 |
 | Cadastros | Transportadores | 3 | 3 | 9, 24, 25 |
 | Cadastros | Motoristas e ajudantes | 2 | 0 | 24 |
 | Cadastros | Veículos | 10 | 20 | 9, 24 |
@@ -319,28 +319,28 @@ Uso interno da CEOSoftware. Gerado por `ferramentas/gerar_dicionario_areas.py` a
 
 | CodUsuario | Rotinas liberadas | Áreas bloqueadas |
 |---|---|---|
-| 1 | 582 | Comercial › Notas de saída |
+| 1 | 582 | nenhuma |
 | 2 | 411 | nenhuma |
 | 3 | 449 | nenhuma |
 | 4 | 394 | nenhuma |
 | 5 | 425 | nenhuma |
 | 6 | 443 | nenhuma |
-| 7 | 219 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Orçamentos e propostas, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
-| 8 | 258 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas |
-| 9 | 76 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Comercial › Comissões, Compras › Notas de entrada, Estoque › Saldo de estoque, Estoque › Lotes e séries, Estoque › Inventário e contagem física, Fiscal › Livros e apuração fiscal, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Vendedores e compradores, Cadastros › Condições e formas de pagamento, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries), Cadastros › Transportadores, Cadastros › Veículos, Cadastros › Contratos |
-| 10 | 84 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Comercial › Comissões, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Produtos (cadastro de mercadorias), Cadastros › Vendedores e compradores, Cadastros › Condições e formas de pagamento, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries), Cadastros › Contratos |
+| 7 | 219 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Orçamentos e propostas, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
+| 8 | 258 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas |
+| 9 | 76 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Comercial › Comissões, Compras › Notas de entrada, Estoque › Saldo de estoque, Estoque › Lotes e séries, Estoque › Inventário e contagem física, Fiscal › Livros e apuração fiscal, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Vendedores e compradores, Cadastros › Condições e formas de pagamento, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries), Cadastros › Transportadores, Cadastros › Veículos, Cadastros › Contratos |
+| 10 | 84 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Comercial › Comissões, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Produtos (cadastro de mercadorias), Cadastros › Tabelas de preço, preços e custos, Cadastros › Vendedores e compradores, Cadastros › Condições e formas de pagamento, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries), Cadastros › Contratos |
 | 12 | 455 | nenhuma |
 | 13 | 399 | nenhuma |
-| 14 | 80 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Inventário e contagem física, Fiscal › Livros e apuração fiscal, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Produtos (cadastro de mercadorias), Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
+| 14 | 80 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Inventário e contagem física, Fiscal › Livros e apuração fiscal, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Produtos (cadastro de mercadorias), Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
 | 15 | 398 | nenhuma |
-| 16 | 204 | Contabilidade, Pessoal, Cadastros › Condições e formas de pagamento |
+| 16 | 204 | Financeiro › Cobrança bancária e boletos, Contabilidade, Pessoal, Cadastros › Condições e formas de pagamento, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries) |
 | 17 | 398 | nenhuma |
 | 18 | 407 | nenhuma |
-| 19 | 231 | Contabilidade, Pessoal, Cadastros › Condições e formas de pagamento |
-| 20 | 218 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Orçamentos e propostas, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
+| 19 | 231 | Financeiro › Cobrança bancária e boletos, Contabilidade, Pessoal, Cadastros › Condições e formas de pagamento |
+| 20 | 218 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Orçamentos e propostas, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Contratos |
 | 21 | 423 | nenhuma |
 | 22 | 433 | nenhuma |
-| 23 | 291 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas |
+| 23 | 291 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cheques, Compras › Compras (pedidos, cotações e análises), Estoque › Movimento de estoque, Contabilidade, Pessoal, Cadastros › Produtos por fornecedor, Cadastros › Vendedores e compradores, Cadastros › Portadores, contas, centros de custo, índices e moedas |
 | 24 | 450 | Comercial › Pedidos de venda, Pessoal, Cadastros › Transportadores, Cadastros › Motoristas e ajudantes, Cadastros › Veículos |
 | 25 | 4 | Financeiro › Contas a receber, Financeiro › Contas a pagar, Financeiro › Caixa e bancos, Financeiro › Cobrança bancária e boletos, Financeiro › Cheques, Financeiro › Resultado e análise financeira (DRE, fluxo de caixa, demonstrativos), Comercial › Notas de saída, Comercial › Orçamentos e propostas, Comercial › Vendas (faturamento e análises), Comercial › Comissões, Compras › Notas de entrada, Compras › Compras (pedidos, cotações e análises), Estoque › Saldo de estoque, Estoque › Movimento de estoque, Estoque › Lotes e séries, Estoque › Inventário e contagem física, Fiscal › Livros e apuração fiscal, Contabilidade, Pessoal, Cadastros › Clientes e fornecedores (cadastro), Cadastros › Produtos (cadastro de mercadorias), Cadastros › Tabelas de preço, preços e custos, Cadastros › Vendedores e compradores, Cadastros › Condições e formas de pagamento, Cadastros › Portadores, contas, centros de custo, índices e moedas, Cadastros › Cadastros fiscais (naturezas de operação, tributação, séries), Cadastros › Transportadores, Cadastros › Contratos |
 | 26 | 371 | nenhuma |

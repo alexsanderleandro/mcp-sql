@@ -5,6 +5,26 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 4 — 28/12/2026
+
+### Corrigido
+- Permissões do ERP: um bloqueio antigo num sistema que a empresa não usa (ex.: CSFinanc) fechava a área na IA, mesmo com a consulta liberada no ERP em uso.
+
+### Modificado
+- Quem decide as áreas são o WinConte e o Gestão (`CSCOMERCIAL`). Os outros sistemas (CSFinanc, CSCompras, CSBalcao, CSPAFECF...) só contam para a rotina que o usuário não tem em nenhum dos dois. Bloqueio no WinConte ou no Gestão continua valendo (`SISTEMAS_PRINCIPAIS`, em `mcpsql/permissoes.py`).
+  - Um bloqueio feito só num dos outros sistemas deixa de valer se a rotina estiver liberada no WinConte ou no Gestão.
+  - Uma área liberada só por um dos outros sistemas fica bloqueada se as rotinas dela estiverem bloqueadas no WinConte ou no Gestão.
+- `situacao_licenca` lê as permissões do ERP de novo na hora, sem esperar os 10 minutos. As instruções e a recusa por permissão mandam a IA usá-la quando o usuário disser que a área já foi liberada.
+
+### Incluído
+- Motivo de cada bloqueio, com a rotina e o sistema (ex.: "mnuCnsContasReceber bloqueada em WinConte"): no `configurar.py --mostrar` e `--testar`, no final da instalação, em `o_que_bloqueia` da `situacao_licenca` e no evento `permissoes` do log.
+- Testes da regra dos sistemas, do motivo e da leitura na hora.
+
+### Documentação
+- Guia do analista (Permissões do ERP), guia do usuário, README e `docs/DICIONARIO_AREAS.md` com a regra nova.
+
+---
+
 ## 26.12.28 rev. 3 — 28/12/2026
 
 ### Incluído

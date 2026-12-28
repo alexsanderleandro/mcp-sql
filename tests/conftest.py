@@ -21,4 +21,4 @@ def _sem_permissoes_erp(request, monkeypatch):
         return
     from mcpsql import permissoes, servidor
     monkeypatch.setattr(servidor.Ferramentas, "permissoes_erp",
-                        lambda self: permissoes.Permissoes(permissoes.DESLIGADO))
+                        lambda self, atualizar=False: permissoes.Permissoes(permissoes.DESLIGADO))

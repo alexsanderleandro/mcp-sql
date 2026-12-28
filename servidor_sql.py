@@ -500,7 +500,10 @@ async def perguntas_prontas(ctx: Context, categoria: str = "") -> str:
 async def situacao_licenca(ctx: Context) -> str:
     """Mostra se a licença do MCP está liberada, até quando vale e, se não estiver, o motivo e o que
     fazer, e o uso de hoje (teto de linhas por dia e de consultas por minuto). Quando a licença está
-    recusada, verifica de novo na hora (ex.: depois de copiar o .key novo)."""
+    recusada, verifica de novo na hora (ex.: depois de copiar o .key novo).
+    Também lê de novo, na hora, as permissões do usuário no menu do ERP: areas_sem_permissao e, em
+    o_que_bloqueia, a rotina e o sistema que bloqueiam cada área. Chame quando o usuário disser que uma área
+    já foi liberada para ele no ERP."""
     _identificar_cliente(ctx)
     await _acompanhar_perguntas(ctx)
     if CONTROLE is None:
@@ -522,12 +525,14 @@ async def situacao_licenca(ctx: Context) -> str:
             dados["liberada"] = False
             dados["mensagem"] = r.mensagem
     if CFG is not None:
-        p = FERRAMENTAS.permissoes_erp()
+        p = await anyio.to_thread.run_sync(lambda: FERRAMENTAS.permissoes_erp(atualizar=True))
         dados["permissoes_erp"] = {
             "estado": {permissoes.ATIVO: "conferidas no menu do ERP",
                        permissoes.DESLIGADO: "não se aplica (" + p.detalhe + ")",
                        permissoes.FALHA: "não conferidas: " + p.detalhe}.get(p.estado, p.estado),
             "areas_sem_permissao": list(p.bloqueadas) or "nenhuma"}
+        if p.motivos:
+            dados["permissoes_erp"]["o_que_bloqueia"] = dict(p.motivos)
     cat = PERGUNTAS.catalogo
     dados["perguntas_prontas"] = ({"versao": cat.versao, "atualizado_em": cat.atualizado_em,
                                    "total": len(cat.perguntas)} if cat.versao else "nenhuma lista instalada")

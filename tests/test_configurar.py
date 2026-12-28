@@ -4,6 +4,7 @@ import argparse
 import json
 
 import configurar
+from mcpsql import permissoes
 
 
 def _args(**kw):
@@ -61,3 +62,26 @@ def test_caminho_da_pasta_comum():
     """Mesmo caminho usado pelo instalar.ps1."""
     from pathlib import Path
     assert configurar.ARQUIVOS_INSTALACAO[0] == Path(r"C:\CEOSoftware\mcp-ceosoftware\instalacao.json")
+
+
+def test_mostrar_permissoes_diz_o_que_bloqueia(monkeypatch, capsys):
+    """A linha 'Permissões ERP' lista cada área bloqueada com a rotina e o sistema; sem bloqueio, diz 'nenhuma'."""
+    areas = permissoes.carregar_areas()
+
+    def lidas(valor):
+        r = permissoes.RotinasUsuario.de_linhas([("mnuCnsContasReceber", "WinConte", valor, valor),
+                                                 ("mnuCnsContasReceber", "CSFinanc", 0, 0)], ["mnuCnsContasReceber"])
+        return permissoes.montar(areas, permissoes.areas_bloqueadas(areas, r), rotinas=r)
+
+    class _Ferramentas:
+        def __init__(self, valor):
+            self.valor = valor
+
+        def permissoes_erp(self):
+            return lidas(self.valor)
+
+    monkeypatch.setattr(configurar, "Ferramentas", _Ferramentas)
+    configurar._mostrar_permissoes(0)
+    assert "- Financeiro › Contas a receber: mnuCnsContasReceber bloqueada em WinConte" in capsys.readouterr().out
+    configurar._mostrar_permissoes(1)
+    assert capsys.readouterr().out.strip().endswith("(a IA não consulta): nenhuma")

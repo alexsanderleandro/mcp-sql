@@ -19,8 +19,9 @@ ROTINAS_DO_BANCO = {"mnuContasReceber", "mnuCnsContasReceber", "mnuContasPagar",
 
 def _bloqueadas(liberadas, existentes=ROTINAS_DO_BANCO, linhas=()):
     """Chaves das áreas bloqueadas com o dicionário real. `liberadas`: rotinas que o usuário tem liberadas em todos
-    os sistemas; `linhas`: (rotina, LiberadoSN) a mais, uma por sistema."""
-    todas = [(r, 1, 1) for r in liberadas] + [(r, v, v) for r, v in linhas]
+    os sistemas; `linhas`: (rotina, LiberadoSN) a mais, dos ERPs principais, ou (rotina, NomeSistema, LiberadoSN)."""
+    todas = [(r, "WinConte", 1, 1) for r in liberadas]
+    todas += [(x[0], x[1] if len(x) == 3 else "WinConte", x[-1], x[-1]) for x in linhas]
     return permissoes.areas_bloqueadas(AREAS, permissoes.RotinasUsuario.de_linhas(todas, existentes))
 
 
@@ -54,6 +55,57 @@ def test_consulta_bloqueada_em_um_sistema_bloqueia_a_area():
                        linhas=[("mnuCnsContasReceber", 1), ("mnuCnsContasReceber", 0)])
     assert "contas_receber" in bloq
     assert "contas_receber" not in _bloqueadas({"mnuCnsContasReceber", "mnuContasReceber"})
+
+
+def test_sistema_antigo_nao_bloqueia_o_que_o_erp_em_uso_libera():
+    """Caso do cliente: a consulta liberada no WinConte e bloqueada na CSFinanc, que ele não usa. Quem decide é o
+    WinConte (ou o Gestão); o bloqueio neles continua valendo, mesmo com a CSFinanc liberada."""
+    for principal in ("WinConte", "CSCOMERCIAL", "CSComercial"):
+        assert "contas_receber" not in _bloqueadas(set(), linhas=[("mnuCnsContasReceber", principal, 1),
+                                                                  ("mnuCnsContasReceber", "CSFinanc", 0)])
+        assert "contas_receber" in _bloqueadas(set(), linhas=[("mnuCnsContasReceber", principal, 0),
+                                                              ("mnuCnsContasReceber", "CSFinanc", 1)])
+
+
+def test_bloqueio_em_um_dos_dois_erps_principais_bloqueia():
+    """WinConte liberado e Gestão bloqueado (ou o contrário): continua bloqueada."""
+    for a, b in ((1, 0), (0, 1)):
+        assert "contas_receber" in _bloqueadas(set(), linhas=[("mnuCnsContasReceber", "WinConte", a),
+                                                              ("mnuCnsContasReceber", "CSCOMERCIAL", b)])
+
+
+def test_rotina_que_so_existe_em_outro_sistema_segue_esse_sistema():
+    """Sem a rotina no WinConte nem no Gestão, os outros sistemas decidem, e qualquer um deles bloqueia."""
+    assert "contas_receber" in _bloqueadas({"mnuNotaSaida"}, linhas=[("mnuCnsContasReceber", "CSFinanc", 0)])
+    assert "contas_receber" not in _bloqueadas({"mnuNotaSaida"}, linhas=[("mnuCnsContasReceber", "CSFinanc", 1)])
+    assert "contas_receber" in _bloqueadas(set(), linhas=[("mnuCnsContasReceber", "CSFinanc", 1),
+                                                          ("mnuCnsContasReceber", "CSPedido", 0)])
+
+
+def _motivos(linhas, existentes=ROTINAS_DO_BANCO):
+    """Nome da área bloqueada → motivo, com linhas (rotina, NomeSistema, LiberadoSN)."""
+    rotinas = permissoes.RotinasUsuario.de_linhas([(r, s, v, v) for r, s, v in linhas], existentes)
+    return dict(permissoes.montar(AREAS, permissoes.areas_bloqueadas(AREAS, rotinas), rotinas=rotinas).motivos)
+
+
+def test_motivo_diz_a_rotina_e_o_sistema():
+    """O motivo cita a consulta que decide e só os sistemas que contam."""
+    m = _motivos([("mnuCnsContasReceber", "WinConte", 0), ("mnuCnsContasReceber", "CSCOMERCIAL", 0),
+                  ("mnuCnsContasReceber", "CSFinanc", 0), ("mnuContasReceber", "WinConte", 0),
+                  ("mnuCnsCaixaBanco", "CSCOMERCIAL", 0), ("mnuCnsCaixaBanco", "WinConte", 1)])
+    assert m["Financeiro › Contas a receber"] == "mnuCnsContasReceber bloqueada em CSCOMERCIAL e WinConte"
+    assert m["Financeiro › Caixa e bancos"] == "mnuCnsCaixaBanco bloqueada em CSCOMERCIAL"
+
+
+def test_motivo_com_varias_rotinas_diz_que_uma_basta():
+    """Área sem consulta ou com várias: lista até MAX_ROTINAS_MOTIVO rotinas."""
+    nomes = [f"mnuCReceber{i}" for i in range(6)]
+    m = _motivos([(n, "WinConte", 0) for n in nomes], ROTINAS_DO_BANCO | set(nomes))["Financeiro › Contas a receber"]
+    assert m.startswith("liberar uma destas basta: mnuCReceber0 bloqueada em WinConte; ") and m.endswith("; e mais 2")
+
+
+def test_motivo_de_usuario_sem_menu():
+    assert set(_motivos([]).values()) == {"o usuário não tem nenhuma rotina no menu do ERP"}
 
 
 def test_sem_a_consulta_vale_qualquer_rotina_da_area():
@@ -192,7 +244,7 @@ class _Conn:
             self.leituras += 1
             self._linhas = [(123 if self.tem_menu else None,)]
         elif "GROUP BY NomeRotina" in sql:  # (rotina, máximo, mínimo); (rotina, valor) vale para os dois
-            self._linhas = [r if len(r) == 3 else (r[0], r[1], r[1]) for r in self.rotinas]
+            self._linhas = [(r[0], "WinConte", r[1], r[-1]) for r in self.rotinas]
         else:
             self._linhas = [(r[0],) for r in self.rotinas] + [(r,) for r in ROTINAS_DO_BANCO]
         return self
@@ -277,7 +329,7 @@ class _Cursor:
         if "OBJECT_ID" in sql:
             self._resp(["id"], [(1 if b.tem_menu else None,)])
         elif "GROUP BY NomeRotina" in sql:
-            self._resp(["r", "max", "min"], [r if len(r) == 3 else (r[0], r[1], r[1]) for r in b.rotinas])
+            self._resp(["r", "s", "max", "min"], [(r[0], "WinConte", r[1], r[-1]) for r in b.rotinas])
         elif "DISTINCT NomeRotina" in sql:
             self._resp(["r"], [(r,) for r in ROTINAS_DO_BANCO])
         elif "COLUMN_NAME IN" in sql:
@@ -359,6 +411,18 @@ def test_permissoes_ficam_em_cache_por_dez_minutos(conta_ok, monkeypatch):
 
 
 @pytest.mark.permissoes_erp
+def test_atualizar_le_de_novo_na_hora(conta_ok):
+    """situacao_licenca lê o menu de novo sem esperar os 10 minutos, e as ferramentas passam a usar essa leitura."""
+    banco = _Banco(SO_VENDAS)
+    f = _ferramentas(banco)
+    assert "Sem permissão no ERP" in f.consultar_sql("SELECT Valor FROM aReceber")
+    banco.rotinas = [("mnuNotaSaida", 1), ("mnuCnsContasReceber", 1)]  # liberado no ERP
+    assert "Financeiro › Contas a receber" in f.permissoes_erp().bloqueadas  # ainda a leitura guardada
+    assert "Financeiro › Contas a receber" not in f.permissoes_erp(atualizar=True).bloqueadas
+    assert "linhas" in json.loads(f.consultar_sql("SELECT Valor FROM aReceber"))
+
+
+@pytest.mark.permissoes_erp
 def test_erro_ao_ler_bloqueia_tudo_ou_mantem_a_ultima_leitura(conta_ok, monkeypatch):
     """Sem nenhuma leitura boa, falha fechada; com uma leitura boa, um erro passageiro mantém a última."""
     relogio = [1000.0]
@@ -386,4 +450,5 @@ def test_instrucoes_citam_as_areas_sem_permissao():
     """As instruções dizem à IA quais áreas o usuário não acessa e como explicar."""
     texto = servidor.instrucoes(_cfg(), None, areas_bloqueadas=["Financeiro › Contas a receber"])
     assert "PERMISSÕES DO ERP" in texto and "Financeiro › Contas a receber" in texto
+    assert "chame situacao_licenca" in texto and "o_que_bloqueia" in texto  # já liberado: conferir de novo
     assert "PERMISSÕES DO ERP" not in servidor.instrucoes(_cfg(), None)

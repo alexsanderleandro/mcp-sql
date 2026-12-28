@@ -422,8 +422,9 @@ class Ferramentas:
                     mapa[chave] = (str(coluna), str(tipo).lower() in TIPOS_NUMERICOS, prio)
         return {k: (v[0], v[1]) for k, v in mapa.items()}
 
-    def permissoes_erp(self) -> permissoes.Permissoes:
-        """Áreas do ERP sem permissão para o usuário (MenuEstrutura), lidas de novo a cada PERMISSOES_VALIDADE.
+    def permissoes_erp(self, atualizar: bool = False) -> permissoes.Permissoes:
+        """Áreas do ERP sem permissão para o usuário (MenuEstrutura), lidas de novo a cada PERMISSOES_VALIDADE, ou
+        agora com `atualizar` (situacao_licenca: o usuário diz que a área já foi liberada).
 
         Mudanças no menu do ERP valem em até 10 minutos, sem reabrir o aplicativo. Erro ao ler: mantém a última
         leitura boa; se nunca leu, bloqueia todas as áreas do dicionário (falha fechada). Banco sem a
@@ -434,7 +435,7 @@ class Ferramentas:
         """
         with self._perm_trava:
             agora = time.monotonic()
-            if self._perm is not None and agora < self._perm_ate:
+            if self._perm is not None and agora < self._perm_ate and not atualizar:
                 return self._perm
             try:
                 with closing(self._conectar()) as conn:
@@ -450,7 +451,7 @@ class Ferramentas:
             if self._perm is None or (nova.estado, nova.bloqueadas) != (self._perm.estado, self._perm.bloqueadas):
                 self._auditar(logging.INFO if nova.estado == permissoes.ATIVO else logging.WARNING, "permissoes",
                               estado=nova.estado, areas_bloqueadas=", ".join(nova.bloqueadas) or "nenhuma",
-                              detalhe=nova.detalhe)
+                              detalhe=nova.detalhe, motivos="; ".join(f"{a}: {m}" for a, m in nova.motivos))
             self._perm = nova
             return nova
 
@@ -1190,7 +1191,9 @@ def _texto_areas(areas_bloqueadas: Sequence[str]) -> str:
     return ("PERMISSÕES DO ERP: este usuário não tem acesso, no menu do ERP, a: " + "; ".join(areas_bloqueadas)
             + ". Não consulte esses assuntos nem tente obtê-los por outras tabelas ou views; se ele pedir, explique "
             "que a área não está liberada para ele no ERP e que, se precisar dessas informações, deve pedir a liberação "
-            "ao seu supervisor. ")
+            "ao seu supervisor. Esta lista é de quando o aplicativo foi aberto: se ele disser que já foi liberado, "
+            "chame situacao_licenca, que lê as permissões de novo na hora. Se a área saiu de areas_sem_permissao, consulte "
+            "normalmente; se continua, diga a ele o que está em o_que_bloqueia, para repassar ao supervisor. ")
 
 
 def _texto_segmentos(segmentos: Sequence[Tuple[str, str]]) -> str:
