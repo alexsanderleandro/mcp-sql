@@ -454,11 +454,11 @@ O pacote que vai para o cliente leva só o que roda na máquina dele: sem testes
 $versao = (Select-String version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value -replace ' rev\. ', '_rev'
 New-Item -ItemType Directory -Force dist | Out-Null
 git archive --format=zip --prefix=mcp-sql/ -o "dist\mcp-sql-ceosoftware_$versao.zip" HEAD -- README.md "Instalacao MCP SQL CEOSoftware.html" "Guia do Usuario MCP SQL CEOSoftware.html" configurar.py desinstalar.ps1 instalar.ps1 requirements.txt servidor_sql.py version.py mcpsql
-Copy-Item "Instalacao MCP SQL CEOSoftware.html", "Guia do Usuario MCP SQL CEOSoftware.html", "Requisitos MCP SQL CEOSoftware.html" dist\
+Copy-Item "Instalacao MCP SQL CEOSoftware.html", "Guia do Usuario MCP SQL CEOSoftware.html", "Requisitos MCP SQL CEOSoftware.html", "Termo de Licenca de Uso MCP SQL CEOSoftware.html" dist\
 ```
 
 - **Pasta `dist\`:** fica fora do Git (`.gitignore`).
-- **Para o cliente:** antes da instalação, envie o `Requisitos MCP SQL CEOSoftware.html` (fica fora do zip). Na instalação, o analista leva o zip e o `Instalacao MCP SQL CEOSoftware.html`, com a licença gerada no CSLicenca. No final, entrega a cada usuário o `Guia do Usuario MCP SQL CEOSoftware.html` (também fica na pasta `mcp-sql`, dentro do zip).
+- **Para o cliente:** antes da instalação, envie o `Requisitos MCP SQL CEOSoftware.html` e o `Termo de Licenca de Uso MCP SQL CEOSoftware.html` (minuta de contrato para o cliente assinar, de preferência como anexo ao contrato do ERP; ambos ficam fora do zip). Na instalação, o analista leva o zip e o `Instalacao MCP SQL CEOSoftware.html`, com a licença gerada no CSLicenca. No final, entrega a cada usuário o `Guia do Usuario MCP SQL CEOSoftware.html` (também fica na pasta `mcp-sql`, dentro do zip).
 - **Para o DBA, à parte:** os scripts SQL (`criar_logins_csagente.sql` e `reaplicar_permissoes_pos_atualizacao.sql`).
 - **Versão do pacote:** o `git archive` usa o que está commitado, não a pasta de trabalho. Por isso o zip sai igual ao commit, mesmo com alterações pendentes.
 
