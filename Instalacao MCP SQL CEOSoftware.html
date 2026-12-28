@@ -106,7 +106,7 @@
     <li><label><input type="checkbox"><span>Licença do MCP SQL contratada <small>Usuários e CNPJs; gere o <code>.key</code> no CSLicenca.</small></span></label></li>
     <li><label><input type="checkbox"><span>Conta de IA para cada usuário, com o aplicativo instalado no computador dele</span></label></li>
     <li><label><input type="checkbox"><span>Usuário do ERP de cada pessoa ativo, gerente ou usuário do MCP (variável <code>UsrMCPCEOSoftware</code> = 1 na <code>UsuariosConfiguracaoVariavel</code>) e liberado para as empresas e as rotinas do menu que ela vai consultar</span></label></li>
-    <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação <small>Para o <a href="#p0">Passo 0</a> e, se preciso, ligar o modo misto de autenticação.</small></span></label></li>
+    <li><label><input type="checkbox"><span>Alguém da TI com acesso de administrador ao SQL Server no dia da instalação <small>Para o <a href="#p0">Passo 0</a>, para criar a procedure da conferência diária, se faltar (<a href="#p5-procedure">Passo 5</a>), e, se preciso, ligar o modo misto de autenticação.</small></span></label></li>
   </ul>
 </section>
 
@@ -489,7 +489,17 @@ REVERT;</pre></div>
     </li>
     <li>No final, a licença é validada na CSAPI. Deve aparecer <b>"Licença liberada"</b>.</li>
     <li>Com mais de 1 perfil, os itens 2 a 4 se repetem para cada perfil, com o servidor, o banco e o usuário do ERP dele. Cada perfil aparece nos aplicativos como um servidor próprio: <code>mcp-sql-ceosoftware-&lt;nome&gt;</code> (ex.: <code>mcp-sql-ceosoftware-matriz</code>). No uso, o mesmo código de empresa em bancos diferentes é outra empresa: quando a pergunta não disser o servidor/banco e a empresa, a IA pergunta ao usuário qual analisar e não mistura os resultados dos perfis.</li>
-    <li>O instalador confere se cada base tem a procedure <code>dbo.mcpUsuarioAcesso</code> e <b>cria onde faltar</b>, inclusive quando você só atualiza o programa (0 perfis novos). Se o usuário do Windows for administrador do SQL Server, ele cria sem perguntar. Senão, pede uma conta administradora: <b>Enter = <code>sa</code></b> (a senha não é gravada) ou <b>N</b> para deixar para depois.</li>
+    <li>O instalador confere se cada base tem a procedure <code>dbo.mcpUsuarioAcesso</code> e <b>cria onde faltar</b>, inclusive quando você só atualiza o programa (0 perfis novos). Se o usuário do Windows for administrador do SQL Server, ele cria sem perguntar. Senão, pede uma conta administradora: <b>Enter = <code>sa</code></b> (a senha não é gravada) ou <b>N</b> para deixar para depois.
+      <div class="box warn" id="p5-procedure"><b class="t">No cliente, não deixe a procedure para depois</b>Para criar, a conta precisa ser <b>administradora do SQL Server</b> (<code>sysadmin</code>) ou dona da base (<code>db_owner</code>). Ser administrador do Windows não basta, e as contas do MCP não servem: elas só leem.<br>
+        <b>Sem a procedure</b>, o MCP funciona, mas não confere o usuário do ERP a cada dia: quem for desativado no ERP, ou deixar de ser gerente ou usuário do MCP, continua usando a IA.<br>
+        <b>Se você não tem a conta administradora:</b>
+        <ul>
+          <li>peça a alguém da TI do cliente para digitar a conta e a senha na hora; ou</li>
+          <li>responda <b>N</b> e mande à TI o <a href="#p0-procedure">SQL só da procedure</a> (Passo 0), para rodar no servidor.</li>
+        </ul>
+        Deve aparecer <code>OK: procedure criada em &lt;base&gt;</code>. Se foi a TI que rodou o SQL, confira com o <code>--testar</code> (<a href="#p6">Passo 6</a>): o aviso "falta a procedure" não pode mais aparecer. É uma vez por base: as outras máquinas do cliente não pedem de novo.<br>
+        <b>Em servidor nosso, de teste</b>, em que você não é administrador, pode responder <b>N</b>: ali a conferência não faz falta.</div>
+    </li>
     <li>O Claude Desktop é fechado no final para carregar os servidores ao ser aberto de novo.</li>
   </ol>
 </section>
@@ -683,10 +693,10 @@ REVERT;</pre></div>
 
   <h3>A IA diz que o usuário do ERP não está liberado para o MCP</h3>
   <p>A conferência do dia achou o usuário do ERP do perfil sem permissão: não é gerente nem usuário do MCP (variável <code>UsrMCPCEOSoftware</code> = 1), está inativo ou não existe mais no cadastro. O supervisor corrige no cadastro de usuários do ERP, e o MCP volta a responder em até 5 minutos. Para ver a situação, peça à IA a <code>situacao_licenca</code> (campo <code>usuario_erp</code>).</p>
-  <p>Se o aviso for "falta a procedure dbo.mcpUsuarioAcesso", o MCP continua funcionando, mas sem a conferência diária: rode o instalador de novo e informe 0 perfis novos, que ele cria a procedure no final. Se não der, rode no servidor o <a href="#p0-procedure">SQL só da procedure</a> (Passo 0).</p>
+  <p>Se o aviso for "falta a procedure dbo.mcpUsuarioAcesso", o MCP continua funcionando, mas sem a conferência diária: rode o instalador de novo e informe 0 perfis novos, que ele cria a procedure no final. Para isso é preciso uma conta administradora do SQL Server. Se você não tiver, veja <a href="#p5-procedure">o que fazer no Passo 5</a>.</p>
 
   <h3>A IA diz que a área não está liberada no ERP</h3>
-  <p>A rotina de consulta daquela área está bloqueada no menu do usuário do ERP do perfil, em pelo menos um sistema (ou, se a área não tem consulta, nenhuma rotina dela está liberada). Libere a consulta no ERP em todos os sistemas em que ela aparece para o usuário: a mudança vale em até 10 minutos. Para conferir as áreas bloqueadas, veja <a href="#permissoes">Permissões do ERP</a>.</p>
+  <p>A rotina de consulta daquela área está bloqueada no menu do usuário do ERP do perfil, no WinConte ou no Gestão (ou, se a área não tem consulta, nenhuma rotina dela está liberada). Libere a consulta no ERP: a mudança vale em até 10 minutos. Para ver qual rotina e qual sistema estão bloqueando, veja <a href="#permissoes">Permissões do ERP</a>.</p>
 
   <h3>Comandos úteis</h3>
 

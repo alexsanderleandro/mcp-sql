@@ -5,6 +5,17 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 5 — 28/12/2026
+
+### Documentação
+- Guia do analista, Passo 5: quem pode criar a `dbo.mcpUsuarioAcesso` (conta `sysadmin` ou dona da base), o que o cliente perde sem ela e o que fazer quando quem instala não tem a conta administradora. Em servidor de teste da CEOSoftware, pode ficar sem.
+- Guia do analista: a lista "Antes de agendar" cita a procedure, e a parte de problemas aponta para o Passo 5.
+
+### Corrigido
+- Guia do analista, problema "a área não está liberada no ERP": ainda mandava liberar a consulta em todos os sistemas. Agora segue a regra da rev. 4 (WinConte ou Gestão).
+
+---
+
 ## 26.12.28 rev. 4 — 28/12/2026
 
 ### Corrigido
