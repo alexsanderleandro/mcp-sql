@@ -5,6 +5,13 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 7 — 28/12/2026
+
+### Documentação
+- Guia do usuário: nova seção "Limites de uso", com os seis limites do guia do analista (linhas por resposta, por planilha e por dia, dashboard, consultas por minuto e tempo de cada consulta), o porquê de cada um e o que fazer ao atingi-lo. Links para ela no menu, na seção do Excel e nas mensagens comuns.
+
+O programa é o mesmo da rev. 6.
+
 ## 26.12.28 rev. 6 — 28/12/2026
 
 ### Incluído

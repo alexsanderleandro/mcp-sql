@@ -63,6 +63,7 @@
   <a href="#excel">Listas e Excel</a>
   <a href="#dashboards">Dashboards</a>
   <a href="#conferir">Conferir</a>
+  <a href="#limites">Limites</a>
   <a href="#mensagens">Mensagens</a>
   <a href="#privacidade">Privacidade</a>
 </div></nav>
@@ -128,7 +129,7 @@
 
 <section class="card" id="excel">
   <h2>Listas grandes e planilha do Excel</h2>
-  <p>Cada resposta traz no máximo 500 linhas. Para análises, isso basta: peça totais, rankings e contagens. Quando você pede uma lista maior (por exemplo, "todos os produtos com o NCM"), a IA:</p>
+  <p>Cada resposta traz no máximo 500 linhas (<a href="#limites">veja por quê</a>). Para análises, isso basta: peça totais, rankings e contagens. Quando você pede uma lista maior (por exemplo, "todos os produtos com o NCM"), a IA:</p>
   <ol>
     <li>avisa quantas linhas a lista tem e que só veio uma parte;</li>
     <li>oferece gravar a lista completa numa planilha do Excel;</li>
@@ -191,6 +192,25 @@
   </ul>
 </section>
 
+<section class="card" id="limites">
+  <h2>Limites de uso</h2>
+  <p>Os limites evitam três problemas: deixar o ERP lento para a empresa, gastar à toa o seu plano de IA e mandar para a IA mais dados do que a pergunta precisa. Quando um deles é atingido, a própria IA avisa na conversa.</p>
+  <table>
+    <tr><th>Limite</th><th>Quanto</th><th>Por que existe</th><th>O que fazer</th></tr>
+    <tr><td><b>Linhas por resposta</b></td><td>500, ou menos se as linhas tiverem muito texto</td><td>Tudo o que vem para a conversa passa pela IA e gasta o seu plano. Totais e rankings são calculados no banco, sem trazer a lista inteira.</td><td>Peça um resumo ("vendas por mês", "10 produtos mais vendidos") ou a <a href="#excel">planilha do Excel</a>.</td></tr>
+    <tr><td><b>Linhas por planilha</b></td><td>100.000</td><td>A planilha não passa pela IA, por isso aceita muito mais linhas. Acima disso, a consulta pesa no servidor do ERP, e o arquivo fica difícil de abrir e de usar.</td><td>Filtre por período, grupo ou situação, ou divida em partes. Acima do limite, nenhum arquivo é gravado.</td></tr>
+    <tr><td><b>Dashboard</b></td><td>8 painéis e 3 minutos</td><td>Cada painel faz pelo menos uma consulta no servidor do ERP. E uma página com painéis demais esconde o que importa.</td><td>Peça menos painéis ou um período menor.</td></tr>
+    <tr><td><b>Linhas por dia</b></td><td>20.000, somando as respostas do dia</td><td>Impede que a IA, por engano, copie aos poucos uma tabela inteira para a conversa. Isso exporia dados da empresa e gastaria o seu plano.</td><td>Espere a meia-noite, quando a contagem volta a zero. Até lá, as planilhas continuam funcionando, porque não contam; os dashboards também param.</td></tr>
+    <tr><td><b>Consultas por minuto</b></td><td>30</td><td>Uma pergunta costuma usar poucas consultas. Se passar de 30, a IA deve estar repetindo tentativas, o que pesa no servidor do ERP.</td><td>Aguarde um minuto e pergunte de novo. Cada planilha ou dashboard conta como uma consulta.</td></tr>
+    <tr><td><b>Tempo de cada consulta</b></td><td>60 segundos</td><td>O servidor é o mesmo que os seus colegas usam no ERP. Uma consulta demorada pode deixar o sistema lento para todos.</td><td>Peça um período menor ou um resumo (por mês, por grupo).</td></tr>
+  </table>
+  <ul>
+    <li>Cada pessoa tem a sua contagem, separada por base. Usar dois aplicativos de IA não aumenta o limite: eles somam na mesma contagem.</li>
+    <li>Para saber quanto já usou hoje, pergunte à IA: "qual a situação da licença do MCP?".</li>
+  </ul>
+  <div class="box info"><b class="t">Precisa de mais?</b>A CEOSoftware pode ajustar, para cada usuário, as linhas por dia, as consultas por minuto e as linhas por planilha. Os outros limites são fixos. Fale com o responsável pelo ERP na sua empresa.</div>
+</section>
+
 <section class="card" id="mensagens">
   <h2>Mensagens comuns e o que fazer</h2>
   <table>
@@ -200,8 +220,8 @@
     <tr><td>o servidor não respondeu</td><td>Confira se o computador está na rede da empresa (ou na VPN) e se o ERP abre normalmente. Se o ERP também não abrir, chame o suporte de TI.</td></tr>
     <tr><td>a licença vence em alguns dias</td><td>Avise o responsável na sua empresa para renovar com a CEOSoftware antes do vencimento.</td></tr>
     <tr><td>o MCP está indisponível por licença</td><td>Leia o motivo que a IA mostra e repasse ao responsável. Se for falta de internet, tente de novo em instantes.</td></tr>
-    <tr><td>a consulta passou do tempo limite</td><td>Peça um período menor ou um resumo (por mês, por grupo) em vez da lista completa.</td></tr>
-    <tr><td>o limite diário foi atingido</td><td>A contagem volta a zero à meia-noite. Para listas grandes, prefira a planilha do Excel, que não conta no limite.</td></tr>
+    <tr><td>a consulta passou do tempo limite</td><td>Peça um período menor ou um resumo (por mês, por grupo) em vez da lista completa. Veja o motivo em <a href="#limites">Limites de uso</a>.</td></tr>
+    <tr><td>o limite diário foi atingido</td><td>A contagem volta a zero à meia-noite. Para listas grandes, prefira a planilha do Excel, que não conta no limite. Veja o motivo em <a href="#limites">Limites de uso</a>.</td></tr>
     <tr><td>há muitas consultas em pouco tempo</td><td>Aguarde um minuto e pergunte de novo.</td></tr>
   </table>
   <div class="box info"><b class="t">Ainda com dúvida?</b>Pergunte à própria IA: "qual a situação da licença do MCP?". Ela mostra se a licença está liberada, até quando vale, se o seu usuário do ERP está liberado para o MCP, quais áreas você acessa e o uso de hoje. Se o problema continuar, fale com o responsável pelo ERP na sua empresa.</div>
