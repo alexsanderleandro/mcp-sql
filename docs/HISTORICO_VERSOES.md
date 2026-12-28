@@ -5,6 +5,16 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 2 — 28/12/2026
+
+### Documentação
+- Guia do analista, Passo 0: SQL separado, só para criar a `dbo.mcpUsuarioAcesso` em todas as bases do ERP do servidor. Não cria contas nem altera senhas: serve para o servidor já configurado, quando o MCP ou o instalador avisa que falta a procedure. O aviso na parte de problemas leva a esse SQL.
+
+### Incluído
+- Teste que compara a procedure do SQL separado com a do `criar_logins_csagente.sql`, para as duas cópias continuarem iguais.
+
+---
+
 ## 26.12.28 rev. 1 — 28/12/2026
 
 ### Incluído
