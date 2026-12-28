@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.28 rev. 5
+> Versão: 26.12.28 rev. 6
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -381,6 +381,8 @@ O usuário pede ("monte um dashboard das vendas de dezembro") ou escolhe um dos 
 - **Arquivo:** um HTML único, sem JavaScript e sem nada da internet, com os gráficos em SVG (`mcpsql/dashboard.py`). É um retrato do momento: para atualizar, pede-se de novo. Tem modo escuro, tela estreita e impressão em A4 paisagem.
 - **Cartões:** até 6 por painel: valor, comparação com outro período (a cor segue `sentido`: `maior_melhor`, `menor_melhor` ou `neutro`), meta, alerta, destaque (nome e valor) e mini-tendência. A meta só aparece quando o usuário a informa, porque o ERP não tem metas.
 - **Destaques:** o MCP calcula, a partir dos dados, as variações, os alertas, o maior e o menor ponto da linha e a concentração dos rankings. Quando a consulta traz só parte da lista (`TOP`), a participação sobre o total não é mostrada. As frases de `analise` vêm da IA e saem identificadas como texto gerado por IA.
+- **Como os números são calculados:** a última seção da página explica cada cartão, gráfico e tabela, e também sai na impressão. A IA descreve a conta da consulta dela (`calculo` no cartão, `criterio` no gráfico e na tabela); sem isso, o dashboard é recusado antes de consultar o banco. O programa acrescenta o que ele mesmo calculou: valor comparado, meta, limites do alerta, média da linha, participação e totais.
+- **Definições dos painéis prontos:** ficam no `texto` de cada painel, em `perguntas_padrao.json`: o que entra em cada número, o período comparado e os limites dos alertas. Para mudar uma conta, mude lá e suba a versão da lista.
 - **Tudo ou nada:** todas as consultas são validadas antes de a primeira rodar. Se uma falhar, nenhum arquivo é gravado, e o erro diz qual painel corrigir.
 - **Limites:** 8 painéis, 12 consultas (contando as das mini-tendências) e 180 segundos por dashboard. Conta como 1 consulta no limite por minuto, e no diário só entram as linhas do resumo devolvido à IA. `--limite-exportacao 0` desliga também os dashboards.
 - **Saldo de caixa:** os painéis prontos mostram entradas e saídas, e não o saldo, porque a coluna `Saldo` da `cnsmovimentocaixabanco` não traz o saldo da conta.

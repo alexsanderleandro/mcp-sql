@@ -17,8 +17,15 @@ CPF = "52998224725"  # CPF válido: tem que sair mascarado
 CAB = d.Cabecalho("Empresa 7 - TESTE", "servidor SRV, banco ERP", "ANA", dt.datetime(2026, 12, 24, 10, 0), "v1")
 
 
+def _explicado(painel):
+    """O painel com as contas explicadas (obrigatórias), quando o teste não trata delas."""
+    if painel.get("tipo") in ("cartoes", "indicadores"):
+        return {**painel, "cartoes": [{"calculo": "Conta do cartão.", **c} for c in painel["cartoes"]]}
+    return {"criterio": "Conta do painel.", **painel}
+
+
 def _pedido(*paineis, analise=None):
-    return d.validar("Painel de teste", list(paineis), "dezembro/2026", analise)
+    return d.validar("Painel de teste", [_explicado(p) for p in paineis], "dezembro/2026", analise)
 
 
 def _res(colunas, linhas, decimais=None):
@@ -72,9 +79,13 @@ def test_validar_limita_as_consultas_com_tendencias():
 
 
 def test_validar_mascara_os_textos_livres():
-    p = d.validar(f"Cliente {CPF}", [{"tipo": "barras", "titulo": f"Doc {CPF}", "query": "SELECT 1"}],
+    p = d.validar(f"Cliente {CPF}", [{"tipo": "barras", "titulo": f"Doc {CPF}", "query": "SELECT 1",
+                                      "criterio": f"Só {CPF}"},
+                                     {"tipo": "cartoes", "query": "SELECT 1", "cartoes": [
+                                         {"rotulo": "A", "coluna": "a", "calculo": f"Compras de {CPF}"}]}],
                   analise=[f"Ligue para {CPF}"], mascarar=lambda t: t.replace(CPF, "***"))
     assert CPF not in p.titulo + p.paineis[0].titulo + p.analise[0]
+    assert CPF not in p.paineis[0].criterio + p.paineis[1].cartoes[0].calculo
 
 
 def test_consultas_lista_painéis_e_tendencias_com_limites_de_leitura():
@@ -307,6 +318,80 @@ def test_rodape_traz_criterio_origem_e_consultas():
     assert "CodEmpresa=7" in m.html and "mascarados" in m.html
 
 
+# ------------------------------------------------------------------ como os números são calculados
+def _calculos(m):
+    """A seção "Como os números são calculados": ({nome: texto}, regras gerais)."""
+    secao = re.search(r'<section class="painel calculos">.*?</section>', m.html, re.S).group(0)
+    return (dict(re.findall(r'<th scope="row">(.*?)</th><td>(.*?)</td>', secao)), re.findall(r"<li>(.*?)</li>", secao))
+
+
+def test_dashboard_sem_a_conta_explicada_e_recusado_dizendo_tudo_o_que_falta():
+    paineis = [{"tipo": "cartoes", "query": "Q", "cartoes": [{"rotulo": "Faturamento", "coluna": "a"},
+                                                             {"rotulo": "Vendas", "coluna": "b", "calculo": "Ok."},
+                                                             {"rotulo": "Ticket", "coluna": "c", "calculo": " "}]},
+               {"tipo": "barras", "titulo": "Ranking", "query": "Q"}]
+    with pytest.raises(d.DashboardInvalido) as e:
+        d.validar("T", paineis)
+    assert "Faturamento, Ticket (painel 1)" in str(e.value) and "criterio no painel 2 (Ranking)" in str(e.value)
+    assert "Vendas" not in str(e.value)
+
+
+def test_calculos_juntam_a_conta_da_ia_e_o_que_o_programa_calculou():
+    p = _pedido({"tipo": "cartoes", "query": "Q", "cartoes": [
+        {"rotulo": "Faturamento", "coluna": "fat", "formato": "moeda", "comparar_com": "ant",
+         "rotulo_comparacao": "nov/2026", "meta": 1000, "calculo": "Vendas menos <devoluções>"},
+        {"rotulo": "Margem", "coluna": "mg", "formato": "percentual", "comparar_com": "mg_ant", "calculo": "Margem."},
+        {"rotulo": "Vencidos", "coluna": "n", "alerta": {"amarelo": 1, "vermelho": 10}, "calculo": "Títulos."}]})
+    m = d.montar(p, {"p1": _res(["fat", "ant", "mg", "mg_ant", "n"], [[500.0, 400.0, 42.0, 40.0, 3]])}, CAB)
+    contas, regras = _calculos(m)
+    assert contas["Faturamento"] == ("Vendas menos &lt;devoluções&gt;. Comparado com nov/2026: R$ 400,00. O % da meta é "
+                                     "o valor dividido por R$ 1.000,00, a meta informada no pedido.")
+    assert contas["Vencidos"] == "Títulos. Atenção a partir de 1; Crítico a partir de 10."
+    assert any("dividida pelo anterior" in r for r in regras) and any("pontos percentuais" in r for r in regras)
+
+
+@pytest.mark.parametrize("amarelo, vermelho, esperado", [
+    (0.01, 0.01, "Crítico a partir de R$ 0,01."),
+    (5, 2, "Atenção com R$ 5,00 ou menos; Crítico com R$ 2,00 ou menos."),
+])
+def test_calculos_dizem_os_limites_do_alerta(amarelo, vermelho, esperado):
+    p = _pedido({"tipo": "cartoes", "query": "Q", "cartoes": [
+        {"rotulo": "A", "coluna": "a", "formato": "moeda", "alerta": {"amarelo": amarelo, "vermelho": vermelho}}]})
+    contas, _ = _calculos(d.montar(p, {"p1": _res(["a"], [[1.0]])}, CAB))
+    assert contas["A"].endswith(esperado)
+
+
+def test_calculos_sem_comparacao_na_pagina_nao_explicam_a_variacao():
+    p = _pedido({"tipo": "cartoes", "query": "Q", "cartoes": [
+        {"rotulo": "Hoje", "coluna": "a", "formato": "moeda", "comparar_com": "b"}]})
+    contas, regras = _calculos(d.montar(p, {"p1": _res(["a", "b"], [[5.0, 0.0]])}, CAB))
+    assert contas["Hoje"] == "Conta do cartão." and not any("▲" in r for r in regras)
+
+
+def test_calculos_explicam_media_participacao_e_totais():
+    p = _pedido({"tipo": "linha", "titulo": "Por dia", "query": "Q"},
+                {"tipo": "participacao", "titulo": "Por grupo", "query": "Q", "formato": "moeda"},
+                {"tipo": "tabela", "titulo": "Inteira", "query": "Q", "formato": "moeda"},
+                {"tipo": "tabela", "titulo": "Dez maiores", "query": "SELECT TOP 10 x"})
+    grupos = [[f"G{i}", 10.0] for i in range(8)] + [["Negativo", -5.0]]
+    valores = _res(["Cliente", "Valor"], [["a", 30.0], ["b", 10.0]], [False, True])
+    m = d.montar(p, {"p1": _res(["Dia", "Valor"], [[f"0{i}/12", float(i)] for i in range(1, 5)], [False, True]),
+                     "p2": _res(["Grupo", "Valor"], grupos, [False, True]), "p3": valores, "p4": valores}, CAB)
+    contas, _ = _calculos(m)
+    assert "média dos 4 pontos" in contas["Por dia"]
+    assert "no total de R$ 80,00" in contas["Por grupo"] and "junta os 3 itens menores" in contas["Por grupo"]
+    assert "negativo não entram" in contas["Por grupo"]
+    assert "“% do total” é Valor da linha" in contas["Inteira"] and "Total exibido" not in contas["Inteira"]
+    assert "“Total exibido” soma só as linhas mostradas" in contas["Dez maiores"]
+
+
+def test_calculos_aparecem_na_impressao():
+    """A seção não pode ser escondida no papel: é o que explica os números para quem recebe o PDF."""
+    impressao = d._CSS[d._CSS.index("@media print"):]
+    escondidos = re.findall(r"([^{}]*)\{[^{}]*display:none[^{}]*\}", impressao)
+    assert escondidos and not any("calculos" in x for x in escondidos)
+
+
 # ------------------------------------------------------------------ ferramenta do servidor
 class _BancoDash(_Banco):
     """Banco falso que responde conforme a tabela citada no SQL."""
@@ -326,8 +411,9 @@ class _BancoDash(_Banco):
 
 PAINEIS = [
     {"tipo": "cartoes", "query": "SELECT SUM(Valor) AS fat FROM Clientes",
-     "cartoes": [{"rotulo": "Faturamento", "coluna": "fat", "formato": "moeda"}]},
-    {"tipo": "barras", "titulo": "Por produto", "query": "SELECT Nome, Valor FROM Produtos", "formato": "moeda"},
+     "cartoes": [{"rotulo": "Faturamento", "coluna": "fat", "formato": "moeda", "calculo": "Soma das vendas."}]},
+    {"tipo": "barras", "titulo": "Por produto", "query": "SELECT Nome, Valor FROM Produtos", "formato": "moeda",
+     "criterio": "Vendas por produto."},
 ]
 
 
@@ -374,7 +460,8 @@ def test_gerar_dashboard_que_nao_abre_orienta_pelo_link(tmp_path, monkeypatch, c
 def test_consulta_recusada_diz_o_painel_e_nao_grava(tmp_path, monkeypatch, conta_ok):  # noqa: F811
     banco = _banco_ok()
     f, abertos = _ferramentas(banco, tmp_path, monkeypatch)
-    paineis = [PAINEIS[0], {"tipo": "tabela", "titulo": "Documentos", "query": "SELECT CPF FROM Clientes"}]
+    paineis = [PAINEIS[0], {"tipo": "tabela", "titulo": "Documentos", "query": "SELECT CPF FROM Clientes",
+                             "criterio": "Clientes."}]
     saida = json.loads(f.gerar_dashboard("Vendas", paineis))
     assert saida["erro"].startswith("Painel 2 (Documentos): Consulta recusada")
     assert "Nenhum arquivo foi gravado" in saida["erro"] and saida["painel"] == "painel 2 (Documentos)"
@@ -442,6 +529,7 @@ def test_paineis_prontos_usam_a_ferramenta_e_areas_que_existem():
                                        "painel_auto_pecas", "painel_resumo_dia"}
     for p in paineis:
         assert "gerar_dashboard" in p.texto and p.area
+        assert "calculo" in p.texto and "criterio" in p.texto  # pede a conta de cada número
         assert p.area in chaves
         assert "{" not in p.montar({})
     assert next(p for p in paineis if p.id == "painel_auto_pecas").segmentos == ("auto_pecas",)

@@ -50,7 +50,8 @@ MAX_CARTOES = 6
 MAX_TITULO = 100
 MAX_DESCRICAO = 300
 MAX_ROTULO = 60
-MAX_CRITERIO = 200
+MAX_CRITERIO = 300
+MAX_CALCULO = 300
 MAX_ANALISE = 5
 MAX_FRASE = 300
 MAX_DESTAQUES = 6
@@ -95,6 +96,7 @@ class Cartao:
     alerta_vermelho: Optional[float] = None
     texto: str = ""
     tendencia: str = ""       # consulta (rótulo, valor) da mini-tendência
+    calculo: str = ""         # a conta em português, para "Como os números são calculados"
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,21 @@ def _cartao(d: Any, onde: str, mascarar: Callable[[str], str]) -> Cartao:
         alerta_amarelo=amarelo, alerta_vermelho=vermelho,
         texto=_texto(d.get("texto"), f"{onde}.texto", 128),
         tendencia=_consulta(tendencia, f"{onde}.tendencia") if tendencia else "",
+        calculo=mascarar(_texto(d.get("calculo"), f"{onde}.calculo", MAX_CALCULO)),
     )
+
+
+def _sem_explicacao(paineis: Sequence[Painel]) -> List[str]:
+    """O que ficou sem a conta explicada: cartões sem `calculo`, gráficos e tabelas sem `criterio`."""
+    faltam = []
+    for i, p in enumerate(paineis, 1):
+        if p.tipo == "cartoes":
+            cartoes = [c.rotulo for c in p.cartoes if not c.calculo]
+            if cartoes:
+                faltam.append(f"calculo nos cartões {', '.join(cartoes)} (painel {i})")
+        elif not p.criterio:
+            faltam.append(f"criterio no painel {i} ({p.titulo})")
+    return faltam
 
 
 def validar(titulo: Any, paineis: Any, descricao: Any = "", analise: Any = None,
@@ -288,6 +304,9 @@ def validar(titulo: Any, paineis: Any, descricao: Any = "", analise: Any = None,
     if len(consultas(pedido)) > MAX_CONSULTAS:
         raise DashboardInvalido(f"O dashboard passa de {MAX_CONSULTAS} consultas (painéis + tendências dos "
                                 "cartões): tire algumas tendências ou painéis.")
+    if (faltam := _sem_explicacao(pedido.paineis)):
+        raise DashboardInvalido("explique como os números são calculados, em português simples e sem nomes de "
+                                f"colunas. Falta: {'; '.join(faltam)}.")
     return pedido
 
 
@@ -758,9 +777,25 @@ def _estado_alerta(v: Optional[float], amarelo: Optional[float], vermelho: Optio
 _ESTADOS = {"normal": ("●", "Normal"), "atencao": ("▲", "Atenção"), "critico": ("■", "Crítico")}
 
 
-def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: str,
-             destaques: List[str], resumo_valores: Dict[str, str]) -> Tuple[str, List[str]]:
-    """HTML dos cartões de um painel; acrescenta os destaques (variações e alertas) e o resumo para a IA."""
+_COMPARADO = "Comparado com"
+
+
+def _regra_alerta(c: Cartao, formato: str) -> str:
+    """Os limites do alerta por extenso ('Atenção a partir de 1; Crítico a partir de 10.')."""
+    if c.alerta_amarelo is None or c.alerta_vermelho is None:
+        return ""
+    amarelo, vermelho = formatar(c.alerta_amarelo, formato), formatar(c.alerta_vermelho, formato)
+    if c.alerta_amarelo == c.alerta_vermelho:
+        return f"Crítico a partir de {vermelho}."
+    if c.alerta_vermelho > c.alerta_amarelo:
+        return f"Atenção a partir de {amarelo}; Crítico a partir de {vermelho}."
+    return f"Atenção com {amarelo} ou menos; Crítico com {vermelho} ou menos."
+
+
+def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: str, destaques: List[str],
+             resumo_valores: Dict[str, str], explica: Dict[str, List[str]]) -> Tuple[str, List[str]]:
+    """HTML dos cartões de um painel; acrescenta os destaques (variações e alertas), o resumo para a IA e, em
+    `explica`, as contas que o programa fez em cada cartão (comparação, meta e alerta)."""
     avisos: List[str] = []
     if not res.linhas:
         return f'<p class="vazio">{SEM_DADOS}</p>', avisos
@@ -775,6 +810,7 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
         # contagens aparecem inteiras (7.690, não 7,69 mil) até 1 milhão
         valor_txt = formatar(bruto, fmt, compacto=fmt != "inteiro" or abs(v or 0) >= 1e6)
         exato = formatar(bruto, fmt)
+        contas = explica.setdefault(c.rotulo, [])
         partes = [f'<div class="c-rotulo">{_e(c.rotulo)}</div>']
         resumo = exato
         if c.texto:
@@ -804,6 +840,7 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
                 destaques.append(f"{c.rotulo}: {seta} {txt_var} {vs} ({formatar(v, fmt, compacto=True)} contra "
                                  f"{formatar(ant, fmt, compacto=True)}).")
                 resumo += f" ({seta} {txt_var} {vs})"
+                contas.append(f"{_COMPARADO} {c.rotulo_comparacao or 'o período anterior'}: {formatar(ant, fmt)}.")
             else:
                 partes.append(f'<div class="c-delta neutro"><span class="c-vs">sem base de comparação {_e(vs)}'
                               f'</span></div>')
@@ -814,6 +851,7 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
                           f'<div class="c-sub">{_e(_sem_zeros(_br(atingido, 1)))}% da meta de '
                           f'{_e(formatar(c.meta, fmt, compacto=True))}{" (superada)" if atingido >= 100 else ""}</div>')
             resumo += f" ({_sem_zeros(_br(atingido, 1))}% da meta)"
+            contas.append(f"O % da meta é o valor dividido por {formatar(c.meta, fmt)}, a meta informada no pedido.")
         estado = _estado_alerta(v, c.alerta_amarelo, c.alerta_vermelho)
         if estado:
             icone, nome = _ESTADOS[estado]
@@ -821,6 +859,7 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
             if estado != "normal":
                 destaques.insert(0, f"{c.rotulo}: {exato} ({nome}).")
             resumo += f" [{nome}]"
+            contas.append(_regra_alerta(c, fmt))
         tend = tendencias.get(j)
         if tend is not None and tend.linhas:
             idx = _series(tend, f"{onde}, tendência do cartão {c.rotulo}")[0]
@@ -852,8 +891,9 @@ def _somavel(nome: str, formato: str) -> bool:
     return formato != "percentual" and not any(p in baixo for p in _SEM_TOTAL)
 
 
-def _tabela(p: Painel, res: Resultado, onde: str) -> Tuple[str, List[str], List[List[str]]]:
-    """Painel de tabela: até 50 linhas, total e % do total na primeira coluna de valor."""
+def _tabela(p: Painel, res: Resultado, onde: str, contas: List[str]) -> Tuple[str, List[str], List[List[str]]]:
+    """Painel de tabela: até 50 linhas, total e % do total na primeira coluna de valor. Em `contas`, o que o
+    programa calculou (% do total e total parcial)."""
     avisos: List[str] = []
     if not res.linhas:
         return f'<p class="vazio">{SEM_DADOS}</p>', avisos, []
@@ -897,6 +937,9 @@ def _tabela(p: Painel, res: Resultado, onde: str) -> Tuple[str, List[str], List[
                   (formatar(totais[i], formatos[i]) if i in totais else "") for i in range(len(colunas))]
         if pct_col is not None:
             rodape.insert(pct_col + 1, "100%")
+            contas.append(f"“% do total” é {colunas[pct_col]} da linha dividido pelo total da tabela.")
+        if parcial:
+            contas.append("“Total exibido” soma só as linhas mostradas.")
     if cortada:
         avisos.append(f"{onde}: a tabela mostra as {MAX_LINHAS_TABELA} primeiras linhas; para a lista completa, "
                       "ofereça exportar_consulta.")
@@ -904,8 +947,10 @@ def _tabela(p: Painel, res: Resultado, onde: str) -> Tuple[str, List[str], List[
 
 
 # ------------------------------------------------------------------ painéis de gráfico
-def _grafico(p: Painel, res: Resultado, onde: str, destaques: List[str]) -> Tuple[str, List[str], List[List[str]], str]:
-    """Painel de gráfico: (HTML, avisos, primeiras linhas formatadas para a IA, nota do rodapé)."""
+def _grafico(p: Painel, res: Resultado, onde: str, destaques: List[str],
+             contas: List[str]) -> Tuple[str, List[str], List[List[str]], str]:
+    """Painel de gráfico: (HTML, avisos, primeiras linhas formatadas para a IA, nota do rodapé). Em `contas`, o que
+    o programa calculou (média da linha, participação e "Outros")."""
     avisos: List[str] = []
     if not res.linhas:
         return f'<p class="vazio">{SEM_DADOS}</p>', avisos, [], ""
@@ -926,6 +971,13 @@ def _grafico(p: Painel, res: Resultado, onde: str, destaques: List[str]) -> Tupl
     if p.tipo == "participacao":
         corpo_html = _participacao(todas_rot, todas_vals[0], fmt, p.titulo, p.largura == "inteira")
         rot_vis, vals_vis = todas_rot, todas_vals
+        positivos = [v for v in todas_vals[0] if v is not None and v > 0]
+        if positivos:
+            contas.append(f"O % é a parte de cada item no total de {formatar(sum(positivos), fmt)}.")
+        if len(positivos) > MAX_PARTES:
+            contas.append(f"“Outros” junta os {len(positivos) - MAX_PARTES + 1} itens menores.")
+        if any(v is not None and v < 0 for v in todas_vals[0]):
+            contas.append("Itens com valor negativo não entram.")
         if res.cortado:
             nota = f"Participação calculada sobre as primeiras {LEITURA_MAXIMA} linhas da consulta: agrupe mais."
     else:
@@ -944,6 +996,9 @@ def _grafico(p: Painel, res: Resultado, onde: str, destaques: List[str]) -> Tupl
                 avisos.append(f"{onde}: as séries têm escalas muito diferentes e a menor fica achatada; prefira um "
                               "painel para cada medida.")
         corpo_html = _legenda(nomes, linha=p.tipo == "linha") + corpo_html
+        pontos = sum(v is not None for v in vals_vis[0])
+        if p.tipo == "linha" and len(series) == 1 and pontos >= 3:
+            contas.append(f"A linha tracejada é a média dos {pontos} pontos do gráfico.")
     # destaques calculados dos dados
     primeira = [v for v in todas_vals[0] if v is not None]
     if p.tipo == "barras" and not _parcial(p, res) and len(primeira) >= 5 and min(primeira) >= 0:
@@ -987,6 +1042,8 @@ def montar(pedido: Pedido, resultados: Dict[str, Resultado], cab: Cabecalho,
     avisos: List[str] = []
     resumo: List[dict] = []
     blocos: List[Tuple[Painel, str, str]] = []
+    explicacoes: List[Tuple[str, str]] = []  # (número, como é calculado), na ordem da página
+    comparados: List[str] = []               # formatos dos cartões que mostram variação
     linhas_ia = 0
     paineis = _larguras(pedido.paineis)
     for i, p in enumerate(paineis, 1):
@@ -994,28 +1051,61 @@ def montar(pedido: Pedido, resultados: Dict[str, Resultado], cab: Cabecalho,
         res = resultados.get(f"p{i}") or Resultado([], [])
         item: dict = {"painel": i, "tipo": p.tipo, "titulo": p.titulo, "linhas": len(res.linhas)}
         nota = ""
+        contas: List[str] = []
         if p.tipo == "cartoes":
             tend = {j: resultados[f"p{i}c{j}"] for j in range(1, len(p.cartoes) + 1) if f"p{i}c{j}" in resultados}
             valores: Dict[str, str] = {}
-            corpo, av = _cartoes(p, res, tend, onde, destaques, valores)
+            explica: Dict[str, List[str]] = {}
+            corpo, av = _cartoes(p, res, tend, onde, destaques, valores, explica)
+            if p.criterio:
+                explicacoes.append((p.titulo or "Todos os cartões", p.criterio))
+            explicacoes.extend((c.rotulo, _frases(c.calculo, *explica.get(c.rotulo, []))) for c in p.cartoes)
+            comparados.extend(c.formato or p.formato for c in p.cartoes
+                              if any(t.startswith(_COMPARADO) for t in explica.get(c.rotulo, [])))
             item["valores"] = valores
             linhas_ia += 1 if valores else 0
         elif p.tipo == "tabela":
-            corpo, av, linhas_fmt = _tabela(p, res, onde)
+            corpo, av, linhas_fmt = _tabela(p, res, onde, contas)
             item["primeiras"] = linhas_fmt[:AMOSTRA_IA]
             linhas_ia += len(item["primeiras"])
         else:
-            corpo, av, linhas_fmt, nota = _grafico(p, res, onde, destaques)
+            corpo, av, linhas_fmt, nota = _grafico(p, res, onde, destaques, contas)
             item["primeiras"] = linhas_fmt[:AMOSTRA_IA]
             linhas_ia += len(item["primeiras"])
         if not res.linhas:
             item["sem_dados"] = True
         avisos.extend(av)
         resumo.append(item)
-        rodape = " ".join(x for x in (nota, p.criterio) if x)
-        blocos.append((p, corpo, rodape))
+        if p.tipo != "cartoes":
+            explicacoes.append((p.titulo, _frases(p.criterio, *contas)))
+        blocos.append((p, corpo, _frases(nota, p.criterio)))
     destaques = destaques[:MAX_DESTAQUES]
-    return Montado(_pagina(pedido, blocos, destaques, cab, sql_final or {}), resumo, destaques, avisos, linhas_ia)
+    calculos = _como_calcula(explicacoes, comparados, bool(destaques))
+    return Montado(_pagina(pedido, blocos, destaques, cab, sql_final or {}, calculos), resumo, destaques, avisos,
+                   linhas_ia)
+
+
+def _frases(*textos: str) -> str:
+    """Junta os textos não vazios, cada um terminado em ponto."""
+    return " ".join(t if t[-1] in ".!?" else t + "." for t in (x.strip() for x in textos) if t)
+
+
+def _como_calcula(explicacoes: Sequence[Tuple[str, str]], comparados: Sequence[str], com_destaques: bool) -> str:
+    """Seção "Como os números são calculados", no fim da página: uma linha por cartão, gráfico e tabela e as
+    regras gerais do que o programa calcula (variação, destaques e arredondamento). `comparados`: formatos dos
+    cartões que mostram variação."""
+    linhas = "".join(f"<tr><th scope=\"row\">{_e(nome)}</th><td>{_e(texto)}</td></tr>" for nome, texto in explicacoes)
+    regras = []
+    if any(f != "percentual" for f in comparados):
+        regras.append("▲ e ▼: diferença entre o valor atual e o anterior, dividida pelo anterior.")
+    if "percentual" in comparados:
+        regras.append("p.p. (pontos percentuais): diferença entre dois percentuais. De 40% para 42% são 2 p.p.")
+    if com_destaques:
+        regras.append("Destaques: calculados pelo programa com os números desta página.")
+    regras.append("Valores com “mil”, “mi” ou “bi” estão arredondados: passe o mouse para ver o valor exato.")
+    return ('<section class="painel calculos"><h2>Como os números são calculados</h2>'
+            f'<table class="tab tab-calc"><tbody>{linhas}</tbody></table>'
+            '<ul>' + "".join(f"<li>{_e(r)}</li>" for r in regras) + '</ul></section>')
 
 
 def _larguras(paineis: Sequence[Painel]) -> List[Painel]:
@@ -1038,7 +1128,7 @@ def _larguras(paineis: Sequence[Painel]) -> List[Painel]:
 
 
 def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: List[str], cab: Cabecalho,
-            sql_final: Dict[str, str]) -> str:
+            sql_final: Dict[str, str], calculos: str) -> str:
     """Documento HTML completo."""
     agora = (cab.gerado_em or dt.datetime.now()).strftime("%d/%m/%Y %H:%M")
     secoes: List[str] = []
@@ -1075,8 +1165,6 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
         analise = ('<section class="analise" aria-label="Análise"><h2>Análise</h2>'
                    '<p class="nota-ia">Texto gerado por IA a partir dos dados: confira antes de decidir.</p><ul>'
                    + "".join(f"<li>{_e(a)}</li>" for a in pedido.analise) + "</ul></section>")
-    criterios = "".join(f"<li><b>{_e(p.titulo or 'Indicadores')}</b>: {_e(p.criterio)}</li>"
-                        for p in pedido.paineis if p.criterio)
     consultas_html = "".join(f"<li><b>{_e(p.titulo or 'Indicadores')}</b><pre>{_e(sql_final.get(f'p{i}', p.query))}"
                              f"</pre></li>" for i, p in enumerate(pedido.paineis, 1))
     obs = ("<p>Dados pessoais (CPF, CNPJ, e-mail, telefone) aparecem mascarados por política da empresa.</p>"
@@ -1084,7 +1172,7 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
     rodape = (f'<footer class="sobre"><h2>Sobre este dashboard</h2>'
               f'<p>Retrato dos dados em {_e(agora)}: para atualizar, peça o dashboard de novo. Origem: '
               f'{_e(cab.origem)}, {_e(cab.empresa)}{", usuário do ERP " + _e(cab.usuario) if cab.usuario else ""}.</p>'
-              + (f"<ul>{criterios}</ul>" if criterios else "") + obs
+              + obs
               + f'<details><summary>Consultas usadas</summary><ol>{consultas_html}</ol></details>'
               f'<p class="gerado">Gerado pelo MCP SQL CEOSoftware {_e(cab.versao)}</p></footer>')
     descricao = f'<p class="desc">{_e(pedido.descricao)}</p>' if pedido.descricao else ""
@@ -1096,7 +1184,7 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
             "img-src data:\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             f"<title>{_e(pedido.titulo)}</title><style>{_CSS}</style></head><body><main class=\"dash\">"
-            + topo + "".join(secoes) + analise + rodape + "</main></body></html>\n")
+            + topo + "".join(secoes) + analise + calculos + rodape + "</main></body></html>\n")
 
 
 def _vars(series: Sequence[str]) -> str:
@@ -1183,7 +1271,11 @@ _CSS = (
     ".tab-mini{font-size:12px;margin-top:8px}"
     ".dados{margin-top:10px}.dados summary,.sobre summary{cursor:pointer;color:var(--acento);font-size:12.5px}"
     ".sobre{color:var(--sec);font-size:12.5px;border-top:1px solid var(--grade);margin-top:8px;padding-top:14px}"
-    ".sobre h2{color:var(--tinta)}.sobre ul{padding-left:18px}"
+    ".sobre h2{color:var(--tinta)}"
+    ".calculos{margin-top:16px}.tab-calc th[scope=row]{width:26%;min-width:150px;vertical-align:top;font-weight:600;"
+    "color:var(--tinta);border-bottom:1px solid var(--grade)}.tab-calc td{color:var(--sec)}"
+    ".tab-calc tbody tr:nth-child(even) td{background:none}"
+    ".calculos ul{color:var(--sec);font-size:12.5px;margin:12px 0 0;padding-left:18px}"
     ".sobre pre{white-space:pre-wrap;word-break:break-word;background:var(--sup);border:1px solid var(--borda);"
     "border-radius:6px;padding:8px;font:11.5px/1.4 Consolas,monospace}"
     ".gerado{margin-top:10px}"
@@ -1198,7 +1290,8 @@ _CSS = (
     ".cartoes{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.c-valor{font-size:21px}"
     # um pouco menor que na tela: cartões e a primeira linha de gráficos cabem na mesma folha
     "body{zoom:.78}.tab tbody tr:last-child{break-after:avoid}.destaques ul{columns:2;column-gap:32px}"
-    ".destaques li{break-inside:avoid}.sobre ul{display:none}.sobre{break-inside:avoid}"  # critério já está no painel
+    ".destaques li{break-inside:avoid}.sobre{break-inside:avoid}"
+    ".calculos{break-inside:auto}.calculos tr,.calculos li{break-inside:avoid}.calculos h2{break-after:avoid}"
     "*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}"
 )
 

@@ -429,6 +429,9 @@ class CartaoDashboard(BaseModel):
     texto: str = Field("", description="Coluna de texto para cartão de destaque (ex.: nome do produto mais vendido).")
     tendencia: str = Field("", description="Consulta SELECT opcional (rótulo, valor), até 31 pontos em ordem, "
                                            "para a mini-tendência sob o número.")
+    calculo: str = Field(description="A conta deste número, em português simples e sem nomes de colunas (ex.: "
+                                     "'Vendas menos devoluções do período, com os descontos abatidos'). Descreva o "
+                                     "que a SUA consulta faz.")
 
 
 class PainelDashboard(BaseModel):
@@ -442,8 +445,9 @@ class PainelDashboard(BaseModel):
                                    "aparecer. Tabela: até 50 linhas.")
     largura: str = Field("metade", description="metade ou inteira (cartões ocupam sempre a largura toda).")
     formato: str = Field("", description="Formato das colunas de valor: moeda, numero, inteiro ou percentual.")
-    criterio: str = Field("", description="Critério dos dados, no rodapé do painel (ex.: 'vendas líquidas, "
-                                          "devoluções descontadas').")
+    criterio: str = Field("", description="Obrigatório em gráficos e tabelas: o que entra e como é calculado, em "
+                                          "português simples e sem nomes de colunas (ex.: 'Vendas menos devoluções, "
+                                          "por dia; dia sem venda aparece com zero').")
     cartoes: List[CartaoDashboard] = Field(default_factory=list, description="Só no tipo cartoes: até 6.")
 
 
@@ -461,7 +465,9 @@ async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboa
       evolução no tempo, 'participacao' para partes de um todo (até 5 partes + Outros), 'tabela' para a lista que
       o usuário vai ler item a item;
     - os nomes das colunas aparecem na tela: use apelidos legíveis e com acento (AS [Mais antigo], AS [Saídas]);
-    - não repita num cartão o total de um gráfico ao lado; dê um critério a cada painel.
+    - não repita num cartão o total de um gráfico ao lado;
+    - explique toda conta: calculo em cada cartão e criterio em cada gráfico e tabela. Eles formam a seção "Como os
+      números são calculados", no fim da página (variação, alerta, média e participação o programa explica sozinho).
     `descricao`: período e filtros (vai no cabeçalho). `analise`: até 5 frases de conclusão, SÓ se você já conhece
     os números (de consultas anteriores); senão deixe vazio e comente na conversa. Se uma consulta falhar, nada é
     gravado e o erro diz qual painel corrigir. A resposta traz um resumo de cada painel e os destaques calculados."""

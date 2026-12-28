@@ -204,6 +204,7 @@ def lidas(atualizar=False):
     return permissoes.montar(areas, permissoes.areas_bloqueadas(areas, rotinas), rotinas=rotinas)
 s.FERRAMENTAS.permissoes_erp = lidas
 saida["situacao"] = json.loads(asyncio.run(s.situacao_licenca(Ctx())))
+saida["cartao"] = s.CartaoDashboard.model_json_schema()["required"]
 print(json.dumps(saida, ensure_ascii=False))
 '''
 
@@ -234,3 +235,4 @@ def test_servidor_recusa_as_ferramentas_do_usuario_negado(tmp_path):
     assert perm["areas_sem_permissao"] == ["Financeiro › Contas a receber"]
     assert perm["o_que_bloqueia"] == {"Financeiro › Contas a receber": "mnuCnsContasReceber bloqueada em WinConte"}
     assert "acesso_erp" in (tmp_path / "log.txt").read_text(encoding="utf-8")
+    assert "calculo" in saida["cartao"]  # no mesmo processo: gerar_dashboard exige a conta de cada cartão

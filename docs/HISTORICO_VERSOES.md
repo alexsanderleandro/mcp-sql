@@ -5,6 +5,25 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 6 — 28/12/2026
+
+### Incluído
+- Dashboards: seção "Como os números são calculados", no fim da página e na impressão, com a conta de cada cartão, gráfico e tabela. A IA descreve a conta da consulta dela (`calculo` no cartão, `criterio` no gráfico e na tabela), e o programa acrescenta o que ele mesmo calculou: valor comparado, meta, limites do alerta, média da linha, participação e totais.
+- `gerar_dashboard` recusa o pedido sem a conta explicada, antes de consultar o banco, e diz tudo o que falta de uma vez.
+
+### Modificado
+- Perguntas prontas, versão 5: os 6 painéis trazem a definição de cada número.
+- Alertas dos painéis prontos com limites fixos, em vez de escolhidos pela IA: % vencido a receber (5% e 10%; antes o alerta ficava no valor vencido), pagamentos vencidos (qualquer valor é crítico), itens abaixo do mínimo, saldo negativo e contas que vencem hoje (1 e 10).
+
+### Corrigido
+- Painel de estoque: itens sem estoque mínimo cadastrado podiam ser contados como abaixo do mínimo.
+- Painel de compras: a contagem de notas de entrada podia incluir devoluções.
+
+### Documentação
+- README e guia do usuário: a seção nova dos dashboards e onde ficam as definições dos painéis prontos.
+
+---
+
 ## 26.12.28 rev. 5 — 28/12/2026
 
 ### Documentação
