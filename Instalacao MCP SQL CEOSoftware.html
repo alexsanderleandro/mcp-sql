@@ -567,7 +567,7 @@ REVERT;</pre></div>
     <li>Antes de regravar, o MCP guarda uma cópia do <code>.key</code> anterior em <code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\licencas_anteriores</code> (as 10 últimas de cada arquivo, no usuário do Windows que estava usando). Para voltar uma cópia, copie-a para <code>C:\CEOSoftware\mcp-ceosoftware</code> com o nome original do <code>.key</code>.</li>
     <li>O <code>.key</code> é lido ao abrir o aplicativo de IA e na virada do dia. Um <code>.key</code> copiado com o aplicativo aberto passa a valer quando ele for reiniciado (no Claude Desktop, sair pela bandeja).</li>
   </ul>
-  <div class="box info"><b class="t">Máquinas instaladas antes desta versão</b>Rode o <code>instalar.ps1</code> uma vez, com o usuário do Windows que copiou a licença (ou como administrador), para liberar a gravação do <code>.key</code>. Sem isso, o MCP funciona normalmente com a licença atualizada, mas avisa na <code>situacao_licenca</code> que não conseguiu regravar o arquivo.</div>
+  <div class="box info"><b class="t">Máquinas instaladas antes desta versão</b>Rode o <code>.\instalar.cmd</code> uma vez, com o usuário do Windows que copiou a licença (ou como administrador), para liberar a gravação do <code>.key</code>. Sem isso, o MCP funciona normalmente com a licença atualizada, mas avisa na <code>situacao_licenca</code> que não conseguiu regravar o arquivo.</div>
 </section>
 
 <section class="card" id="limites">

@@ -5,6 +5,15 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.28 rev. 11 — 28/12/2026
+
+### Documentação
+- As duas últimas frases que mandavam "rodar o `instalar.ps1`" (máquinas antigas, no manual; aviso da atualização do `.key`, no README) passam a usar `.\instalar.cmd`, para todo comando de instalar e desinstalar ficar no `.cmd`.
+
+O programa (MCP) é o mesmo da rev. 10, e as perguntas também.
+
+---
+
 ## 26.12.28 rev. 10 — 28/12/2026
 
 ### Documentação
