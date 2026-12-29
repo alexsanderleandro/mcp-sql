@@ -1286,7 +1286,8 @@ if ($keys.Count -gt 0) {
     Grant-AtualizacaoLicencas
 } else {
     Write-Host "AVISO: nenhuma licenca (.key) em $pastaMcp. O MCP ficara indisponivel nos aplicativos de IA" -ForegroundColor Yellow
-    Write-Host "ate a licenca ser copiada:  .\instalar.ps1 -SomenteConfigurar -Licenca <arquivo .key do CSLicenca>" -ForegroundColor Yellow
+    Write-Host "ate a licenca ser copiada. Quando chegar, copie e cole o .key nessa pasta (ou rode" -ForegroundColor Yellow
+    Write-Host ".\instalar.cmd -SomenteConfigurar -Licenca <arquivo .key do CSLicenca>) e reabra o aplicativo de IA." -ForegroundColor Yellow
     $script:avisos++
 }
 # Perguntas prontas (lista da CEOSoftware, atualizada depois pela CSAPI)

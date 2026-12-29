@@ -5,6 +5,19 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.29 rev. 2 — 29/12/2026
+
+### Documentação
+- Manual de instalação: dois cliques no `instalar.cmd` ou no `desinstalar.cmd`, no Explorer, já abrem a instalação ou a desinstalação (sem abrir o PowerShell nem estar na pasta). O desinstalar pelos dois cliques remove todos os perfis do usuário, com confirmação; para um perfil só, continua o comando com `-Perfil`.
+- Manual de instalação: a licença pode ser copiada depois da instalação para `C:\CEOSoftware\mcp-ceosoftware` (copiar e colar, não arrastar), reabrindo o aplicativo de IA. Em servidor de terminais, o `-SomenteConfigurar -Licenca` continua recomendado, para a licença se atualizar sozinha para todos os usuários.
+
+### Modificado
+- Instalador: o aviso de licença ausente diz para copiar e colar o `.key` na pasta (ou usar o `.\instalar.cmd -SomenteConfigurar -Licenca`) e reabrir o aplicativo, em vez de citar o `instalar.ps1`.
+
+O app (servidor MCP) e as perguntas são os mesmos da rev. 1.
+
+---
+
 ## 26.12.29 rev. 1 — 29/12/2026
 
 ### Corrigido
