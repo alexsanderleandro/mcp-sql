@@ -669,9 +669,9 @@ REVERT;</pre></div>
   <p>No app, a mesma regra é conferida de novo <b>na primeira pergunta de cada dia</b>. Se o supervisor tirar a permissão ou inativar o usuário no ERP, o MCP para de responder a partir do dia seguinte (ou na hora, se o aplicativo for reaberto). Quem foi liberado de novo volta a usar em até 5 minutos, sem reabrir.</p>
   <table>
     <tr><th>O instalador diz</th><th>O que fazer</th></tr>
-    <tr><td>Usuário sem permissão de gerente nem de usuário do MCP</td><td>Marque o usuário como usuário do MCP no cadastro de usuários do ERP e rode o instalador de novo.</td></tr>
+    <tr><td>Usuário não liberado para o MCP</td><td>Marque o usuário como usuário do MCP no cadastro de usuários do ERP e rode o instalador de novo. A mensagem diz o que foi achado na variável: não gravada para ele, ou gravada com outro valor (precisa ser 1).</td></tr>
     <tr><td>a base não tem a tabela UsuariosConfiguracaoVariavel</td><td>O ERP dessa base está desatualizado: até ser atualizado, só gerentes passam. Atualize o ERP.</td></tr>
-    <tr><td>a conta de login não lê a tabela UsuariosConfiguracaoVariavel</td><td>O script do <a href="#p0">Passo 0</a> nessa base é anterior a esta versão: rode o script de novo no servidor. Até lá, só gerentes passam.</td></tr>
+    <tr><td>a conta de login não lê a tabela UsuariosConfiguracaoVariavel</td><td>O script do <a href="#p0">Passo 0</a> nessa base é anterior a 24/12/2026. Não impede a instalação: quem não é gerente é conferido com a conta de leitura, logo depois da senha dela ("validado como usuário do MCP (conferido com a conta de leitura)"). Rode o script de novo no servidor quando puder.</td></tr>
     <tr><td>Usuário inativo</td><td>Reative o usuário no ERP.</td></tr>
   </table>
 

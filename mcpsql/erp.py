@@ -9,6 +9,10 @@ todas as empresas da base; vazio ou NULL, nenhuma.
 
 A conexão usada aqui é a da conta de login (csagente_login ou Windows), cuja senha é digitada
 na hora e nunca gravada. O servidor MCP não usa este módulo.
+
+Se a conta de login não puder ler a dbo.UsuariosConfiguracaoVariavel (criar_logins_csagente.sql anterior a
+24/12/2026 na base), quem não é gerente fica `pendente`: o configurar.py confere a variável com a conta de
+leitura (ler_usuario_mcp), depois que a senha dela é digitada. Assim o usuário só do MCP não depende do gerente.
 """
 
 from __future__ import annotations
@@ -51,7 +55,19 @@ class UsuarioErp:
     empresas_autorizadas: Set[str]
     todas_empresas: bool = False  # EmpresasAutorizado = "," (padrão do ERP para todas as empresas)
     acesso: str = ""  # "gerente", "usuário do MCP" ou "gerente e usuário do MCP" ("" sem a exigência)
-    aviso: str = ""   # variável UsrMCPCEOSoftware não pôde ser lida na base: só os gerentes passam
+    aviso: str = ""   # por que a variável UsrMCPCEOSoftware não pôde ser lida com a conta de login
+    pendente: bool = False  # não é gerente e a conta de login não lê a variável: conferir com a conta de leitura
+
+
+class VariavelIlegivel(Exception):
+    """A variável UsrMCPCEOSoftware não pôde ser lida. `sem_permissao` True: a conta conectada não lê a tabela
+    (outra conta pode ler); False: a base não tem a tabela (ERP desatualizado)."""
+
+    def __init__(self, sem_permissao: bool):
+        """Guarda o motivo e monta a mensagem."""
+        self.sem_permissao = sem_permissao
+        super().__init__(f"a conta não lê a tabela {TABELA_VARIAVEIS}" if sem_permissao
+                         else f"a base não tem a tabela {TABELA_VARIAVEIS} (atualize o ERP)")
 
 
 def todas_autorizadas(empresas_autorizado: Optional[str]) -> bool:
@@ -66,25 +82,33 @@ def codigos_autorizados(empresas_autorizado: Optional[str]) -> Set[str]:
     return {c.strip() for c in str(empresas_autorizado or "").split(",") if c.strip()}
 
 
-def _ler_usuario_mcp(cur, codigo: int) -> Tuple[Optional[bool], str]:
+def ler_usuario_mcp(cur, codigo: int) -> Tuple[bool, List[str]]:
     """O usuário tem a variável UsrMCPCEOSoftware com Conteudo '1' na dbo.UsuariosConfiguracaoVariavel?
 
-    Devolve (usuário do MCP, aviso). Sem a linha da variável, ou com outro conteúdo, é False. Se a tabela não
-    existir (erro 208) ou a conta de login não puder lê-la (erros 229/230, permissões dadas por um script antigo),
-    devolve None e o aviso diz o motivo e o que fazer. Outros erros sobem.
+    Devolve (usuário do MCP, conteúdos achados para ele). Sem a linha da variável, ou com outro conteúdo, é False;
+    os conteúdos servem para explicar a recusa (motivo_sem_acesso). Se a tabela não existir (erro 208) ou a conta
+    conectada não puder lê-la (erros 229/230), levanta VariavelIlegivel. Outros erros sobem.
     """
     try:
         linhas = cur.execute(_SQL_USUARIO_MCP, (codigo, VARIAVEL_USUARIO_MCP)).fetchall()
     except pyodbc.Error as e:
         texto = str(e)
         if _ERRO_TABELA_AUSENTE in texto:
-            return None, (f"a base não tem a tabela {TABELA_VARIAVEIS} (atualize o ERP); por enquanto só os "
-                          "gerentes são aceitos.")
+            raise VariavelIlegivel(sem_permissao=False) from e
         if any(codigo_erro in texto for codigo_erro in _ERROS_SEM_PERMISSAO):
-            return None, (f"a conta de login não lê a tabela {TABELA_VARIAVEIS}: execute de novo o "
-                          "criar_logins_csagente.sql nesta base; por enquanto só os gerentes são aceitos.")
+            raise VariavelIlegivel(sem_permissao=True) from e
         raise
-    return any(str(l[0] if l[0] is not None else "").strip() == "1" for l in linhas), ""
+    conteudos = [str(l[0] if l[0] is not None else "").strip() for l in linhas]
+    return "1" in conteudos, conteudos
+
+
+def motivo_sem_acesso(conteudos: Sequence[str]) -> str:
+    """Texto da recusa de quem não é gerente nem usuário do MCP, dizendo o que foi achado na variável."""
+    texto = (f"Usuário não liberado para o MCP: marque-o como usuário do MCP no cadastro de usuários do ERP "
+             f"(variável {VARIAVEL_USUARIO_MCP} = 1 na configuração do usuário).")
+    if not conteudos:
+        return texto + " A variável não está gravada para ele nesta base."
+    return texto + " A variável está gravada com " + ", ".join(repr(c) for c in conteudos) + ", e precisa ser 1."
 
 
 def _descrever_acesso(gerente: bool, usuario_mcp: bool) -> str:
@@ -97,8 +121,9 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
 
     Regras, nesta ordem: senha aceita pela dbo.csspValidaSenha; usuário ativo (InativosN = 0); e, com
     exigir_gerente, ser gerente (PDVGerenteSN = 1) OU usuário do MCP (variável UsrMCPCEOSoftware com Conteudo
-    '1' na dbo.UsuariosConfiguracaoVariavel). Se a conta de login não puder ler essa tabela, só o gerente passa
-    e o motivo volta em `aviso`. Sem exigir_gerente, a variável nem é lida.
+    '1' na dbo.UsuariosConfiguracaoVariavel). Se a conta de login não tiver permissão nessa tabela, quem não é
+    gerente volta `pendente` (o configurar.py confere com a conta de leitura) e o motivo vai em `aviso`; sem a
+    tabela na base, só o gerente passa. Sem exigir_gerente, a variável nem é lida.
     """
     usuario = (usuario or "").strip()
     if not usuario or not senha:
@@ -123,12 +148,20 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
     gerente = int(row[3]) if row[3] is not None else 0
     if inativo != 0:
         raise LoginNegado("Usuário inativo.")
-    usuario_mcp, aviso = _ler_usuario_mcp(cur, codigo) if exigir_gerente else (None, "")
-    acesso = _descrever_acesso(gerente == 1, usuario_mcp is True)
-    if exigir_gerente and not acesso:
-        motivo = (f"Usuário sem permissão de gerente nem de usuário do MCP (variável {VARIAVEL_USUARIO_MCP} "
-                  "= 1 na configuração do usuário no ERP).")
-        raise LoginNegado(motivo + (f" Atenção: {aviso}" if aviso else ""))
+    usuario_mcp, conteudos, aviso, pendente = False, [], "", False
+    if exigir_gerente:
+        try:
+            usuario_mcp, conteudos = ler_usuario_mcp(cur, codigo)
+        except VariavelIlegivel as e:
+            if e.sem_permissao:
+                aviso = (f"a conta de login não lê a tabela {TABELA_VARIAVEIS}: rode de novo o "
+                         "criar_logins_csagente.sql nesta base (como sysadmin).")
+                pendente = gerente != 1
+            else:
+                aviso = f"{e}: a variável {VARIAVEL_USUARIO_MCP} não pôde ser conferida."
+    acesso = _descrever_acesso(gerente == 1, usuario_mcp)
+    if exigir_gerente and not acesso and not pendente:
+        raise LoginNegado(motivo_sem_acesso(conteudos) + (f" Atenção: {aviso}" if aviso else ""))
     return UsuarioErp(
         codigo=codigo,
         nome=str(row[1] or usuario),
@@ -136,6 +169,7 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
         todas_empresas=todas_autorizadas(row[4]),
         acesso=acesso if exigir_gerente else "",
         aviso=aviso,
+        pendente=pendente,
     )
 
 

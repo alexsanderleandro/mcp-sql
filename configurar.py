@@ -429,6 +429,29 @@ def _conferir_conta(conexao: Conexao, usuario: str, senha: str, bloqueadas: List
     return True
 
 
+def _conferir_usuario_mcp(conexao: Conexao, usuario_leitura: str, senha: str, usuario: erp.UsuarioErp,
+                          timeout: int) -> erp.UsuarioErp:
+    """Confere com a conta de leitura se o usuário do ERP é usuário do MCP (variável UsrMCPCEOSoftware = 1).
+
+    Usado quando a conta de login não lê a dbo.UsuariosConfiguracaoVariavel (criar_logins_csagente.sql antigo na
+    base) e o usuário não é gerente: a conta de leitura lê a tabela. Encerra com "Acesso negado" se ele não for
+    usuário do MCP ou se nem a conta de leitura conseguir ler a variável.
+    """
+    try:
+        with closing(conectar(conexao, usuario_leitura, senha, timeout)) as conn:
+            liberado, conteudos = erp.ler_usuario_mcp(conn.cursor(), usuario.codigo)
+    except erp.VariavelIlegivel as e:
+        _sair(f"Acesso negado: não foi possível conferir se {usuario.nome} é usuário do MCP nem com a conta de "
+              f"leitura '{usuario_leitura}' ({e}). Rode de novo o criar_logins_csagente.sql nesta base "
+              "(como sysadmin).")
+    except pyodbc.Error as e:
+        _sair(f"Falha ao conferir o usuário do MCP com a conta de leitura: {e}")
+    if not liberado:
+        _sair(f"Acesso negado: {erp.motivo_sem_acesso(conteudos)}")
+    print(f"Usuário {usuario.nome} validado como usuário do MCP (conferido com a conta de leitura).")
+    return dataclasses.replace(usuario, acesso="usuário do MCP", pendente=False)
+
+
 def _somente_windows(base: Conexao) -> Optional[bool]:
     """O servidor aceita só a autenticação do Windows? True = sim; False = modo misto; None = não deu para saber.
 
@@ -844,6 +867,8 @@ def main() -> None:
             print(f"Usuário {usuario.nome} validado como {usuario.acesso}.")
         if usuario.aviso:
             print(f"AVISO: {usuario.aviso}")
+        if usuario.pendente:
+            print(f"Se {usuario.nome} é usuário do MCP será conferido com a conta de leitura, depois da senha dela.")
         try:
             empresas = erp.empresas_do_usuario(conn_login, usuario, a.empresas_somente_ativas)
         except erp.LoginNegado as e:
@@ -875,6 +900,8 @@ def main() -> None:
             break
         print(f"O servidor recusou a conta '{a.usuario_leitura}'. Confira a senha e digite de novo "
               f"(tentativa {tentativa + 1} de {TENTATIVAS_SENHA}).")
+    if usuario.pendente:
+        usuario = _conferir_usuario_mcp(base, a.usuario_leitura, senha_leitura, usuario, regras.timeout_segundos)
 
     cfg = Configuracao(
         conexao=Conexao(

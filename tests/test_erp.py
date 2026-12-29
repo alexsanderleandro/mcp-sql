@@ -89,15 +89,25 @@ def test_gerente_ou_usuario_do_mcp_passam(gerente, variavel, acesso):
     """Basta ser gerente (PDVGerenteSN = 1) ou ter a variável UsrMCPCEOSoftware com Conteudo '1'."""
     conn = _ConnLogin((7, "ANA", 0, gerente, "1"), variavel)
     u = erp.validar_usuario(conn, "ANA", "x")
-    assert (u.codigo, u.acesso, u.aviso) == (7, acesso, "")
+    assert (u.codigo, u.acesso, u.aviso, u.pendente) == (7, acesso, "", False)
     assert conn.params[-1] == (7, "UsrMCPCEOSoftware")  # a variável é procurada pelo código do usuário
 
 
-@pytest.mark.parametrize("variavel", [(), ("0",), (None,), ("",), ("S",)])
-def test_sem_gerente_e_sem_mcp_e_negado(variavel):
-    """Nem gerente nem a variável com '1': negado, citando a variável do ERP."""
-    with pytest.raises(erp.LoginNegado, match="UsrMCPCEOSoftware"):
+def test_so_usuario_do_mcp_passa_sem_ser_gerente():
+    """O gerente vai deixar de existir no ERP: só a variável UsrMCPCEOSoftware = 1 basta."""
+    u = erp.validar_usuario(_ConnLogin((7, "ANA", 0, 0, "1"), ("1",)), "ANA", "x")
+    assert (u.acesso, u.pendente) == ("usuário do MCP", False)
+
+
+@pytest.mark.parametrize("variavel, trecho", [
+    ((), "não está gravada"), (("0",), "'0', e precisa ser 1"), ((None,), "'', e precisa ser 1"),
+    (("",), "'', e precisa ser 1"), (("S",), "'S', e precisa ser 1"),
+])
+def test_sem_gerente_e_sem_mcp_e_negado(variavel, trecho):
+    """Nem gerente nem a variável com '1': negado, citando a variável do ERP e o que foi achado nela."""
+    with pytest.raises(erp.LoginNegado, match="UsrMCPCEOSoftware") as exc:
         erp.validar_usuario(_ConnLogin((7, "ANA", 0, 0, "1"), variavel), "ANA", "x")
+    assert trecho in str(exc.value)
 
 
 def test_nao_exigir_gerente_aceita_qualquer_usuario_ativo():
@@ -118,16 +128,39 @@ _ERROS_VARIAVEL = [("(208)", "atualize o ERP"), ("(229)", "criar_logins_csagente
 
 
 @pytest.mark.parametrize("erro, trecho", _ERROS_VARIAVEL)
-def test_variavel_ilegivel_aceita_so_gerente_com_aviso(erro, trecho):
+def test_variavel_ilegivel_aceita_o_gerente_com_aviso(erro, trecho):
     """Sem a tabela (ERP antigo) ou sem permissão nela (script antigo): o gerente passa, com aviso do motivo."""
     u = erp.validar_usuario(_ConnLogin((7, "ANA", 0, 1, "1"), erro_variavel=erro), "ANA", "x")
-    assert u.acesso == "gerente" and trecho in u.aviso
+    assert u.acesso == "gerente" and trecho in u.aviso and not u.pendente
 
 
-@pytest.mark.parametrize("erro, trecho", _ERROS_VARIAVEL)
-def test_variavel_ilegivel_nega_quem_nao_e_gerente_explicando(erro, trecho):
-    with pytest.raises(erp.LoginNegado, match=trecho):
-        erp.validar_usuario(_ConnLogin((7, "ANA", 0, 0, "1"), erro_variavel=erro), "ANA", "x")
+@pytest.mark.parametrize("erro", ["(229)", "(230)"])
+def test_conta_de_login_sem_permissao_deixa_pendente_quem_nao_e_gerente(erro):
+    """Script antigo na base: quem não é gerente não é recusado aqui; fica pendente para a conta de leitura."""
+    u = erp.validar_usuario(_ConnLogin((7, "ANA", 0, 0, "1"), erro_variavel=erro), "ANA", "x")
+    assert (u.acesso, u.pendente) == ("", True)
+    assert "criar_logins_csagente.sql" in u.aviso
+
+
+def test_base_sem_a_tabela_nega_quem_nao_e_gerente_explicando():
+    """ERP desatualizado (sem a UsuariosConfiguracaoVariavel): nenhuma conta lê a variável, então nega já."""
+    with pytest.raises(erp.LoginNegado, match="atualize o ERP"):
+        erp.validar_usuario(_ConnLogin((7, "ANA", 0, 0, "1"), erro_variavel="(208)"), "ANA", "x")
+
+
+@pytest.mark.parametrize("variavel, esperado", [
+    (("1",), (True, ["1"])), ((" 1 ", "0"), (True, ["1", "0"])), ((), (False, [])), ((None,), (False, [""])),
+])
+def test_ler_usuario_mcp(variavel, esperado):
+    """Leitura da variável usada também com a conta de leitura no configurar.py."""
+    assert erp.ler_usuario_mcp(_ConnLogin(None, variavel), 7) == esperado
+
+
+@pytest.mark.parametrize("erro, sem_permissao", [("(208)", False), ("(229)", True), ("(230)", True)])
+def test_ler_usuario_mcp_ilegivel(erro, sem_permissao):
+    with pytest.raises(erp.VariavelIlegivel) as exc:
+        erp.ler_usuario_mcp(_ConnLogin(None, erro_variavel=erro), 7)
+    assert exc.value.sem_permissao is sem_permissao
 
 
 def test_outro_erro_de_banco_sobe():

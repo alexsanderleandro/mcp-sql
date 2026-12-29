@@ -5,6 +5,21 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.29 rev. 1 — 29/12/2026
+
+### Corrigido
+- Instalador: o usuário do ERP marcado só como usuário do MCP (variável `UsrMCPCEOSoftware` = 1, sem ser gerente) era recusado nas bases com o `criar_logins_csagente.sql` anterior a 24/12/2026, porque a conta de login não lê a `UsuariosConfiguracaoVariavel` e o instalador aceitava só gerentes. Agora quem não é gerente fica pendente e é conferido com a conta de leitura, logo depois da senha dela ("validado como usuário do MCP (conferido com a conta de leitura)").
+
+### Modificado
+- A recusa do login diz o que foi achado na variável: não gravada para o usuário ou gravada com outro valor (precisa ser 1).
+
+### Documentação
+- Manual de instalação (tabela de erros do login do ERP) e `docs/INTERNO_licenca.md`: a conta de login sem permissão na tabela não impede mais a instalação.
+
+O app (servidor MCP) e as perguntas são os mesmos da rev. 11; mudou só o instalador.
+
+---
+
 ## 26.12.28 rev. 11 — 28/12/2026
 
 ### Documentação
