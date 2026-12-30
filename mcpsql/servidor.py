@@ -893,17 +893,18 @@ class Ferramentas:
                                   "entrou na aba Gráfico (ou por que não foi gerado): repasse ao usuário."})
 
     def gerar_dashboard(self, titulo: str, paineis: Any, descricao: str = "", analise: Any = None,
-                        nome_arquivo: str = "", pdf: bool = False) -> str:
+                        nome_arquivo: str = "", pdf: bool = False, legenda: Any = None) -> str:
         """Monta um dashboard em HTML (cartões, gráficos e tabelas) em Documentos\\CEOSoftware\\Exportacoes, abre no
         navegador e devolve o caminho, um resumo de cada painel e os destaques. Cada consulta passa pelas mesmas
         barreiras do consultar_sql; se uma falhar, nenhum arquivo é gravado e o erro diz qual painel corrigir.
 
         `pdf`: grava também o PDF ao lado do HTML (mesmo nome, impresso pelo Edge, ver mcpsql/pdf.py) e abre o PDF.
-        Se o PDF falhar, o HTML continua gravado e é aberto, e a resposta traz pdf_erro com o motivo."""
+        Se o PDF falhar, o HTML continua gravado e é aberto, e a resposta traz pdf_erro com o motivo.
+        `legenda`: lista de {termo, texto} com os termos do painel explicados ("Como ler este painel")."""
         if (motivo := self._bloqueio()):
             return _json({"erro": motivo})
         try:
-            pedido = dashboard.validar(titulo, paineis, descricao, analise, mascarar=mascarar_texto)
+            pedido = dashboard.validar(titulo, paineis, descricao, analise, mascarar=mascarar_texto, legenda=legenda)
         except dashboard.DashboardInvalido as e:
             return _json({"erro": f"Dashboard recusado: {e}"})
         r = self.cfg.regras

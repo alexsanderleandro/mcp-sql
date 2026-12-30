@@ -53,6 +53,9 @@ MAX_ROTULO = 60
 MAX_CRITERIO = 300
 MAX_CALCULO = 300
 MAX_ANALISE = 5
+MAX_EXEMPLO = 300           # exemplo fictício da conta (popup e impressão)
+MAX_LEGENDA = 8             # termos da legenda "Como ler este painel"
+MAX_TERMO = 40
 MAX_FRASE = 300
 MAX_DESTAQUES = 6
 MAX_ITENS = {"colunas": 24, "barras": 25, "linha": 400}
@@ -96,7 +99,8 @@ class Cartao:
     alerta_vermelho: Optional[float] = None
     texto: str = ""
     tendencia: str = ""       # consulta (rótulo, valor) da mini-tendência
-    calculo: str = ""         # a conta em português, para "Como os números são calculados"
+    calculo: str = ""         # a conta em português: popup do cartão e "Como os números são calculados"
+    exemplo: str = ""         # a mesma conta com números inventados (popup e impressão)
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,7 @@ class Painel:
     formato: str = ""
     criterio: str = ""
     cartoes: Tuple[Cartao, ...] = ()
+    exemplo: str = ""         # a conta do criterio com números inventados
 
 
 @dataclass(frozen=True)
@@ -118,6 +123,7 @@ class Pedido:
     descricao: str
     paineis: Tuple[Painel, ...]
     analise: Tuple[str, ...] = ()
+    legenda: Tuple[Tuple[str, str], ...] = ()   # (termo, o que significa), em "Como ler este painel"
 
 
 @dataclass
@@ -236,7 +242,33 @@ def _cartao(d: Any, onde: str, mascarar: Callable[[str], str]) -> Cartao:
         texto=_texto(d.get("texto"), f"{onde}.texto", 128),
         tendencia=_consulta(tendencia, f"{onde}.tendencia") if tendencia else "",
         calculo=mascarar(_texto(d.get("calculo"), f"{onde}.calculo", MAX_CALCULO)),
+        exemplo=mascarar(_exemplo(d.get("exemplo"), f"{onde}.exemplo")),
     )
+
+
+_RE_PREFIXO_EXEMPLO = re.compile(r"^\s*(?:exemplo(?:\s+fict[ií]cio)?|ex\.)\s*[:\-–]?\s*", re.I)
+
+
+def _exemplo(valor: Any, campo: str) -> str:
+    """Exemplo fictício da conta, sem o "Exemplo:" que a IA às vezes põe no começo (o programa já põe)."""
+    return _RE_PREFIXO_EXEMPLO.sub("", _texto(valor, campo, MAX_EXEMPLO))
+
+
+def _legenda_pedido(valor: Any, mascarar: Callable[[str], str]) -> Tuple[Tuple[str, str], ...]:
+    """Legenda da IA: lista de {termo, texto} com os termos do painel explicados (ex.: cada estágio)."""
+    if not valor:
+        return ()
+    if not isinstance(valor, (list, tuple)):
+        raise DashboardInvalido("legenda: informe uma lista de objetos com termo e texto.")
+    if len(valor) > MAX_LEGENDA:
+        raise DashboardInvalido(f"legenda: até {MAX_LEGENDA} termos.")
+    saida = []
+    for i, d in enumerate(valor, 1):
+        if not isinstance(d, dict):
+            raise DashboardInvalido(f"legenda {i}: cada item é um objeto com termo e texto.")
+        saida.append((mascarar(_texto(d.get("termo"), f"legenda {i}.termo", MAX_TERMO, True)),
+                      mascarar(_texto(d.get("texto"), f"legenda {i}.texto", MAX_FRASE, True))))
+    return tuple(saida)
 
 
 def _sem_explicacao(paineis: Sequence[Painel]) -> List[str]:
@@ -253,9 +285,9 @@ def _sem_explicacao(paineis: Sequence[Painel]) -> List[str]:
 
 
 def validar(titulo: Any, paineis: Any, descricao: Any = "", analise: Any = None,
-            mascarar: Callable[[str], str] = lambda t: t) -> Pedido:
+            mascarar: Callable[[str], str] = lambda t: t, legenda: Any = None) -> Pedido:
     """Confere o pedido da IA e devolve o Pedido normalizado; DashboardInvalido com o que corrigir.
-    `mascarar` é aplicado aos textos livres (títulos, rótulos, critérios, análise)."""
+    `mascarar` é aplicado aos textos livres (títulos, rótulos, critérios, exemplos, análise e legenda)."""
     titulo_ok = mascarar(_texto(titulo, "titulo", MAX_TITULO, True))
     descricao_ok = mascarar(_texto(descricao, "descricao", MAX_DESCRICAO))
     if not isinstance(paineis, (list, tuple)) or not paineis:
@@ -290,6 +322,7 @@ def validar(titulo: Any, paineis: Any, descricao: Any = "", analise: Any = None,
             formato=_formato(d.get("formato"), f"{onde}.formato"),
             criterio=mascarar(_texto(d.get("criterio"), f"{onde}.criterio", MAX_CRITERIO)),
             cartoes=cartoes,
+            exemplo=mascarar(_exemplo(d.get("exemplo"), f"{onde}.exemplo")),
         ))
     frases: List[str] = []
     if analise:
@@ -300,7 +333,7 @@ def validar(titulo: Any, paineis: Any, descricao: Any = "", analise: Any = None,
         if len(analise) > MAX_ANALISE:
             raise DashboardInvalido(f"analise: até {MAX_ANALISE} frases.")
         frases = [mascarar(t) for t in (_texto(f, "analise", MAX_FRASE) for f in analise) if t]
-    pedido = Pedido(titulo_ok, descricao_ok, tuple(saida), tuple(frases))
+    pedido = Pedido(titulo_ok, descricao_ok, tuple(saida), tuple(frases), _legenda_pedido(legenda, mascarar))
     if len(consultas(pedido)) > MAX_CONSULTAS:
         raise DashboardInvalido(f"O dashboard passa de {MAX_CONSULTAS} consultas (painéis + tendências dos "
                                 "cartões): tire algumas tendências ou painéis.")
@@ -793,9 +826,13 @@ def _regra_alerta(c: Cartao, formato: str) -> str:
 
 
 def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: str, destaques: List[str],
-             resumo_valores: Dict[str, str], explica: Dict[str, List[str]]) -> Tuple[str, List[str]]:
+             resumo_valores: Dict[str, str], explica: Dict[str, List[str]], num: int = 0) -> Tuple[str, List[str]]:
     """HTML dos cartões de um painel; acrescenta os destaques (variações e alertas), o resumo para a IA e, em
-    `explica`, as contas que o programa fez em cada cartão (comparação, meta e alerta)."""
+    `explica`, as contas que o programa fez em cada cartão (comparação, meta e alerta).
+
+    Cada cartão tem uma explicação que aparece ao passar o mouse (ou ao tocar/focar): o que o número significa
+    (`calculo`), as contas do programa, o valor exato quando o número está arredondado e o exemplo fictício.
+    Só CSS (a página não roda script); na impressão a explicação some e fica na seção de cálculos."""
     avisos: List[str] = []
     if not res.linhas:
         return f'<p class="vazio">{SEM_DADOS}</p>', avisos
@@ -811,13 +848,13 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
         valor_txt = formatar(bruto, fmt, compacto=fmt != "inteiro" or abs(v or 0) >= 1e6)
         exato = formatar(bruto, fmt)
         contas = explica.setdefault(c.rotulo, [])
-        partes = [f'<div class="c-rotulo">{_e(c.rotulo)}</div>']
+        partes = [f'<div class="c-rotulo">{_e(c.rotulo)}<span class="c-info" aria-hidden="true">i</span></div>']
         resumo = exato
         if c.texto:
             txt = linha[_indice(res, c.texto, f"{onde}, cartão {c.rotulo}")]
             resumo = f"{rotulo(txt)}: {exato}"
             partes.append(f'<div class="c-texto" title="{_e(rotulo(txt))}">{_e(_curto(rotulo(txt), 48))}</div>')
-        partes.append(f'<div class="c-valor" title="{_e(exato)}">{_e(valor_txt)}</div>')
+        partes.append(f'<div class="c-valor">{_e(valor_txt)}</div>')
         if c.comparar_com:
             ant = _numero(linha[_indice(res, c.comparar_com, f"{onde}, cartão {c.rotulo}")])
             vs = f"vs {c.rotulo_comparacao}" if c.rotulo_comparacao else "vs período anterior"
@@ -865,8 +902,13 @@ def _cartoes(p: Painel, res: Resultado, tendencias: Dict[int, Resultado], onde: 
             idx = _series(tend, f"{onde}, tendência do cartão {c.rotulo}")[0]
             partes.append(_sparkline([_numero(lin[idx]) for lin in tend.linhas[:MAX_TENDENCIA]],
                                      [rotulo(lin[0]) for lin in tend.linhas[:MAX_TENDENCIA]], fmt))
-        html_cartoes.append(f'<div class="cartao{" st-borda-" + estado if estado and estado != "normal" else ""}">'
-                            + "".join(partes) + "</div>")
+        dica = _frases(c.calculo, *contas, f"Valor exato: {exato}" if valor_txt != exato else "")
+        ident = f"dica-p{num}-c{j}"
+        partes.append(f'<div class="c-dica" role="tooltip" id="{ident}">{_e(dica)}'
+                      + (f'<span class="c-ex"><b>Exemplo fictício:</b> {_e(c.exemplo)}</span>' if c.exemplo else "")
+                      + "</div>")
+        html_cartoes.append(f'<div class="cartao{" st-borda-" + estado if estado and estado != "normal" else ""}" '
+                            f'tabindex="0" aria-describedby="{ident}">' + "".join(partes) + "</div>")
         resumo_valores[c.rotulo] = resumo
     return f'<div class="cartoes">{"".join(html_cartoes)}</div>', avisos
 
@@ -1042,7 +1084,7 @@ def montar(pedido: Pedido, resultados: Dict[str, Resultado], cab: Cabecalho,
     avisos: List[str] = []
     resumo: List[dict] = []
     blocos: List[Tuple[Painel, str, str]] = []
-    explicacoes: List[Tuple[str, str]] = []  # (número, como é calculado), na ordem da página
+    explicacoes: List[Tuple[str, str, str]] = []  # (número, como é calculado, exemplo), na ordem da página
     comparados: List[str] = []               # formatos dos cartões que mostram variação
     linhas_ia = 0
     paineis = _larguras(pedido.paineis)
@@ -1056,10 +1098,11 @@ def montar(pedido: Pedido, resultados: Dict[str, Resultado], cab: Cabecalho,
             tend = {j: resultados[f"p{i}c{j}"] for j in range(1, len(p.cartoes) + 1) if f"p{i}c{j}" in resultados}
             valores: Dict[str, str] = {}
             explica: Dict[str, List[str]] = {}
-            corpo, av = _cartoes(p, res, tend, onde, destaques, valores, explica)
+            corpo, av = _cartoes(p, res, tend, onde, destaques, valores, explica, i)
             if p.criterio:
-                explicacoes.append((p.titulo or "Todos os cartões", p.criterio))
-            explicacoes.extend((c.rotulo, _frases(c.calculo, *explica.get(c.rotulo, []))) for c in p.cartoes)
+                explicacoes.append((p.titulo or "Todos os cartões", p.criterio, p.exemplo))
+            explicacoes.extend((c.rotulo, _frases(c.calculo, *explica.get(c.rotulo, [])), c.exemplo)
+                               for c in p.cartoes)
             comparados.extend(c.formato or p.formato for c in p.cartoes
                               if any(t.startswith(_COMPARADO) for t in explica.get(c.rotulo, [])))
             item["valores"] = valores
@@ -1077,7 +1120,7 @@ def montar(pedido: Pedido, resultados: Dict[str, Resultado], cab: Cabecalho,
         avisos.extend(av)
         resumo.append(item)
         if p.tipo != "cartoes":
-            explicacoes.append((p.titulo, _frases(p.criterio, *contas)))
+            explicacoes.append((p.titulo, _frases(p.criterio, *contas), p.exemplo))
         blocos.append((p, corpo, _frases(nota, p.criterio)))
     destaques = destaques[:MAX_DESTAQUES]
     calculos = _como_calcula(explicacoes, comparados, bool(destaques))
@@ -1090,12 +1133,30 @@ def _frases(*textos: str) -> str:
     return " ".join(t if t[-1] in ".!?" else t + "." for t in (x.strip() for x in textos) if t)
 
 
-def _como_calcula(explicacoes: Sequence[Tuple[str, str]], comparados: Sequence[str], com_destaques: bool) -> str:
+def _como_calcula(explicacoes: Sequence[Tuple[str, str, str]], comparados: Sequence[str],
+                  com_destaques: bool) -> str:
     """Seção "Como os números são calculados", no fim da página: uma linha por cartão, gráfico e tabela e as
     regras gerais do que o programa calcula (variação, destaques e arredondamento). `comparados`: formatos dos
-    cartões que mostram variação."""
-    linhas = "".join(f"<tr><th scope=\"row\">{_e(nome)}</th><td>{_e(texto)}</td></tr>" for nome, texto in explicacoes)
+    cartões que mostram variação.
+
+    Com exemplo fictício, o nome da linha ganha o ícone "i" e o exemplo aparece ao passar o mouse (ou ao focar);
+    na impressão e no PDF, onde não há mouse, o exemplo sai escrito embaixo da explicação."""
+    linhas = []
+    for n, (nome, texto, exemplo) in enumerate(explicacoes, 1):
+        if not exemplo:
+            linhas.append(f"<tr><th scope=\"row\">{_e(nome)}</th><td>{_e(texto)}</td></tr>")
+            continue
+        ident = f"ex-{n}"
+        linhas.append(f'<tr><th scope="row"><span class="calc-nome" tabindex="0" aria-describedby="{ident}">'
+                      f'{_e(nome)}<span class="c-info" aria-hidden="true">i</span>'
+                      f'<span class="ex-dica" role="tooltip" id="{ident}"><b>Exemplo fictício:</b> {_e(exemplo)}</span>'
+                      f'</span></th><td>{_e(texto)}<span class="ex-impresso"><b>Exemplo fictício:</b> '
+                      f'{_e(exemplo)}</span></td></tr>')
     regras = []
+    # a dica do "i" só vale na tela: no papel e no PDF o exemplo já sai escrito, e a linha some
+    dica_tela = "i: passe o mouse no nome (ou toque nele) para ver um exemplo com números fictícios."
+    if any(exemplo for _, _, exemplo in explicacoes):
+        regras.append(dica_tela)
     if any(f != "percentual" for f in comparados):
         regras.append("▲ e ▼: diferença entre o valor atual e o anterior, dividida pelo anterior.")
     if "percentual" in comparados:
@@ -1104,8 +1165,9 @@ def _como_calcula(explicacoes: Sequence[Tuple[str, str]], comparados: Sequence[s
         regras.append("Destaques: calculados pelo programa com os números desta página.")
     regras.append("Valores com “mil”, “mi” ou “bi” estão arredondados: passe o mouse para ver o valor exato.")
     return ('<section class="painel calculos"><h2>Como os números são calculados</h2>'
-            f'<table class="tab tab-calc"><tbody>{linhas}</tbody></table>'
-            '<ul>' + "".join(f"<li>{_e(r)}</li>" for r in regras) + '</ul></section>')
+            f'<table class="tab tab-calc"><tbody>{"".join(linhas)}</tbody></table>'
+            '<ul>' + "".join(f'<li class="so-tela">{_e(r)}</li>' if r == dica_tela else f"<li>{_e(r)}</li>"
+                             for r in regras) + '</ul></section>')
 
 
 def _larguras(paineis: Sequence[Painel]) -> List[Painel]:
@@ -1137,6 +1199,14 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
         faixa = ('<section class="destaques" aria-label="Destaques"><h2>Destaques</h2><ul>'
                  + "".join(f"<li>{_e(d)}</li>" for d in destaques) + "</ul></section>")
     faixa_posta = False
+    # legenda da IA ("Como ler este painel"): logo depois dos cartões, antes dos destaques e dos gráficos
+    glossario = ""
+    if pedido.legenda:
+        glossario = ('<section class="painel glossario-painel" aria-label="Como ler este painel">'
+                     '<h2>Como ler este painel</h2><dl class="glossario">'
+                     + "".join(f"<div><dt>{_e(t)}</dt><dd>{_e(x)}</dd></div>" for t, x in pedido.legenda)
+                     + "</dl></section>")
+    glossario_posto = False
     grade: List[str] = []
 
     def fechar_grade() -> None:
@@ -1151,6 +1221,9 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
         if p.tipo == "cartoes":
             fechar_grade()
             secoes.append(f'<section class="painel painel-cartoes">{titulo}{corpo}{pe}</section>')
+            if glossario and not glossario_posto:
+                secoes.append(glossario)
+                glossario_posto = True
             if not faixa_posta and faixa:
                 secoes.append(faixa)
                 faixa_posta = True
@@ -1158,6 +1231,8 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
             classe = "inteira" if p.largura == "inteira" else "metade"
             grade.append(f'<section class="painel {classe} tipo-{p.tipo}">{titulo}{corpo}{pe}</section>')
     fechar_grade()
+    if glossario and not glossario_posto:
+        secoes.insert(0, glossario)
     if faixa and not faixa_posta:
         secoes.insert(0, faixa)
     analise = ""
@@ -1229,7 +1304,25 @@ _CSS = (
     "display:flex;flex-direction:column;gap:4px;min-width:0}"
     ".st-borda-atencao{box-shadow:inset 3px 0 0 var(--st-atencao)}.st-borda-critico{box-shadow:inset 3px 0 0 "
     "var(--st-critico)}"
+    ".cartao{position:relative}.cartao:focus{outline:2px solid var(--acento);outline-offset:2px}"
     ".c-rotulo{color:var(--sec);font-size:13px}"
+    # ícone "i" e explicação ao passar o mouse (ou focar/tocar): só CSS, a página não roda script
+    ".c-info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:6px;"
+    "border:1px solid var(--eixo);border-radius:50%;color:var(--sec);font:italic 700 10px/1 Georgia,serif;"
+    "vertical-align:1px;cursor:help}"
+    ".c-dica,.ex-dica{position:absolute;z-index:20;left:0;top:calc(100% + 6px);width:max(100%,260px);"
+    "max-width:360px;padding:9px 11px;border-radius:8px;background:var(--tinta);color:var(--sup);font-size:12.5px;"
+    "font-weight:400;line-height:1.45;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.18);visibility:hidden;"
+    "opacity:0;transition:opacity .15s,visibility .15s;pointer-events:none}"
+    ".cartao:hover .c-dica,.cartao:focus .c-dica,.calc-nome:hover .ex-dica,.calc-nome:focus .ex-dica{"
+    "visibility:visible;opacity:1;transition-delay:.2s}"
+    ".c-ex{display:block;margin-top:6px}"
+    ".calc-nome{position:relative;display:inline-block;cursor:help}.calc-nome:focus{outline:2px solid var(--acento);"
+    "outline-offset:2px;border-radius:3px}.ex-impresso{display:none}"
+    ".glossario-painel{margin-bottom:16px}"
+    ".glossario{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 22px;margin:0}"
+    ".glossario div{border-left:3px solid var(--acento-suave);padding-left:10px}"
+    ".glossario dt{font-weight:600}.glossario dd{margin:2px 0 0;color:var(--sec);font-size:13px}"
     ".c-texto{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     ".c-valor{font-size:28px;font-weight:650;line-height:1.15}"
     ".c-delta{font-size:12.5px;font-weight:600}.c-delta.bom{color:var(--bom)}.c-delta.ruim{color:var(--ruim)}"
@@ -1289,7 +1382,7 @@ _CSS = (
     ".gerado{margin-top:10px}"
     ".lgpd{margin:18px 0 0;font-size:7pt;font-style:italic;text-align:center;color:var(--sec)}"
     "@media screen and (max-width:820px){.grade{grid-template-columns:minmax(0,1fr)}.dash{padding:14px}"
-    ".painel{overflow-x:auto}}"  # tela estreita: a tabela larga rola dentro do painel, sem esticar a página
+    ".painel{overflow-x:auto}.painel-cartoes,.calculos{overflow:visible}}"  # tela estreita: a tabela larga rola dentro do painel, sem esticar a página
 
     # rodapé de cada folha impressa (e do PDF): o aviso da LGPD em fonte 7 itálica, centralizado
     "@page{size:A4 landscape;margin:8mm 8mm 14mm;@bottom-center{content:" + _texto_css(exportacao.RODAPE_LGPD)
@@ -1304,6 +1397,9 @@ _CSS = (
     "body{zoom:.78}.tab tbody tr:last-child{break-after:avoid}.destaques ul{columns:2;column-gap:32px}"
     ".destaques li{break-inside:avoid}.sobre{break-inside:avoid}.lgpd{display:none}"
     ".calculos{break-inside:auto}.calculos tr,.calculos li{break-inside:avoid}.calculos h2{break-after:avoid}"
+    # sem mouse no papel: some o "i" e o popup, e o exemplo vai escrito na linha da seção de cálculos
+    ".c-info,.c-dica,.ex-dica,.so-tela{display:none}.ex-impresso{display:block;margin-top:4px}"
+    ".glossario-painel{break-inside:avoid}"
     "*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}"
 )
 

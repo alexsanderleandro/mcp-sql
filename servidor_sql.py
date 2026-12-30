@@ -429,9 +429,12 @@ class CartaoDashboard(BaseModel):
     texto: str = Field("", description="Coluna de texto para cartão de destaque (ex.: nome do produto mais vendido).")
     tendencia: str = Field("", description="Consulta SELECT opcional (rótulo, valor), até 31 pontos em ordem, "
                                            "para a mini-tendência sob o número.")
-    calculo: str = Field(description="A conta deste número, em português simples e sem nomes de colunas (ex.: "
-                                     "'Vendas menos devoluções do período, com os descontos abatidos'). Descreva o "
-                                     "que a SUA consulta faz.")
+    calculo: str = Field(description="O que o número significa e a conta, em português simples e sem nomes de "
+                                     "colunas (ex.: 'Vendas menos devoluções do período, com os descontos "
+                                     "abatidos'). Descreva o que a SUA consulta faz. Aparece ao passar o mouse.")
+    exemplo: str = Field("", description="A mesma conta com números inventados, para o leitor entender (ex.: 'R$ "
+                                         "10.000 vendidos menos R$ 500 devolvidos = R$ 9.500'). Aparece ao passar o "
+                                         "mouse e na impressão.")
 
 
 class PainelDashboard(BaseModel):
@@ -449,11 +452,21 @@ class PainelDashboard(BaseModel):
                                           "português simples e sem nomes de colunas (ex.: 'Vendas menos devoluções, "
                                           "por dia; dia sem venda aparece com zero').")
     cartoes: List[CartaoDashboard] = Field(default_factory=list, description="Só no tipo cartoes: até 6.")
+    exemplo: str = Field("", description="Gráficos e tabelas: a conta do criterio com números inventados.")
+
+
+class TermoLegenda(BaseModel):
+    """Um termo da legenda do dashboard."""
+    model_config = ConfigDict(extra="ignore")
+    termo: str = Field(description="O termo como aparece no painel (ex.: 'Risco alto').")
+    texto: str = Field(description="O que significa, em português simples (ex.: 'parado entre 2 e 3 vezes o seu "
+                                   "intervalo normal de compra').")
 
 
 @mcp.tool(annotations=EXPORTACAO)
 async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboard], descricao: str = "",
-                          analise: Optional[List[str]] = None, nome_arquivo: str = "", pdf: bool = False) -> str:
+                          analise: Optional[List[str]] = None, nome_arquivo: str = "", pdf: bool = False,
+                          legenda: Optional[List[TermoLegenda]] = None) -> str:
     """Monta um DASHBOARD em HTML (cartões, gráficos e tabelas) na pasta Documentos\\CEOSoftware\\Exportacoes do
     usuário e abre no navegador. Use quando ele pedir dashboard, painel, resumo visual ou visão geral com gráficos.
     Antes, confira as colunas das views (descrever_tabela). Monte até 8 painéis, um por consulta, com as mesmas
@@ -466,8 +479,11 @@ async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboa
       o usuário vai ler item a item;
     - os nomes das colunas aparecem na tela: use apelidos legíveis e com acento (AS [Mais antigo], AS [Saídas]);
     - não repita num cartão o total de um gráfico ao lado;
-    - explique toda conta: calculo em cada cartão e criterio em cada gráfico e tabela. Eles formam a seção "Como os
-      números são calculados", no fim da página (variação, alerta, média e participação o programa explica sozinho).
+    - explique toda conta: calculo em cada cartão e criterio em cada gráfico e tabela, com um exemplo fictício
+      (exemplo) sempre que a conta não for óbvia. Eles formam a seção "Como os números são calculados", no fim da
+      página (variação, alerta, média e participação o programa explica sozinho);
+    - rótulos que se entendam sozinhos (ex.: 'Clientes que compraram em 12 meses', e não 'Clientes na base').
+    `legenda`: até 8 termos do painel explicados (estágios, siglas, faixas), em "Como ler este painel".
     `descricao`: período e filtros (vai no cabeçalho). `analise`: até 5 frases de conclusão, SÓ se você já conhece
     os números (de consultas anteriores); senão deixe vazio e comente na conversa. Se uma consulta falhar, nada é
     gravado e o erro diz qual painel corrigir. A resposta traz um resumo de cada painel e os destaques calculados.
@@ -476,8 +492,9 @@ async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboa
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
     dados = [p.model_dump() for p in paineis]
+    termos = [t.model_dump() for t in legenda] if legenda else None
     return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.gerar_dashboard, titulo, dados, descricao,
-                                                     analise or None, nome_arquivo, bool(pdf)))
+                                                     analise or None, nome_arquivo, bool(pdf), termos))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

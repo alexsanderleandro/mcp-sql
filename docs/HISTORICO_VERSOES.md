@@ -5,6 +5,33 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 3 — 30/12/2026
+
+### Incluído
+- Dashboard que se explica: passar o mouse num cartão (ou tocar nele, ou dar foco pelo teclado) abre um quadro com o que o número significa (`calculo`), as contas do programa, o valor exato quando o número aparece arredondado e um exemplo com números fictícios. Um **i** ao lado do rótulo mostra que há explicação. Vale para todo dashboard.
+- `gerar_dashboard`: campo `exemplo` nos cartões e nos painéis (conta com números fictícios, até 300 caracteres). Na seção "Como os números são calculados", a linha com exemplo ganha um **i**: o exemplo abre ao passar o mouse no nome e sai escrito na impressão e no PDF.
+- `gerar_dashboard`: parâmetro `legenda` (até 8 pares `termo` e `texto`), mostrado em "Como ler este painel", logo depois dos cartões. Sem cartões, a legenda vai para o topo.
+- Tudo feito só com CSS, sem JavaScript. Versões anteriores do MCP ignoram `exemplo` e `legenda`, e o dashboard sai como antes.
+
+### Modificado
+- Perguntas prontas, versão 7 (`atualizado_em` 2026-12-30 12:07):
+  - "Painel de churn de clientes": a fila de contato passa a trazer também os inativos, em até 50 clientes, na ordem risco alto, alerta e inativo; em cada estágio, curva A e maior receita primeiro. Antes eram só alerta e risco alto (na base Local, 5 clientes).
+  - O primeiro cartão passa a se chamar "Clientes que compraram em 12 meses" (antes, "Clientes na base"). Cada parte do painel traz um exemplo fictício, e a legenda explica cada estágio, com a regra, e a curva ABC.
+  - O texto continua com até 2000 caracteres, para as versões já instaladas aceitarem a lista.
+- Descrição da ferramenta `gerar_dashboard`: pede rótulos que se entendam sozinhos, um exemplo fictício quando a conta não for óbvia e a legenda dos termos do painel.
+
+### Documentação
+- Guia do Usuário: o quadro ao passar o mouse nos cartões, o **i** com o exemplo fictício, a legenda "Como ler este painel" e a nova ordem da fila de contato do churn.
+- README: `exemplo` e `legenda` no `gerar_dashboard` e o item "Painel que se explica".
+
+### Testes
+- Quadro do cartão (exemplo, valor exato e escape do texto), exemplo na seção de cálculos (tela e impressão, com a dica do **i** só na tela), linha sem exemplo, posição da legenda com e sem cartões, validação da legenda e passagem de `legenda` e `exemplo` pela ferramenta.
+- Roteiro do painel de churn: a nova ordem da fila, o rótulo do primeiro cartão, o exemplo fictício e a legenda.
+
+O MCP precisa ser atualizado para os quadros, os exemplos e a legenda aparecerem. A versão 7 das perguntas deve ser publicada no Neon pelo CSLicenca.
+
+---
+
 ## 26.12.30 rev. 2 — 30/12/2026
 
 ### Corrigido

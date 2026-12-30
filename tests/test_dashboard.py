@@ -595,3 +595,80 @@ def test_tela_estreita_nao_deixa_a_tabela_esticar_a_pagina():
     m = d.montar(_pedido({"tipo": "tabela", "titulo": "T", "query": "Q"}),
                  {"p1": _res(["Cliente", "Valor"], [["A", 1.0]], [False, True])}, CAB)
     assert ".grade{grid-template-columns:minmax(0,1fr)}" in m.html and ".painel{overflow-x:auto}" in m.html
+
+
+# ------------------------------------------------------------------ explicações para o leitor
+def _html_cartao_com_exemplo():
+    p = _pedido({"tipo": "cartoes", "query": "Q", "cartoes": [
+        {"rotulo": "Receita em risco", "coluna": "v", "formato": "moeda",
+         "calculo": "Receita mensal dos clientes em alerta e em risco alto.",
+         "exemplo": "Ex.: dois clientes de R$ 1.000 e R$ 2.500 por mês = R$ 3.500 <em risco>."}]})
+    return d.montar(p, {"p1": _res(["v"], [[1234567.0]], [True])}, CAB).html
+
+
+def test_cartao_explica_o_numero_ao_passar_o_mouse_com_exemplo_e_valor_exato():
+    html = _html_cartao_com_exemplo()
+    assert 'tabindex="0" aria-describedby="dica-p1-c1"' in html and 'class="c-info"' in html
+    dica = html[html.index('id="dica-p1-c1"'):]
+    dica = dica[:dica.index("</div>")]
+    assert "Receita mensal dos clientes em alerta e em risco alto." in dica
+    assert "Valor exato: R$ 1.234.567,00." in dica  # o cartão mostra "R$ 1,23 mi"
+    # o "Ex.:" da IA sai (o programa já escreve "Exemplo fictício:") e o texto é escapado
+    assert "<b>Exemplo fictício:</b> dois clientes de R$ 1.000 e R$ 2.500 por mês = R$ 3.500 &lt;em risco&gt;." in dica
+
+
+def test_secao_de_calculos_mostra_o_exemplo_ao_passar_o_mouse_e_escrito_na_impressao():
+    html = _html_cartao_com_exemplo()
+    calc = html[html.index("Como os números são calculados"):]
+    assert 'class="calc-nome" tabindex="0" aria-describedby="ex-1"' in calc
+    assert calc.count("Exemplo fictício:</b> dois clientes") == 2  # popup (tela) e ex-impresso (papel)
+    assert '<li class="so-tela">i: passe o mouse no nome' in calc  # a dica do "i" não vai para o papel
+    impressao = d._CSS[d._CSS.index("@media print"):]
+    assert ".c-info,.c-dica,.ex-dica,.so-tela{display:none}" in impressao and ".ex-impresso{display:block" in impressao
+
+
+def test_sem_exemplo_a_linha_dos_calculos_fica_simples():
+    m = d.montar(_pedido(CARTOES), {"p1": _res(["fat"], [[10.0]])}, CAB)
+    calc = m.html[m.html.index("Como os números são calculados"):]
+    assert "ex-dica" not in calc and "passe o mouse no nome" not in calc
+    assert 'id="dica-p1-c1"' in m.html  # o cartão continua explicando o número (calculo)
+
+
+def test_legenda_aparece_depois_dos_cartoes_e_antes_dos_graficos():
+    legenda = [{"termo": "Risco alto", "texto": "Parado entre 2 e 3 vezes o próprio ciclo."},
+               {"termo": "Inativo", "texto": f"Parado há mais de 3 vezes o ciclo <b> {CPF}"}]
+    paineis = [_explicado(CARTOES), _explicado({"tipo": "barras", "titulo": "Por produto", "query": "Q2"})]
+    p = d.validar("T", paineis, legenda=legenda, mascarar=lambda t: t.replace(CPF, "***"))
+    m = d.montar(p, {"p1": _res(["fat"], [[10.0]]), "p2": _res(["nome", "v"], [["A", 1.0]])}, CAB)
+    html = m.html
+    assert html.index("painel-cartoes") < html.index("Como ler este painel") < html.index("tipo-barras")
+    assert "<dt>Risco alto</dt><dd>Parado entre 2 e 3 vezes o próprio ciclo.</dd>" in html
+    assert "&lt;b&gt; ***" in html and CPF not in html
+
+
+def test_legenda_sem_cartoes_vai_no_topo():
+    p = d.validar("T", [_explicado({"tipo": "tabela", "titulo": "Lista", "query": "Q"})],
+                  legenda=[{"termo": "A", "texto": "Curva A."}])
+    html = d.montar(p, {"p1": _res(["nome"], [["x"]])}, CAB).html
+    assert html.index("Como ler este painel") < html.index("tipo-tabela")
+
+
+@pytest.mark.parametrize("legenda, trecho", [
+    ("texto solto", "lista"),
+    ([{"termo": "A", "texto": "x"}] * 9, "até 8"),
+    ([{"termo": "A"}], "legenda 1.texto"),
+    ([{"termo": "x" * 41, "texto": "y"}], "legenda 1.termo"),
+    (["A"], "objeto"),
+])
+def test_legenda_fora_do_formato_e_recusada(legenda, trecho):
+    with pytest.raises(d.DashboardInvalido, match=re.escape(trecho)):
+        d.validar("T", [_explicado(CARTOES)], legenda=legenda)
+
+
+def test_gerar_dashboard_leva_a_legenda_e_os_exemplos(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    f, _ = _ferramentas(_banco_ok(), tmp_path, monkeypatch)
+    paineis = [{**PAINEIS[0], "cartoes": [{**PAINEIS[0]["cartoes"][0], "exemplo": "3 vendas de R$ 10 = R$ 30."}]},
+               {**PAINEIS[1], "exemplo": "Produto A: R$ 10."}]
+    saida = json.loads(f.gerar_dashboard("Vendas", paineis, legenda=[{"termo": "Curva A", "texto": "Os maiores."}]))
+    html = (tmp_path / "Exportacoes" / saida["arquivo"].replace("\\", "/").split("/")[-1]).read_text(encoding="utf-8")
+    assert "<dt>Curva A</dt>" in html and "3 vendas de R$ 10 = R$ 30." in html and "Produto A: R$ 10." in html
