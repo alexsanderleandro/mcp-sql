@@ -65,6 +65,13 @@ def test_analise_de_churn_nas_perguntas_prontas():
                    "com CodEmpresa, CodCliente, cliente, vendedor,"):
         assert trecho in painel.texto, trecho
     assert "{" not in painel.montar({}) and "navegador" in painel.montar({})
+    # receita: o complemento diz o período de cada número (média de 24 meses) e traz exemplos que batem com ele
+    comp = painel.complemento
+    assert comp and len(comp) <= perguntas.MAX_COMPLEMENTO and comp in painel.montar({})
+    for trecho in ("o mesmo texto na legenda e nos cartões", "últimos 24 meses", "não é a venda de um mês",
+                   "Os 12 meses só escolhem quem entra", "Receita mensal total:", "Receita em risco:",
+                   "Receita perdida:", "Churn de receita:", "= 18 meses = R$ 1.000 por mês"):
+        assert trecho in comp, trecho
 
 
 def test_pacote_traz_data_e_hora_da_ultima_mudanca():
@@ -110,6 +117,28 @@ def test_montar_troca_argumentos_e_usa_padrao():
     assert p.montar({"periodo": "11/2026"}) == "Total vendido em 11/2026."
     assert p.montar({}) == "Total vendido em o mês atual."
     assert p.resumo() == "Total vendido em periodo."
+
+
+def test_complemento_continua_o_texto_so_nas_versoes_novas():
+    dados = _doc(complemento="Explicação longa, sem marcadores.")
+    p = perguntas.validar(dados).pergunta("vendas_mes")
+    assert p.texto == "Total vendido em {periodo}."  # o texto continua sozinho (é o que as versões antigas usam)
+    assert p.texto_inteiro == "Total vendido em {periodo}.\n\nExplicação longa, sem marcadores."
+    assert p.montar({"periodo": "11/2026"}) == "Total vendido em 11/2026.\n\nExplicação longa, sem marcadores."
+    assert p.resumo() == "Total vendido em periodo."
+    sem = perguntas.validar(_doc()).pergunta("vendas_mes")
+    assert sem.complemento == "" and sem.texto_inteiro == sem.texto
+
+
+@pytest.mark.parametrize("complemento, trecho", [
+    ("x" * (perguntas.MAX_COMPLEMENTO + 1), "complemento"),
+    ("Use {periodo} aqui.", "não use {marcadores}"),
+    (123, "complemento"),
+])
+def test_complemento_fora_do_formato(complemento, trecho):
+    with pytest.raises(perguntas.PerguntasInvalidas) as e:
+        perguntas.validar(_doc(complemento=complemento))
+    assert trecho in str(e.value)
 
 
 def test_montar_exige_argumento_obrigatorio():

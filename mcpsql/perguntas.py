@@ -30,6 +30,9 @@ Formato (as mesmas regras valem na publicação pelo CSLicenca):
   `area` (opcional) é a chave de mcpsql/areas_erp.json: a pergunta some para quem não tem a área no ERP.
   `atualizado_em` (opcional) é a data e a hora da última mudança na lista (AAAA-MM-DD HH:MM). Serve para conferir
   se o arquivo é o mesmo já publicado; listas antigas, só com a data, continuam válidas.
+  `complemento` (opcional, até 2.000 caracteres, sem {marcadores}) continua o `texto` quando ele não cabe nos
+  2.000: o MCP junta os dois ao entregar a pergunta. Versões do MCP anteriores a 26.12.30 rev. 7 ignoram o campo
+  e usam só o `texto`, que por isso precisa funcionar sozinho.
 
 Segmentos (opcional): o ramo de atividade do cliente vem na licença (CSLicenca, SEGMENTOS_CSAGENTE). A lista
 pode descrever cada segmento no topo e marcar perguntas do ramo:
@@ -67,6 +70,7 @@ MAX_ARGUMENTOS = 5
 MAX_TITULO = 80
 MAX_CATEGORIA = 40
 MAX_TEXTO = 2000
+MAX_COMPLEMENTO = 2000        # continuação do texto (ignorada pelas versões antigas, que usam só o texto)
 MAX_DESCRICAO_ARG = 120
 MAX_PADRAO_ARG = 80
 RE_ID = re.compile(r"^[a-z0-9_]{1,48}$")
@@ -109,6 +113,12 @@ class Pergunta:
     area: str = ""
     argumentos: Tuple[Argumento, ...] = ()
     segmentos: Tuple[str, ...] = ()  # vazio = pergunta geral, para todos os segmentos
+    complemento: str = ""            # continuação do texto, sem marcadores
+
+    @property
+    def texto_inteiro(self) -> str:
+        """`texto` seguido do `complemento` (se houver), com os marcadores ainda no lugar."""
+        return f"{self.texto}\n\n{self.complemento}" if self.complemento else self.texto
 
     def montar(self, valores: Optional[Dict[str, Any]] = None) -> str:
         """Texto com os argumentos trocados; o vazio usa o `padrao` do argumento. Levanta ValueError se faltar um
@@ -120,7 +130,7 @@ class Pergunta:
             if not v and a.obrigatorio:
                 raise ValueError(f"Informe {a.nome}" + (f" ({a.descricao})" if a.descricao else "") + ".")
             finais[a.nome] = v or a.padrao or NAO_INFORMADO
-        return RE_MARCADOR.sub(lambda m: finais.get(m.group(1), m.group(0)), self.texto)
+        return RE_MARCADOR.sub(lambda m: finais.get(m.group(1), m.group(0)), self.texto_inteiro)
 
     def resumo(self) -> str:
         """Texto com os marcadores no lugar ({periodo} vira 'periodo'), para descrições curtas."""
@@ -283,9 +293,13 @@ def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "",
             raise PerguntasInvalidas(f"{onde}.texto: {{{sorted(marcadores - nomes)[0]}}} não está nos argumentos.")
         if nomes - marcadores:
             raise PerguntasInvalidas(f"{onde}.argumentos: '{sorted(nomes - marcadores)[0]}' não aparece no texto.")
+        complemento = _texto(p.get("complemento"), f"{onde}.complemento", MAX_COMPLEMENTO, False)
+        if RE_MARCADOR.search(complemento):
+            # as versões antigas validam os marcadores só no texto: no complemento eles não seriam trocados
+            raise PerguntasInvalidas(f"{onde}.complemento: não use {{marcadores}}; eles ficam no texto.")
         perg = Pergunta(id_, _texto(p.get("titulo"), f"{onde}.titulo", MAX_TITULO),
                         _texto(p.get("categoria") or "Geral", f"{onde}.categoria", MAX_CATEGORIA), texto, area, args,
-                        _segmentos_pergunta(p.get("segmentos"), onde, descritos))
+                        _segmentos_pergunta(p.get("segmentos"), onde, descritos), complemento)
         perguntas.append(perg)
         ids[id_] = perg
     return Catalogo(versao, tuple(perguntas), _texto(dados.get("atualizado_em"), "atualizado_em", 30, False),

@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.30 rev. 6
+> Versão: 26.12.30 rev. 7
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -412,7 +412,7 @@ A CEOSoftware mantém uma lista de perguntas prontas (ex.: "Contas a receber ven
 - **Aviso ao usuário:** depois da atualização, a próxima resposta de ferramenta leva `aviso_ao_usuario`, que a IA repassa. Durante as 24 horas seguintes, a primeira resposta de cada outro processo do MCP (outro perfil ou aplicativo) repete o aviso, porque a primeira pode ter ido para uma conversa em segundo plano, como uma tarefa agendada. Cada processo avisa uma vez por versão; o início do aviso fica em `perguntas_aviso.json`, por usuário do Windows. A lista que veio na instalação não gera aviso. O Claude Desktop pode só mostrar as perguntas novas no menu depois de reabrir.
 - **Log:** `perguntas_atualizadas` (lista nova gravada), `perguntas_erro` (lista recusada ou sem permissão para regravar) e `perguntas_carregadas` (o perfil passou a usar a lista nova). `pergunta_pronta` registra o uso: `origem` `menu` (o aplicativo pediu o texto da pergunta, com o `id`) ou `ferramenta` (a IA leu a lista em `perguntas_prontas`, com a `categoria` e o `total`). Assim dá para saber, diante de um painel estranho, se a IA leu o roteiro.
 - **Pergunta oferecida numa resposta:** as instruções mandam a IA pegar o texto da pergunta pronta e segui-lo quando o usuário aceita o que uma análise pronta ofereceu (ex.: o painel no fim da análise de churn), em vez de repetir a consulta que já fez, que pode seguir outra regra.
-- **Formato:** veja o início de `mcpsql/perguntas.py`. Até 200 perguntas; `id` com letras minúsculas sem acento, números e `_`; título até 80 caracteres e texto até 2.000; até 5 argumentos por pergunta, usados no texto como `{nome}`.
+- **Formato:** veja o início de `mcpsql/perguntas.py`. Até 200 perguntas; `id` com letras minúsculas sem acento, números e `_`; título até 80 caracteres e texto até 2.000; até 5 argumentos por pergunta, usados no texto como `{nome}`. Roteiro que não cabe: o campo opcional `complemento` (até 2.000, sem `{marcadores}`) continua o texto, e o MCP entrega os dois juntos (no menu e na ferramenta `perguntas_prontas`). Versões anteriores a 26.12.30 rev. 7 ignoram o campo e usam só o texto, que por isso precisa funcionar sozinho; o CSLicenca atual publica o arquivo com o campo, mas não confere o tamanho dele.
 
 ## Segurança em camadas
 

@@ -5,6 +5,27 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 7 — 30/12/2026
+
+### Incluído
+- Perguntas prontas: campo opcional `complemento` (até 2.000 caracteres, sem `{marcadores}`), que continua o `texto` quando o roteiro não cabe nos 2.000. O MCP entrega os dois juntos, no menu do aplicativo e na ferramenta `perguntas_prontas`. Versões anteriores a esta ignoram o campo e usam só o texto, que continua funcionando sozinho.
+
+### Modificado
+- Perguntas prontas, versão 12 (`atualizado_em` 2026-12-30 16:24):
+  - "Painel de churn de clientes": o complemento explica a receita com o período, com o mesmo texto na legenda e nos cartões. Toda receita é a média mensal dos últimos 24 meses de cada cliente, não a venda de um mês, e os 12 meses só escolhem quem entra. Receita mensal total, em risco, perdida e churn de receita ganham definição e exemplo fictício coerentes com essa regra (antes, a legenda falava em 24 meses, o cartão em 12, e o exemplo não usava janela nenhuma).
+  - "Análise de churn de clientes" e "Fila de reativação para o comercial": a mesma explicação da receita, no complemento.
+
+### Documentação
+- Guia do Usuário: receita mensal (média dos últimos 24 meses, com exemplo), receita mensal total, em risco, perdida e churn de receita.
+- README: o campo `complemento` no formato das perguntas prontas.
+
+### Testes
+- Complemento: junta ao texto no `montar`, a pergunta sem ele não muda, e são recusados o complemento longo demais, com marcador ou que não é texto. Roteiro do painel de churn com a explicação da receita e o período.
+
+A versão 12 das perguntas deve ser publicada no Neon pelo CSLicenca. Quem ainda está numa versão anterior do MCP recebe a lista sem erro, mas só vê a explicação nova da receita depois de instalar esta versão.
+
+---
+
 ## 26.12.30 rev. 6 — 30/12/2026
 
 ### Modificado

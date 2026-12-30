@@ -516,7 +516,7 @@ async def perguntas_prontas(ctx: Context, categoria: str = "") -> str:
     return _com_aviso(_json({
         "versao": cat.versao, "atualizado_em": cat.atualizado_em, "total": len(lista),
         **({"segmento_do_cliente": ", ".join(ramo)} if ramo else {}),
-        "perguntas": [{"id": x.id, "titulo": x.titulo, "categoria": x.categoria, "texto": x.texto,
+        "perguntas": [{"id": x.id, "titulo": x.titulo, "categoria": x.categoria, "texto": x.texto_inteiro,
                        **({"do_segmento": True} if x.segmentos else {}),
                        **({"argumentos": [{"nome": a.nome, "descricao": a.descricao, "obrigatorio": a.obrigatorio,
                                            "padrao": a.padrao} for a in x.argumentos]} if x.argumentos else {})}
