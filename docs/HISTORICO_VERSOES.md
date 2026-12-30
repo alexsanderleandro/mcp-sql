@@ -5,6 +5,21 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 4 — 30/12/2026
+
+### Modificado
+- Perguntas prontas, versão 8 (`atualizado_em` 2026-12-30 14:06): no "Painel de churn de clientes", a fila de contato ganha a coluna do ciclo normal de cada cliente, em dias, ao lado dos dias sem compra, para mostrar por que ele está naquele estágio. Quem tem menos de 3 dias de compra em 24 meses não tem ciclo próprio e aparece como "faixa fixa" (régua de 30/60/90 dias). O texto continua com até 2000 caracteres.
+
+### Documentação
+- Guia do Usuário: a coluna do ciclo normal na fila do painel de churn.
+
+### Testes
+- Roteiro do painel de churn: a coluna do ciclo normal.
+
+O programa (servidor MCP) é o mesmo da rev. 3; mudaram só a lista de perguntas e o Guia. A versão 8 das perguntas deve ser publicada no Neon pelo CSLicenca.
+
+---
+
 ## 26.12.30 rev. 3 — 30/12/2026
 
 ### Incluído

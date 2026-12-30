@@ -50,7 +50,8 @@ def test_analise_de_churn_nas_perguntas_prontas():
     # a fila do painel traz também os inativos, depois de risco alto e alerta
     assert "fila de contato (até 50, na ordem risco alto, alerta, inativo;" in painel.texto
     # painel que se explica: rótulo claro, exemplo fictício em cada parte e legenda dos estágios
-    for trecho in ('"Clientes que compraram em 12 meses"', "exemplo fictício", "legenda: cada estágio"):
+    for trecho in ('"Clientes que compraram em 12 meses"', "exemplo fictício", "legenda: cada estágio",
+                   'ciclo normal (dias; sem histórico: "faixa fixa")'):
         assert trecho in painel.texto, trecho
     assert "{" not in painel.montar({}) and "navegador" in painel.montar({})
 
