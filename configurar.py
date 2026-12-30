@@ -858,7 +858,7 @@ def main() -> None:
             except erp.LoginNegado as e:
                 _sair(f"Acesso negado: {e}")
             except pyodbc.Error as e:
-                _sair(f"Falha ao validar a senha (permissão da conta de login ou procedure ausente): {e}")
+                _sair(erp.explicar_falha_login(e))
             finally:
                 senha_erp = ""
         if usuario is None:
@@ -874,7 +874,7 @@ def main() -> None:
         except erp.LoginNegado as e:
             _sair(str(e))
         except pyodbc.Error as e:
-            _sair(f"Falha ao listar empresas: {e}")
+            _sair(erp.explicar_falha_login(e, "listar as empresas"))
         try:
             cnpjs: Optional[Dict[str, str]] = erp.cnpjs_das_empresas(conn_login, [c for c, _ in empresas])
         except pyodbc.Error as e:

@@ -26,6 +26,12 @@ import pyodbc
 # Erros do SQL Server que indicam base mal configurada, não senha errada:
 # 229 = permissão negada no objeto; 2812 = procedure não encontrada.
 _ERROS_CONFIGURACAO = ("(229)", "(2812)")
+# Nome do objeto na mensagem de permissão negada, em inglês ("on the object 'X'") ou português ("no objeto 'X'").
+_RE_OBJETO = re.compile(r"(?:object|objeto) '([^']+)'", re.I)
+# Onde o analista acha o SQL que devolve as permissões que a atualização do ERP apaga.
+COMO_REAPLICAR = ("Rode nesta base, como sysadmin, o SQL \"Depois de cada atualização do ERP\" do manual de "
+                  "instalação (Passo 0; arquivo reaplicar_permissoes_pos_atualizacao.sql), que não pede senha, ou o "
+                  "criar_logins_csagente.sql de novo com as mesmas senhas, e instale de novo.")
 
 # Variável da configuração do usuário no ERP que o libera para o MCP (Conteudo = '1'), além dos gerentes.
 TABELA_VARIAVEIS = "UsuariosConfiguracaoVariavel"
@@ -116,6 +122,30 @@ def _descrever_acesso(gerente: bool, usuario_mcp: bool) -> str:
     return " e ".join(t for t, ok in (("gerente", gerente), ("usuário do MCP", usuario_mcp)) if ok)
 
 
+def explicar_falha_login(erro: Exception, acao: str = "validar a senha do ERP") -> str:
+    """Explica, para quem instala, um erro do SQL Server da conta de login (csagente_login).
+
+    Permissão negada (229 no objeto, 230 na coluna) quase sempre vem de uma atualização do ERP: ela apaga e cria
+    de novo a dbo.csspValidaSenha (ou uma tabela), e o SQL Server descarta as permissões do objeto recriado. Nesse
+    caso o texto diz o objeto, a causa e o SQL que devolve as permissões. 2812 é a procedure que não existe na
+    base escolhida. Outros erros voltam como "Falha ao <acao>". O texto original vai no fim, como detalhe técnico.
+    """
+    texto = str(erro)
+    if "(2812)" in texto:
+        causa = ("A base escolhida não tem a procedure dbo.csspValidaSenha: confira se o banco é uma base do ERP "
+                 "e se a atualização do ERP terminou.")
+    elif "(229)" in texto or "(230)" in texto:
+        achado = _RE_OBJETO.search(texto)
+        objeto = f"dbo.{achado.group(1)}" if achado else "um objeto do ERP"
+        verbo = "executar" if "EXECUTE" in texto.upper() else "ler"
+        causa = (f"A conta de login (csagente_login) não tem permissão para {verbo} a {objeto} nesta base. "
+                 "Isso acontece depois de uma atualização do ERP, que recria esses objetos e apaga as permissões "
+                 f"deles. {COMO_REAPLICAR}")
+    else:
+        return f"Falha ao {acao}: {texto}"
+    return f"{causa}\nDetalhe técnico: {texto}"
+
+
 def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_gerente: bool = True) -> UsuarioErp:
     """Valida usuário e senha no ERP. Levanta LoginInvalido, LoginNegado ou pyodbc.Error (configuração).
 
@@ -155,7 +185,8 @@ def validar_usuario(conn: pyodbc.Connection, usuario: str, senha: str, exigir_ge
         except VariavelIlegivel as e:
             if e.sem_permissao:
                 aviso = (f"a conta de login não lê a tabela {TABELA_VARIAVEIS}: rode de novo o "
-                         "criar_logins_csagente.sql nesta base (como sysadmin).")
+                         "criar_logins_csagente.sql nesta base (como sysadmin), ou o "
+                         "reaplicar_permissoes_pos_atualizacao.sql, se o ERP foi atualizado.")
                 pendente = gerente != 1
             else:
                 aviso = f"{e}: a variável {VARIAVEL_USUARIO_MCP} não pôde ser conferida."

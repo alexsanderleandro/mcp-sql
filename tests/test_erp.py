@@ -51,11 +51,11 @@ class _ConnLogin:
     UsrMCPCEOSoftware (Conteudo) de `variavel`.
 
     `erro_variavel` simula a base sem a tabela UsuariosConfiguracaoVariavel ('(208)') ou a conta de login sem
-    permissão nela ('(229)', '(230)').
+    permissão nela ('(229)', '(230)'); `erro_senha`, a conta de login sem permissão na csspValidaSenha.
     """
 
-    def __init__(self, linha, variavel=(), erro_variavel=None):
-        self.linha, self.variavel, self.erro_variavel = linha, variavel, erro_variavel
+    def __init__(self, linha, variavel=(), erro_variavel=None, erro_senha=None):
+        self.linha, self.variavel, self.erro_variavel, self.erro_senha = linha, variavel, erro_variavel, erro_senha
         self.sqls, self.params, self._res = [], [], None
 
     def cursor(self):
@@ -65,6 +65,8 @@ class _ConnLogin:
         self.sqls.append(sql)
         self.params.append(params)
         if "csspValidaSenha" in sql:
+            if self.erro_senha:
+                raise erp.pyodbc.Error("42000", self.erro_senha)
             self._res = (1,)
         elif erp.TABELA_VARIAVEIS in sql:
             if self.erro_variavel:
@@ -167,3 +169,37 @@ def test_outro_erro_de_banco_sobe():
     """Erro que não é da variável do MCP não é escondido."""
     with pytest.raises(erp.pyodbc.Error):
         erp.validar_usuario(_ConnLogin((7, "ANA", 0, 1, "1"), erro_variavel="(4060)"), "ANA", "x")
+
+
+_PERMISSAO_EXECUTE = ("('42000', \"[42000] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]The EXECUTE "
+                      "permission was denied on the object 'csspValidaSenha', database 'Local', schema 'dbo'. (229) "
+                      "(SQLExecDirectW)\")")
+
+
+def test_falha_de_permissao_na_procedure_explica_a_atualizacao_do_erp_e_o_que_rodar():
+    """Depois de uma atualização do ERP a csspValidaSenha é recriada sem a permissão: o instalador diz o que rodar."""
+    texto = erp.explicar_falha_login(Exception(_PERMISSAO_EXECUTE))
+    assert "não tem permissão para executar a dbo.csspValidaSenha" in texto
+    assert "atualização do ERP" in texto and "reaplicar_permissoes_pos_atualizacao.sql" in texto
+    assert "não pede senha" in texto and "mesmas senhas" in texto
+    assert texto.endswith(f"Detalhe técnico: {_PERMISSAO_EXECUTE}")
+
+
+def test_falha_de_permissao_em_coluna_em_portugues_diz_o_objeto():
+    erro = Exception("A permissão SELECT foi negada na coluna 'NomeEmpresa' do objeto 'Empresas', banco de dados "
+                     "'X', esquema 'dbo'. (230)")
+    texto = erp.explicar_falha_login(erro, "listar as empresas")
+    assert "não tem permissão para ler a dbo.Empresas" in texto and "reaplicar_permissoes" in texto
+
+
+def test_procedure_ausente_e_outros_erros():
+    assert "não tem a procedure dbo.csspValidaSenha" in erp.explicar_falha_login(
+        Exception("Could not find stored procedure 'dbo.csspValidaSenha'. (2812)"))
+    assert erp.explicar_falha_login(Exception("tempo esgotado (HYT00)"), "listar as empresas") == (
+        "Falha ao listar as empresas: tempo esgotado (HYT00)")
+
+
+def test_erro_de_permissao_na_procedure_sobe_para_o_instalador_explicar():
+    """229 na csspValidaSenha não vira 'senha inválida': sobe como pyodbc.Error para o configurar.py explicar."""
+    with pytest.raises(erp.pyodbc.Error):
+        erp.validar_usuario(_ConnLogin((7, "ANA", 0, 1, "1"), erro_senha=_PERMISSAO_EXECUTE), "ANA", "x")

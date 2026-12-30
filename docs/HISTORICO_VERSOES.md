@@ -5,6 +5,25 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 2 — 30/12/2026
+
+### Corrigido
+- `reaplicar_permissoes_pos_atualizacao.sql` (para a DLL de atualização do ERP) estava desatualizado desde a primeira versão: dava à `csagente_login` leitura da tabela `Usuarios` inteira, com as colunas de senha. Agora dá as mesmas permissões do `criar_logins_csagente.sql`, numa base só e sem senhas: EXECUTE na `csspValidaSenha`, só as colunas da validação em `Usuarios`, `Empresas` e `UsuariosConfiguracaoVariavel`, EXECUTE na `mcpUsuarioAcesso` para a `csagente_leitura` e o bloqueio das colunas sensíveis em todas as tabelas e views. Mostra `OK: <base>` no fim.
+
+### Modificado
+- Instalador: a falta de permissão da conta de login (erro 229 ou 230, como a `csspValidaSenha` recriada por uma atualização do ERP) é explicada com o objeto, a causa e o SQL que devolve as permissões, em vez de "Falha ao validar a senha (permissão da conta de login ou procedure ausente)". A base sem a `csspValidaSenha` (erro 2812) tem explicação própria. O erro original vai no fim, como detalhe técnico. Vale também para a falha ao listar as empresas.
+
+### Documentação
+- Manual de instalação: no Passo 0, o bloco "Depois de cada atualização do ERP: reaplicar as permissões (sem senhas)", com o SQL; o aviso do Passo 0 manda reaplicar depois de cada atualização; e, em "Se algo der errado", o erro "não tem permissão para executar a dbo.csspValidaSenha".
+- README: para que serve cada script SQL.
+
+### Testes
+- A mensagem do instalador em inglês e em português, a procedure ausente, e o script de reaplicar igual ao completo (colunas da conta de login, colunas sensíveis, sem senhas nem criação de objetos) e igual à cópia do manual.
+
+O programa (servidor MCP) e as perguntas são os mesmos da rev. 1; mudaram o instalador, o script SQL e os manuais.
+
+---
+
 ## 26.12.30 rev. 1 — 30/12/2026
 
 ### Incluído

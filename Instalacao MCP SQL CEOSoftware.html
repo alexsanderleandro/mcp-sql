@@ -176,7 +176,7 @@
     <li>Troque os dois <code>TROQUE-AQUI</code> por <b>senhas fortes e diferentes entre si</b>. Guarde as duas: a instalação pede as duas senhas.</li>
     <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (N colunas sensíveis protegidas)</code> para cada base do ERP e <code>Concluído.</code> no final.</li>
   </ol>
-  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). <b>Com perfis já instalados, use as mesmas senhas de antes:</b> com outra senha na <code>csagente_leitura</code>, eles param de conectar até serem refeitos com <code>.\instalar.cmd -SomenteConfigurar -Perfil &lt;nome&gt;</code>, em cada máquina. O CSAgente usa as mesmas contas: atualize também o <code>.env</code> dele. Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code>.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa: rode o instalador de novo, que ele cria a procedure sem mexer nas senhas.</div>
+  <div class="box info"><b class="t">Bom saber</b>As permissões vão para todas as bases do servidor que têm a <code>dbo.csspValidaSenha</code>. Pode rodar de novo quantas vezes quiser: quando surgir uma base nova, ou para trocar as senhas (as contas que já existem recebem a senha nova). <b>Com perfis já instalados, use as mesmas senhas de antes:</b> com outra senha na <code>csagente_leitura</code>, eles param de conectar até serem refeitos com <code>.\instalar.cmd -SomenteConfigurar -Perfil &lt;nome&gt;</code>, em cada máquina. O CSAgente usa as mesmas contas: atualize também o <code>.env</code> dele. Rode de novo também quando o MCP avisar que a conta ainda lê colunas sensíveis (servidor configurado com script antigo), ou quando o instalador avisar que a conta de login não lê a tabela <code>UsuariosConfiguracaoVariavel</code>.<br><b>Depois de cada atualização do ERP</b>, reaplique as permissões com o SQL <a href="#p0-reaplicar">"Depois de cada atualização do ERP"</a>, mais abaixo: a atualização apaga as permissões dos objetos que ela recria, e o instalador para no login do ERP.<br>O script cria em cada base a procedure <code>dbo.mcpUsuarioAcesso</code>, que o app usa para conferir o usuário do ERP a cada dia. O prefixo é <code>mcp</code>, e não <code>cssp</code>, para a atualização do ERP não apagá-la. Se ela sumir mesmo assim, o MCP continua funcionando e avisa: rode o instalador de novo, que ele cria a procedure sem mexer nas senhas.</div>
 
   <details open>
     <summary>Script SQL (clique para recolher)</summary>
@@ -409,6 +409,126 @@ CLOSE bases;
 DEALLOCATE bases;
 
 PRINT N'Concluído.';</pre></div>
+    </div>
+  </details>
+
+  <details id="p0-reaplicar">
+    <summary>Depois de cada atualização do ERP: reaplicar as permissões (sem senhas)</summary>
+    <div class="body">
+      <p>A atualização do ERP apaga e cria de novo as procedures <code>cssp</code> (e às vezes views e tabelas), e o SQL Server descarta as permissões de todo objeto recriado. Por isso, depois de uma atualização:</p>
+      <ul>
+        <li>o instalador para no login do ERP com <b>"A conta de login (csagente_login) não tem permissão para executar a dbo.csspValidaSenha"</b> (em inglês, <code>The EXECUTE permission was denied on the object 'csspValidaSenha'</code>), e o CSAgente também não valida a senha;</li>
+        <li>as views e tabelas recriadas voltam a entregar à IA as colunas sensíveis (CPF, e-mail, telefone...), que o banco deixava de entregar. O MCP continua mascarando esses dados, mas a barreira do banco se perde.</li>
+      </ul>
+      <p>Este SQL devolve as mesmas permissões do script completo acima, <b>sem pedir nem alterar senhas</b> e sem criar objetos do ERP. Pode rodar quantas vezes quiser; nas bases sem as contas do MCP ele não faz nada.</p>
+      <ol>
+        <li>No SSMS, como <code>sysadmin</code>, escolha a base do ERP na lista de bancos (ou comece a consulta com <code>USE [NomeDaBase];</code>).</li>
+        <li>Execute (<b>F5</b>). Deve aparecer <code>OK: &lt;base&gt; (permissões do MCP reaplicadas; N colunas sensíveis protegidas)</code>.</li>
+        <li>Repita em cada base do ERP. Com muitas bases no servidor, é mais rápido rodar de novo o script completo acima, que passa por todas, <b>com as mesmas senhas de antes</b>.</li>
+        <li>Rode o instalador de novo, se ele tinha parado.</li>
+      </ol>
+      <p class="muted">É o arquivo <code>reaplicar_permissoes_pos_atualizacao.sql</code>. O ideal é a atualização do ERP rodá-lo sozinha em cada base, logo depois de recriar os objetos: o cabeçalho explica isso ao programador da atualização.</p>
+<div class="cmd"><button class="copy">Copiar SQL</button><pre>/* ---------------------------------------------------------------------
+   MCP SQL e CSAgente - reaplicar as permissões depois da atualização do ERP
+
+   Para quem:
+     - a DLL de atualização do ERP: em TODA atualização, em CADA base,
+       depois de recriar as procedures, views e tabelas e antes de liberar o
+       uso do sistema, com o mesmo usuário da atualização (precisa poder
+       conceder permissões: sa ou db_owner);
+     - o analista, à mão no SSMS, como sysadmin, em cada base do ERP, quando
+       o instalador do MCP disser que a conta de login não tem permissão
+       (manual de instalação, Passo 0, "Depois de cada atualização do ERP").
+
+   Por quê: quando a atualização exclui e cria de novo um objeto
+   (DROP + CREATE), o SQL Server apaga as permissões dele. Sem isto:
+     - csspValidaSenha recriada -&gt; o instalador do MCP e o CSAgente não
+       validam a senha do ERP ("The EXECUTE permission was denied on the
+       object 'csspValidaSenha'");
+     - Usuarios, Empresas ou UsuariosConfiguracaoVariavel recriadas -&gt; a
+       conta de login perde as colunas da validação, e a IA pode voltar a
+       ler a tabela de usuários (o bloqueio DENY se perde);
+     - tabelas e views recriadas -&gt; a IA volta a ler as colunas sensíveis
+       (CPF, e-mail, telefone, senhas...), que o banco deixava de entregar.
+   ALTER PROCEDURE / CREATE OR ALTER e ALTER TABLE preservam as permissões;
+   mesmo assim, rodar este trecho sempre é o mais seguro.
+
+   É seguro rodar em qualquer base e quantas vezes quiser:
+     - não faz nada nas bases onde as contas do MCP e do CSAgente não
+       existem (usuários csagente_login e csagente_leitura);
+     - não pede nem altera senhas e não cria nem altera objetos do ERP: só
+       reaplica as permissões e religa os usuários csagente_* ao login, se
+       estiverem órfãos (base restaurada de outro servidor);
+     - dá as mesmas permissões do criar_logins_csagente.sql (que roda em
+       todas as bases do servidor, mas pede as senhas das contas).
+
+   Recomendação para a DLL: envolver em TRY/CATCH e só registrar o erro em
+   log, para nunca interromper a atualização do ERP por causa do MCP.
+   --------------------------------------------------------------------- */
+
+SET NOCOUNT ON;
+
+-- usuários órfãos (base restaurada de outro servidor ou login recriado): religa ao login do servidor
+IF USER_ID(N'csagente_login') IS NOT NULL AND SUSER_ID(N'csagente_login') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                   WHERE dp.name = N'csagente_login' AND sp.name = N'csagente_login')
+    ALTER USER csagente_login WITH LOGIN = csagente_login;
+IF USER_ID(N'csagente_leitura') IS NOT NULL AND SUSER_ID(N'csagente_leitura') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.database_principals dp JOIN sys.server_principals sp ON sp.sid = dp.sid
+                   WHERE dp.name = N'csagente_leitura' AND sp.name = N'csagente_leitura')
+    ALTER USER csagente_leitura WITH LOGIN = csagente_leitura;
+
+-- conta do login: só a procedure e as colunas lidas na validação (dbo.Usuarios guarda as senhas do ERP
+-- e dbo.Empresas a senha do e-mail: a conta não lê essas colunas)
+IF USER_ID(N'csagente_login') IS NOT NULL AND OBJECT_ID(N'dbo.csspValidaSenha', N'P') IS NOT NULL
+BEGIN
+    GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login;
+    IF OBJECT_ID(N'dbo.Usuarios', N'U') IS NOT NULL REVOKE SELECT ON dbo.Usuarios TO csagente_login;
+    IF OBJECT_ID(N'dbo.Empresas', N'U') IS NOT NULL REVOKE SELECT ON dbo.Empresas TO csagente_login;
+    IF OBJECT_ID(N'dbo.UsuariosConfiguracaoVariavel', N'U') IS NOT NULL
+        REVOKE SELECT ON dbo.UsuariosConfiguracaoVariavel TO csagente_login;
+    DECLARE @g nvarchar(max) = N'';
+    SELECT @g = @g + N'GRANT SELECT ON dbo.' + QUOTENAME(t.name) + N'(' + QUOTENAME(c.name) + N') TO csagente_login;'
+    FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+    WHERE t.schema_id = SCHEMA_ID(N'dbo') AND (
+          (t.name = N'Usuarios' AND c.name IN (N'CodUsuario', N'NomeUsuario', N'InativosN', N'PDVGerenteSN',
+                                               N'NivelUsuario', N'EmpresasAutorizado'))
+       -- variável UsrMCPCEOSoftware (usuário do MCP) da configuração do usuário
+       OR (t.name = N'UsuariosConfiguracaoVariavel' AND c.name IN (N'CodUsuario', N'NomeVariavel', N'Conteudo'))
+       OR (t.name = N'Empresas' AND c.name IN (N'CodEmpresa', N'NomeEmpresa', N'InativosN')));
+    EXEC (@g);
+END;
+
+-- conta da IA: lê pelo db_datareader (isso não se perde), sem a tabela de usuários
+IF USER_ID(N'csagente_leitura') IS NOT NULL
+BEGIN
+    IF OBJECT_ID(N'dbo.Usuarios', N'U') IS NOT NULL DENY SELECT ON dbo.Usuarios TO csagente_leitura;
+    -- procedure da conferência diária do usuário do ERP no MCP (criada pelo criar_logins_csagente.sql e pelo
+    -- instalador; o prefixo mcp, e não cssp, faz a atualização do ERP não apagá-la)
+    IF OBJECT_ID(N'dbo.mcpUsuarioAcesso', N'P') IS NOT NULL
+        GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura;
+
+    -- e sem as colunas sensíveis (senhas, CPF, e-mail, telefone...) de todas as tabelas e views: a barreira fica
+    -- no próprio banco. Mesma lista do criar_logins_csagente.sql e de COLUNAS_SENSIVEIS_PADRAO (sql_guard.py).
+    DECLARE @d nvarchar(max) = N'', @n int = 0;
+    SELECT @d = @d + N'DENY SELECT ON ' + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N'(' + QUOTENAME(c.name)
+                   + N') TO csagente_leitura;', @n = @n + 1
+    FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+    WHERE o.type IN (N'U', N'V') AND o.is_ms_shipped = 0
+      AND EXISTS (SELECT 1 FROM (VALUES -- colunas sensíveis
+            (N'%cpf%'), (N'rg'), (N'%[_]rg'), (N'%email%'), (N'%e[_]mail%'), (N'%senha%'), (N'%fone%'),
+            (N'%celular%'), (N'%whatsapp%'), (N'%password%'), (N'%token%'), (N'%secret'), (N'%secretkey%'),
+            (N'%secret[_]key%'), (N'%chave[_]api%'),
+            (N'numerocartao'), (N'%numcartao%'), (N'%cartaonumero%'), (N'cvv'), (N'%autorizacaoapi%'),
+            (N'%nascimento%'), (N'%nomemae'), (N'%nomepai'), (N'%rendamensal%'), (N'%salario%')
+          ) p(padrao) WHERE LOWER(c.name) LIKE p.padrao);
+    EXEC (@d);
+
+    PRINT N'OK: ' + DB_NAME() + N' (permissões do MCP reaplicadas; ' + CAST(@n AS nvarchar(10))
+          + N' colunas sensíveis protegidas)';
+END
+ELSE
+    PRINT N'Nada a fazer em ' + DB_NAME() + N': as contas do MCP não existem nesta base.';</pre></div>
     </div>
   </details>
 
@@ -684,6 +804,10 @@ REVERT;</pre></div>
     <tr><td>a conta de login não lê a tabela UsuariosConfiguracaoVariavel</td><td>O script do <a href="#p0">Passo 0</a> nessa base é anterior a 24/12/2026. Não impede a instalação: quem não é gerente é conferido com a conta de leitura, logo depois da senha dela ("validado como usuário do MCP (conferido com a conta de leitura)"). Rode o script de novo no servidor quando puder.</td></tr>
     <tr><td>Usuário inativo</td><td>Reative o usuário no ERP.</td></tr>
   </table>
+
+  <h3>"Não tem permissão para executar a dbo.csspValidaSenha" no login do ERP (Passo 5)</h3>
+  <p>Em inglês, no detalhe técnico: <code>The EXECUTE permission was denied on the object 'csspValidaSenha'</code>. A conta de login perdeu a permissão na procedure que confere a senha do ERP. Quase sempre o ERP daquela base foi atualizado: a atualização recria a procedure, e o SQL Server descarta as permissões dela. O mesmo vale para "não tem permissão para ler a dbo.Usuarios" (ou <code>dbo.Empresas</code>).</p>
+  <p>Rode nessa base o SQL <a href="#p0-reaplicar">"Depois de cada atualização do ERP"</a> do Passo 0 (não pede senha) e o instalador de novo. Se o instalador disser que a base <b>não tem</b> a <code>dbo.csspValidaSenha</code>, o banco escolhido não é uma base do ERP, ou a atualização do ERP não terminou.</p>
 
   <h3>Licença recusada</h3>
   <p class="muted">No Passo 5, no <code>--testar</code> ou na ferramenta <code>situacao_licenca</code> do app.</p>

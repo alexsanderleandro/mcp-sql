@@ -110,13 +110,60 @@ def test_padrao_like(padrao, like):
     assert padrao_like(padrao) == like
 
 
-@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "Instalacao MCP SQL CEOSoftware.html"])
+SCRIPTS_SQL = ["criar_logins_csagente.sql", "reaplicar_permissoes_pos_atualizacao.sql",
+               "Instalacao MCP SQL CEOSoftware.html"]
+REAPLICAR = "reaplicar_permissoes_pos_atualizacao.sql"
+
+
+def _texto(arquivo):
+    return html.unescape((RAIZ / arquivo).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("arquivo", SCRIPTS_SQL)
 def test_script_sql_nega_as_mesmas_colunas_do_validador(arquivo):
-    """O DENY por coluna do script e o bloqueio do validador usam a mesma lista (também no passo a passo)."""
-    texto = html.unescape((RAIZ / arquivo).read_text(encoding="utf-8"))
-    bloco = texto[texto.index("-- colunas sensíveis"):texto.index(") p(padrao)")]
-    no_script = set(re.findall(r"N''([^']+)''", bloco))
-    assert no_script == {padrao_like(p) for p in SENSIVEIS}
+    """O DENY por coluna dos scripts e o bloqueio do validador usam a mesma lista (também no passo a passo)."""
+    texto = _texto(arquivo)
+    blocos = re.findall(r"-- colunas sensíveis(.*?)\) p\(padrao\)", texto, re.S)
+    assert blocos
+    for bloco in blocos:
+        assert set(re.findall(r"N'+([^']+)'+", bloco)) == {padrao_like(p) for p in SENSIVEIS}
+
+
+def _colunas_do_login(texto):
+    """Tabela -> colunas que a conta de login (csagente_login) lê, como aparecem no script."""
+    return {t: set(re.findall(r"N'+(\w+)'+", cols))
+            for t, cols in re.findall(r"t\.name = N'+(\w+)'+ AND c\.name IN \(([^)]*)\)", texto)}
+
+
+def test_reaplicar_da_as_mesmas_permissoes_do_script_completo():
+    """Depois da atualização do ERP, o script sem senhas devolve as mesmas permissões do criar_logins."""
+    completo, reaplicar = _texto("criar_logins_csagente.sql"), _texto(REAPLICAR)
+    assert _colunas_do_login(reaplicar) == _colunas_do_login(completo)
+    assert set(_colunas_do_login(completo)) == {"Usuarios", "UsuariosConfiguracaoVariavel", "Empresas"}
+    for trecho in ("GRANT EXECUTE ON dbo.csspValidaSenha TO csagente_login",
+                   "REVOKE SELECT ON dbo.Usuarios TO csagente_login",
+                   "REVOKE SELECT ON dbo.Empresas TO csagente_login",
+                   "REVOKE SELECT ON dbo.UsuariosConfiguracaoVariavel TO csagente_login",
+                   "DENY SELECT ON dbo.Usuarios TO csagente_leitura",
+                   "GRANT EXECUTE ON dbo.mcpUsuarioAcesso TO csagente_leitura",
+                   "ALTER USER csagente_login WITH LOGIN = csagente_login",
+                   "ALTER USER csagente_leitura WITH LOGIN = csagente_leitura"):
+        assert trecho in reaplicar and trecho in completo, trecho
+
+
+def test_reaplicar_nao_mexe_em_senhas_nem_cria_objetos():
+    reaplicar = _texto(REAPLICAR)
+    corpo = reaplicar[reaplicar.index("*/"):]
+    assert not re.search(r"PASSWORD|(CREATE|ALTER) LOGIN|CREATE (USER|PROCEDURE|TABLE|VIEW)|DROP |\bGO\b", corpo)
+
+
+def test_manual_traz_o_reaplicar_igual_ao_arquivo():
+    """O analista copia do manual (Passo 0) o mesmo SQL que a DLL de atualização do ERP roda."""
+    manual = (RAIZ / "Instalacao MCP SQL CEOSoftware.html").read_text(encoding="utf-8")
+    bloco = manual[manual.index('id="p0-reaplicar"'):]
+    bloco = bloco[:bloco.index("</details>")]
+    sql = html.unescape(re.search(r"<pre>(.*?)</pre>", bloco, re.S).group(1))
+    assert sql.strip() == (RAIZ / REAPLICAR).read_text(encoding="utf-8").strip()
 
 
 def test_sql_so_da_procedure_no_manual_e_igual_ao_do_script():
@@ -136,9 +183,9 @@ def test_sql_so_da_procedure_no_manual_e_igual_ao_do_script():
     assert not re.search(r"PASSWORD|(CREATE|ALTER) (LOGIN|USER)", separado)
 
 
-@pytest.mark.parametrize("arquivo", ["criar_logins_csagente.sql", "Instalacao MCP SQL CEOSoftware.html"])
+@pytest.mark.parametrize("arquivo", SCRIPTS_SQL)
 def test_script_sql_nao_da_leitura_da_tabela_inteira_de_usuarios(arquivo):
-    texto = html.unescape((RAIZ / arquivo).read_text(encoding="utf-8"))
+    texto = _texto(arquivo)
     assert "GRANT SELECT ON dbo.Usuarios TO" not in texto
     assert "GRANT SELECT ON dbo.Empresas TO" not in texto
     assert "REVOKE SELECT ON dbo.Usuarios TO csagente_login" in texto

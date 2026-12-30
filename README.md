@@ -1,6 +1,6 @@
 # MCP SQL Server (somente leitura) para Claude, Codex e Antigravity
 
-> Versão: 26.12.30 rev. 1
+> Versão: 26.12.30 rev. 2
 
 Servidor MCP instalado **na máquina do usuário** (pode estar em várias máquinas da rede). Ele deixa a IA do usuário consultar o banco do ERP, no aplicativo que ele preferir: Claude Code, Claude Desktop, OpenAI Codex ou Google Antigravity. Aplica as mesmas regras de segurança e sanitização do CSAgente: os módulos `mcpsql/sql_guard.py` e `mcpsql/sanitizador.py` são cópias dos de `CSAgente/common/`.
 
@@ -464,7 +464,7 @@ Copy-Item "Instalacao MCP SQL CEOSoftware.html", "Guia do Usuario MCP SQL CEOSof
 
 - **Pasta `dist\`:** fica fora do Git (`.gitignore`).
 - **Para o cliente:** antes da instalação, envie o `Requisitos MCP SQL CEOSoftware.html` e o `Termo de Licenca de Uso MCP SQL CEOSoftware.html` (minuta de contrato para o cliente assinar, de preferência como anexo ao contrato do ERP; ambos ficam fora do zip). Na instalação, o analista leva o zip e o `Instalacao MCP SQL CEOSoftware.html`, com a licença gerada no CSLicenca. No final, entrega a cada usuário o `Guia do Usuario MCP SQL CEOSoftware.html` (também fica na pasta `mcp-sql`, dentro do zip).
-- **Para o DBA, à parte:** os scripts SQL (`criar_logins_csagente.sql` e `reaplicar_permissoes_pos_atualizacao.sql`).
+- **Para o DBA, à parte:** os scripts SQL. O `criar_logins_csagente.sql` cria as contas e dá as permissões em todas as bases do servidor (pede as senhas). O `reaplicar_permissoes_pos_atualizacao.sql` devolve as mesmas permissões numa base depois da atualização do ERP, que recria a `csspValidaSenha` (e às vezes views e tabelas) e apaga as permissões delas; não pede senha e é para a DLL de atualização rodar em cada base. Os dois estão também no manual de instalação (Passo 0). Sem o segundo, o instalador para no login do ERP e diz qual permissão falta e o que rodar.
 - **Versão do pacote:** o `git archive` usa o que está commitado, não a pasta de trabalho. Por isso o zip sai igual ao commit, mesmo com alterações pendentes.
 
 ## Desenvolvimento
