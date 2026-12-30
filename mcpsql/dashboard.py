@@ -1215,12 +1215,15 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
             secoes.append('<section class="grade">' + "".join(grade) + "</section>")
             grade.clear()
 
-    for p, corpo, rodape in blocos:
+    for n, (p, corpo, rodape) in enumerate(blocos):
         titulo = f"<h2>{_e(p.titulo)}</h2>" if p.titulo else ""
         pe = f'<p class="criterio">{_e(rodape)}</p>' if rodape else ""
         if p.tipo == "cartoes":
             fechar_grade()
             secoes.append(f'<section class="painel painel-cartoes">{titulo}{corpo}{pe}</section>')
+            # linhas de cartões seguidas (ex.: clientes e receita) ficam juntas: legenda e destaques depois da última
+            if n + 1 < len(blocos) and blocos[n + 1][0].tipo == "cartoes":
+                continue
             if glossario and not glossario_posto:
                 secoes.append(glossario)
                 glossario_posto = True

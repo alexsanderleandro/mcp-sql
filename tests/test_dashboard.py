@@ -646,6 +646,21 @@ def test_legenda_aparece_depois_dos_cartoes_e_antes_dos_graficos():
     assert "&lt;b&gt; ***" in html and CPF not in html
 
 
+def test_duas_linhas_de_cartoes_ficam_juntas_com_a_legenda_depois():
+    """Clientes e receita em duas linhas de cartões: a legenda vem depois da segunda, não entre as duas."""
+    receita = {"tipo": "cartoes", "titulo": "Receita mensal", "query": "Q2",
+               "cartoes": [{"rotulo": "Receita mensal total", "coluna": "rec", "formato": "moeda"}]}
+    paineis = [_explicado(CARTOES), _explicado(receita), _explicado({"tipo": "barras", "titulo": "Por produto",
+                                                                      "query": "Q3"})]
+    p = d.validar("T", paineis, legenda=[{"termo": "No ciclo", "texto": "Comprando no ritmo de sempre."}])
+    m = d.montar(p, {"p1": _res(["fat"], [[10.0]]), "p2": _res(["rec"], [[5.0]]),
+                     "p3": _res(["nome", "v"], [["A", 1.0]])}, CAB)
+    html = m.html
+    primeira = html.index("painel-cartoes")
+    segunda = html.index("painel-cartoes", primeira + 1)
+    assert primeira < segunda < html.index("Como ler este painel") < html.index("tipo-barras")
+
+
 def test_legenda_sem_cartoes_vai_no_topo():
     p = d.validar("T", [_explicado({"tipo": "tabela", "titulo": "Lista", "query": "Q"})],
                   legenda=[{"termo": "A", "texto": "Curva A."}])
@@ -672,3 +687,23 @@ def test_gerar_dashboard_leva_a_legenda_e_os_exemplos(tmp_path, monkeypatch, con
     saida = json.loads(f.gerar_dashboard("Vendas", paineis, legenda=[{"termo": "Curva A", "texto": "Os maiores."}]))
     html = (tmp_path / "Exportacoes" / saida["arquivo"].replace("\\", "/").split("/")[-1]).read_text(encoding="utf-8")
     assert "<dt>Curva A</dt>" in html and "3 vendas de R$ 10 = R$ 30." in html and "Produto A: R$ 10." in html
+
+
+def test_mesma_consulta_em_dois_paineis_roda_uma_vez(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    """Duas linhas de cartões com a mesma consulta (ex.: clientes e receita do churn): o banco é lido uma vez,
+    e os dois painéis mostram os valores dela."""
+    banco = _BancoDash({"Clientes": (["base", "receita"], [(51, decimal.Decimal("69849.44"))])})
+    f, _ = _ferramentas(banco, tmp_path, monkeypatch)
+    q = "SELECT COUNT(*) AS base, SUM(Valor) AS receita FROM Clientes"
+    paineis = [
+        {"tipo": "cartoes", "titulo": "Clientes", "query": q,
+         "cartoes": [{"rotulo": "Clientes que compraram em 12 meses", "coluna": "base", "calculo": "Contagem."}]},
+        {"tipo": "cartoes", "titulo": "Receita mensal", "query": q,
+         "cartoes": [{"rotulo": "Receita mensal total", "coluna": "receita", "formato": "moeda",
+                      "calculo": "Soma da receita mensal."}]},
+    ]
+    saida = json.loads(f.gerar_dashboard("Churn", paineis, "teste"))
+    assert "erro" not in saida
+    assert sum("FROM Clientes" in s for s in banco.executados) == 1
+    assert saida["paineis"][0]["valores"] == {"Clientes que compraram em 12 meses": "51"}
+    assert saida["paineis"][1]["valores"] == {"Receita mensal total": "R$ 69.849,44"}

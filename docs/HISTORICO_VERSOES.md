@@ -5,6 +5,28 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 6 — 30/12/2026
+
+### Modificado
+- Perguntas prontas, versão 11 (`atualizado_em` 2026-12-30 15:34):
+  - "Painel de churn de clientes": duas linhas de cartões com a mesma consulta. A linha Clientes mostra os que compraram em 12 meses e quantos estão no ciclo, em alerta, em risco alto e inativos, e a soma dos quatro estágios fecha com o total (antes, os clientes no ciclo não tinham cartão, e 2 + 3 + 38 não davam os 51). A linha Receita mensal mostra o total, a em risco, a perdida (inativos) e o churn de receita.
+  - Fila de contato do painel e planilha "Fila de reativação para o comercial": começam por `CodEmpresa` e `CodCliente`, para bases com várias empresas.
+  - Os três roteiros de churn agrupam por empresa e cliente, para os números baterem entre si quando a análise pega mais de uma empresa.
+  - Para caber em 2000 caracteres, o roteiro do painel deixou de orientar quem ainda não tem `gerar_dashboard` (versões anteriores aos dashboards).
+- `gerar_dashboard`: a mesma consulta em dois painéis roda uma vez só, e os dois usam o resultado (sem demora a mais nas duas linhas de cartões).
+- Dashboard: linhas de cartões seguidas ficam juntas; a legenda e os destaques vêm depois da última.
+
+### Documentação
+- Guia do Usuário: as duas linhas de cartões do painel de churn e as colunas de empresa e cliente na fila e na planilha.
+- README: a consulta repetida entre painéis e o agrupamento por empresa e cliente no churn.
+
+### Testes
+- Consulta repetida em dois painéis roda uma vez; duas linhas de cartões com a legenda depois; roteiros de churn com as duas linhas de cartões, as colunas de empresa e cliente e o agrupamento por empresa.
+
+A versão 11 das perguntas deve ser publicada no Neon pelo CSLicenca.
+
+---
+
 ## 26.12.30 rev. 5 — 30/12/2026
 
 ### Corrigido

@@ -928,11 +928,21 @@ class Ferramentas:
         if (erro := self._verificar_uso(pedido.titulo)):
             return erro
         resultados: dict = {}
+        # mesma consulta em dois painéis (ex.: duas linhas de cartões do mesmo resumo): roda uma vez só
+        ja_lidas: dict = {}  # sql_final -> (Resultado, linhas pedidas)
         inicio = time.monotonic()
         try:
             with closing(self._conectar()) as conn:
                 cursor = conn.cursor()
                 for chave, query, sql_final, ler, onde in preparadas:
+                    anterior = ja_lidas.get(sql_final)
+                    if anterior is not None:
+                        lido, lidas = anterior
+                        # serve se pede no máximo o que já foi lido, ou se a leitura anterior chegou ao fim
+                        if ler <= lidas or len(lido.linhas) < lidas:
+                            resultados[chave] = dashboard.Resultado(lido.colunas, lido.linhas[:ler], lido.decimais,
+                                                                    cortado=len(lido.linhas) >= ler)
+                            continue
                     if time.monotonic() - inicio > dashboard.TEMPO_MAXIMO:
                         self._auditar(logging.WARNING, "dashboard_erro", motivo="tempo esgotado", painel=onde)
                         return _json({"erro": f"As consultas do dashboard passaram de {dashboard.TEMPO_MAXIMO} segundos "
@@ -942,6 +952,7 @@ class Ferramentas:
                         cursor.execute(sql_final)
                         if not cursor.description:
                             resultados[chave] = dashboard.Resultado([], [])
+                            ja_lidas[sql_final] = (resultados[chave], ler)
                             continue
                         colunas = [col[0] for col in cursor.description]
                         decimais = [exportacao.tipo_coluna(col[1] if len(col) > 1 else None) == exportacao.DECIMAL
@@ -951,6 +962,7 @@ class Ferramentas:
                         return self._erro_painel(self._erro_sql(e, query, sql_final, "dashboard_erro"), onde)
                     linhas = [[self._valor_planilha(v, colunas[i]) for i, v in enumerate(row)] for row in brutas]
                     resultados[chave] = dashboard.Resultado(colunas, linhas, decimais, cortado=len(brutas) >= ler)
+                    ja_lidas[sql_final] = (resultados[chave], ler)
         except pyodbc.Error as e:  # falha ao conectar
             return self._resposta_falha(e, "Falha ao gerar o dashboard")
         s, c = self.cfg.sessao, self.cfg.conexao

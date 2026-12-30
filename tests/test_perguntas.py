@@ -49,11 +49,20 @@ def test_analise_de_churn_nas_perguntas_prontas():
     assert "pdf=true" in painel.texto and "Salvar como PDF" in painel.texto
     # aceitar o painel ou a planilha oferecidos no fim do resumo leva ao roteiro deles (regras próprias)
     assert "siga o texto da pergunta pronta painel_churn ou fila_churn_comercial" in resumo.texto
+    # várias empresas: os três roteiros agrupam por empresa e cliente, para os números baterem entre si
+    for p in (resumo, painel, fila):
+        assert "por CodEmpresa e CodCliente" in p.texto, p.id
+    assert "NomeVendedor LIKE): CodEmpresa, CodCliente, cliente," in fila.texto
     # a fila do painel traz também os inativos, depois de risco alto e alerta
     assert "fila de contato (até 50, na ordem risco alto, alerta, inativo;" in painel.texto
     # painel que se explica: rótulo claro, exemplo fictício em cada parte e legenda dos estágios
     for trecho in ('"Clientes que compraram em 12 meses"', "exemplo fictício", "legenda: cada estágio",
-                   'ciclo normal (dias; sem histórico: "faixa fixa")'):
+                   'ciclo normal (dias; sem histórico: "faixa fixa")',
+                   # duas linhas de cartões: os clientes no ciclo entram, e a soma dos estágios fecha com a base
+                   "2 painéis de cartões, mesma consulta", "no ciclo, alerta, risco alto, inativos",
+                   "Receita mensal (total, em risco, perdida, churn de receita %)",
+                   # bases com várias empresas: a fila começa pela empresa e pelo código do cliente
+                   "com CodEmpresa, CodCliente, cliente, vendedor,"):
         assert trecho in painel.texto, trecho
     assert "{" not in painel.montar({}) and "navegador" in painel.montar({})
 
