@@ -366,6 +366,12 @@ class Ferramentas:
         """CNPJ da primeira empresa configurada (a única, na configuração de uma empresa só)."""
         return self.cnpjs_empresas()[0][1]
 
+    def registrar_pergunta_pronta(self, origem: str, **campos: Any) -> None:
+        """Registra no log o uso das perguntas prontas. `origem`: 'menu' (o aplicativo pediu o texto de uma
+        pergunta; vem com o id) ou 'ferramenta' (a IA leu a lista em perguntas_prontas; vem com a categoria
+        pedida e o total). Serve para saber, diante de uma resposta estranha, se a IA leu o roteiro da pergunta."""
+        self._auditar(logging.INFO, "pergunta_pronta", origem=origem, **campos)
+
     def _auditar(self, nivel: int, evento: str, **campos: Any) -> None:
         """Registra o evento com usuário do ERP, usuário do Windows, empresa e aplicativo de IA (valores mascarados)."""
         s = self.cfg.sessao if self.cfg else None
@@ -1292,7 +1298,9 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "21/12/2026, empresa 1, ranking por valor'), para o usuário conferir se a pergunta foi entendida. "
         "Erro com detalhe_tecnico (servidor fora do ar, conta recusada, tempo esgotado): repasse ao usuário a "
         "explicação do campo erro, com as mesmas palavras e sem os detalhes técnicos. "
-        "Há perguntas prontas da CEOSoftware: se o usuário perguntar quais existem, use perguntas_prontas; se uma "
+        "Há perguntas prontas da CEOSoftware: se o usuário perguntar quais existem, use perguntas_prontas; se ele "
+        "pedir o que uma delas faz (ex.: o painel oferecido no fim de uma análise pronta), pegue o texto dela em "
+        "perguntas_prontas (com a categoria) e siga-o, em vez de repetir a consulta anterior; se uma "
         "resposta de ferramenta trouxer aviso_ao_usuario, repasse o aviso a ele. "
         "O uso depende de licença válida, conferida ao abrir o aplicativo e a cada dia: se uma ferramenta "
         "responder que o MCP está indisponível por licença, informe o motivo ao usuário (situacao_licenca "

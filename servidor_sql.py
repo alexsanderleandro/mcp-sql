@@ -308,6 +308,7 @@ class ServidorLicenciado(MCPServer):
         p = next((x for x in await self._prompts_liberados() if x.id == name), None)
         if p is None:
             raise ValueError(f"Pergunta pronta não disponível: {name}")
+        FERRAMENTAS.registrar_pergunta_pronta("menu", id=p.id)
         return GetPromptResult(description=p.titulo, messages=[
             {"role": "user", "content": {"type": "text", "text": _texto_prompt(p, arguments)}}])
 
@@ -509,6 +510,7 @@ async def perguntas_prontas(ctx: Context, categoria: str = "") -> str:
     filtro = categoria.strip().casefold()
     if filtro:
         lista = [x for x in lista if filtro in x.categoria.casefold()]
+    FERRAMENTAS.registrar_pergunta_pronta("ferramenta", categoria=filtro or "todas", total=len(lista))
     cat = PERGUNTAS.catalogo
     ramo = [s.nome for s in await anyio.to_thread.run_sync(_segmentos_descritos)]
     return _com_aviso(_json({

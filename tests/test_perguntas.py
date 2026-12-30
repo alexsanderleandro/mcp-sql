@@ -47,6 +47,8 @@ def test_analise_de_churn_nas_perguntas_prontas():
                        "MAX(CASE WHEN n=1..3)", "STRING_AGG", "refaça sem ela e avise"):
             assert trecho in p.texto, (p.id, trecho)
     assert "pdf=true" in painel.texto and "Salvar como PDF" in painel.texto
+    # aceitar o painel ou a planilha oferecidos no fim do resumo leva ao roteiro deles (regras próprias)
+    assert "siga o texto da pergunta pronta painel_churn ou fila_churn_comercial" in resumo.texto
     # a fila do painel traz também os inativos, depois de risco alto e alerta
     assert "fila de contato (até 50, na ordem risco alto, alerta, inativo;" in painel.texto
     # painel que se explica: rótulo claro, exemplo fictício em cada parte e legenda dos estágios

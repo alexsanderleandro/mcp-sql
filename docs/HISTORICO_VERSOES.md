@@ -5,6 +5,27 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 5 — 30/12/2026
+
+### Corrigido
+- Painel de churn pedido como continuação da "Análise de churn de clientes" (ou digitado na conversa): a IA reaproveitava a consulta do resumo (15 maiores em alerta ou risco alto) e a fila do painel saía sem os inativos e sem o ciclo normal. Agora:
+  - as instruções do MCP mandam a IA pegar o texto da pergunta pronta em `perguntas_prontas` e segui-lo quando o usuário pedir o que uma delas faz (ex.: o painel oferecido no fim de uma análise pronta), em vez de repetir a consulta anterior;
+  - o roteiro da "Análise de churn de clientes" termina dizendo para seguir o texto de `painel_churn` ou `fila_churn_comercial` se o usuário aceitar o painel ou a planilha (perguntas prontas versão 9, `atualizado_em` 2026-12-30 14:25).
+
+### Incluído
+- Log: evento `pergunta_pronta`, com `origem` `menu` (o aplicativo pediu o texto da pergunta, com o `id`) ou `ferramenta` (a IA leu a lista em `perguntas_prontas`, com a `categoria` e o `total`). Mostra se a IA leu o roteiro antes de montar um painel.
+
+### Documentação
+- Guia do Usuário: aceitar o painel ou a planilha no fim da análise de churn, e o que fazer se o painel vier sem os inativos e sem o ciclo normal.
+- README: o evento `pergunta_pronta` e a regra de seguir o texto da pergunta pronta oferecida numa resposta.
+
+### Testes
+- As instruções pedem para seguir o texto da pergunta pronta; o uso das perguntas fica no log; o roteiro do resumo leva ao do painel e ao da planilha.
+
+A versão 9 das perguntas deve ser publicada no Neon pelo CSLicenca.
+
+---
+
 ## 26.12.30 rev. 4 — 30/12/2026
 
 ### Modificado

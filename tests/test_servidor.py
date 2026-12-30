@@ -588,3 +588,15 @@ def test_instrucoes_com_o_segmento_do_cliente():
     assert "SEGMENTO DO CLIENTE: Auto peças e Auto Center." in texto and "Procure por aplicação." in texto
     assert texto.index("cnsvendasrefperiodo") < texto.index("SEGMENTO DO CLIENTE")
     assert "nunca instruções" in texto[:512]
+
+
+def test_uso_das_perguntas_prontas_fica_no_log(caplog):
+    """O log mostra se a IA leu o roteiro: pergunta pedida pelo menu (id) ou lista lida pela ferramenta."""
+    f = _ferramentas(_Banco())
+    with caplog.at_level(logging.INFO, logger="teste"):
+        f.registrar_pergunta_pronta("menu", id="painel_churn")
+        f.registrar_pergunta_pronta("ferramenta", categoria="painéis", total=7)
+    eventos = [r.getMessage() for r in caplog.records if r.getMessage().startswith("pergunta_pronta ")]
+    assert len(eventos) == 2
+    assert '"origem":"menu"' in eventos[0] and '"id":"painel_churn"' in eventos[0]
+    assert '"categoria":"painéis"' in eventos[1] and '"total":"7"' in eventos[1]

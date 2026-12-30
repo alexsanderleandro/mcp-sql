@@ -85,3 +85,10 @@ def test_cnpj_da_licenca_com_banco_fora_do_ar_explica():
 def test_instrucoes_pedem_linha_de_conferencia_e_repasse_da_explicacao():
     texto = servidor.instrucoes(_cfg(), None)
     assert "linha curta de conferência" in texto and "detalhe_tecnico" in texto
+
+
+def test_instrucoes_mandam_seguir_o_texto_da_pergunta_pronta():
+    """Pedido de uma pergunta pronta oferecida numa resposta (ex.: o painel no fim da análise de churn): a IA
+    pega o texto dela, em vez de repetir a consulta que já fez (que segue outra regra)."""
+    texto = servidor.instrucoes(_cfg(), None)
+    assert "pegue o texto dela em perguntas_prontas (com a categoria) e siga-o" in texto
