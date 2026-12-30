@@ -34,6 +34,22 @@ def test_pacote_traz_lista_valida_com_areas_do_dicionario():
     assert cat.versao >= 1 and cat.perguntas
 
 
+def test_analise_de_churn_nas_perguntas_prontas():
+    """Resumo, painel e fila do churn: regras do ciclo, pendências, orientação de SQL e o limite de tamanho."""
+    cat = perguntas.ler(perguntas.PADRAO.parent / "nao_existe", perguntas.PADRAO)
+    resumo, painel, fila = (cat.ids[i] for i in ("clientes_sem_compra", "painel_churn", "fila_churn_comercial"))
+    assert resumo.titulo == "Análise de churn de clientes" and not resumo.argumentos
+    assert painel.categoria == "Painéis" and [a.nome for a in painel.argumentos] == ["formato"]
+    assert [a.nome for a in fila.argumentos] == ["vendedor"] and "exportar_consulta" in fila.texto
+    for p in (resumo, painel, fila):
+        assert p.area == "vendas" and len(p.texto) <= perguntas.MAX_TEXTO
+        for trecho in ("1,5×", "30/60/90", "CnsaReceberAberto", "NomeMotivoDevolucao", "CodClienteOrcamento",
+                       "MAX(CASE WHEN n=1..3)", "STRING_AGG", "refaça sem ela e avise"):
+            assert trecho in p.texto, (p.id, trecho)
+    assert "pdf=true" in painel.texto and "Salvar como PDF" in painel.texto
+    assert "{" not in painel.montar({}) and "navegador" in painel.montar({})
+
+
 def test_pacote_traz_data_e_hora_da_ultima_mudanca():
     dados = json.loads(perguntas.PADRAO.read_text(encoding="utf-8"))
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", dados.get("atualizado_em") or "")

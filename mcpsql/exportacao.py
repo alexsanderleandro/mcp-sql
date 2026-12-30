@@ -18,6 +18,8 @@ exportar_consulta, que grava TODAS as linhas numa planilha no computador do usu�
     inteiros ficam sem formatação, para um código 12345 não virar "12.345".
   - Aba "Sobre": o que a planilha contém, quando foi gerada, de onde vieram os dados e a consulta usada, para quem
     receber o arquivo saber o que está vendo.
+  - Aviso da LGPD (RODAPE_LGPD) no rodapé de impressão de todas as abas (imagem, pelo limite de 255 caracteres do
+    rodapé do Excel) e escrito em fonte 7 itálica abaixo dos dados e no fim da aba Sobre.
   - Gráfico opcional (colunas, barras, linha ou pizza), numa aba "Gráfico" que abre primeiro: a primeira coluna da
     consulta é o rótulo (produto, mês, vendedor) e as colunas de valor seguintes viram as séries. Códigos (Cod*,
     Num*, Id*) não viram série. O gráfico usa as primeiras linhas (MAX_PONTOS por tipo): a consulta deve vir
@@ -27,6 +29,7 @@ exportar_consulta, que grava TODAS as linhas numa planilha no computador do usu�
 from __future__ import annotations
 
 import datetime as dt
+import math
 import os
 import re
 import sys
@@ -49,6 +52,18 @@ FATIA_SEM_ROTULO = 0.03           # na pizza, fatia com menos de 3% fica sem ró
 MAX_SERIES = 4                    # colunas de valor num gráfico (pizza: só a primeira)
 ESCALA_DIFERENTE = 10             # série 10x maior ou menor que a primeira vai para o eixo da direita
 PREFIXOS_CODIGO = ("cod", "num", "id", "seq", "ordem", "item")  # números que são códigos, não valores
+# Aviso da LGPD: vai no rodapé de todo arquivo que o usuário pode baixar (planilha, dashboard HTML e PDF), em
+# fonte 7, itálico e centralizado. O Excel limita o rodapé a 255 caracteres e o texto tem 287: na planilha o
+# rodapé é a imagem RODAPE_LGPD_IMAGEM (gerada por ferramentas/gerar_rodape_lgpd.py) e o texto também aparece
+# escrito, abaixo dos dados e na aba Sobre.
+RODAPE_LGPD = ("Este relatório contém dados pessoais protegidos pela Lei n.º 13.709/18, cuja captação se deu de modo "
+               "expressamente consentido, portanto, o acesso de qualquer pessoa sem autorização a este documento "
+               "configurará violação legal, sujeitando o autor do fato à responsabilização civil e penal.")
+RODAPE_LGPD_IMAGEM = Path(__file__).with_name("rodape_lgpd.png")
+LARGURA_PADRAO = 8.43             # largura de coluna padrão do Excel
+LARGURA_AVISO = 100               # o aviso escrito ocupa colunas que somem pelo menos esta largura...
+MAX_COLUNAS_AVISO = 12            # ...sem passar de tantas colunas
+CARACTERES_FONTE_7 = 1.5          # caracteres em fonte 7 por unidade de largura de coluna (aproximado)
 _SINONIMOS_GRAFICO = {"coluna": "colunas", "barra": "barras", "linhas": "linha", "pizzas": "pizza",
                       "torta": "pizza", "setores": "pizza"}
 
@@ -226,6 +241,7 @@ def _gravar_grafico(livro: Any, tipo: str, colunas: Sequence[str], series: Seque
         grafico.set_legend({"position": "bottom"} if len(series) > 1 else {"none": True})
     aba = livro.add_chartsheet("Gráfico")
     aba.set_chart(grafico)
+    _rodape_lgpd(aba)
     aba.activate()
     return pontos, list(series)
 
@@ -266,6 +282,7 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
         formatos = [fmt_valor if tipos and i < len(tipos) and tipos[i] == DECIMAL else None
                     for i in range(len(colunas))]
         larguras: List[int] = [len(str(c)) for c in colunas]
+        aplicadas: List[float] = [LARGURA_PADRAO] * len(colunas)
         series: List[int] = []
         maximos: Dict[int, float] = {}
         fatias: List[float] = []
@@ -278,7 +295,8 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
                     for i, v in enumerate(linha):
                         larguras[i] = max(larguras[i], _largura(v))
                 for i, w in enumerate(larguras):
-                    folha.set_column(i, i, min(max(w, 6), 60) + 2)
+                    aplicadas[i] = min(max(w, 6), 60) + 2
+                    folha.set_column(i, i, aplicadas[i])
                 folha.write_row(0, 0, [str(c) for c in colunas], negrito)
                 folha.freeze_panes(1, 0)
                 primeiro = False
@@ -299,6 +317,9 @@ def gravar_planilha(caminho: Path, colunas: Sequence[str], lotes: Iterable[Seque
             folha.write_row(0, 0, [str(c) for c in colunas], negrito)
         if colunas:
             folha.autofilter(0, 0, max(total, 1), len(colunas) - 1)
+        # aviso da LGPD: escrito uma linha em branco depois dos dados (fora do filtro) e no rodapé de impressão
+        _aviso_lgpd(livro, folha, max(total, 1) + 2, aplicadas)
+        _rodape_lgpd(folha)
         if grafico:
             if not total:
                 texto = "não gerado: a consulta não trouxe linhas"
@@ -337,6 +358,37 @@ def _gravar_sobre(livro: Any, linhas: Sequence[Tuple[str, str]]) -> None:
     for i, (r, v) in enumerate(linhas):
         folha.write_string(i, 0, str(r), rotulo)
         folha.write_string(i, 1, str(v)[:MAX_TEXTO_CELULA], valor)
+    _aviso_lgpd(livro, folha, len(linhas) + 1, [22, 100])
+    _rodape_lgpd(folha)
+
+
+def _rodape_lgpd(aba: Any) -> None:
+    """Rodapé de impressão da aba (planilha ou gráfico) com o aviso da LGPD, centralizado em todas as páginas.
+
+    É a imagem RODAPE_LGPD_IMAGEM porque o Excel limita o texto do rodapé a 255 caracteres e o aviso tem 287. Sem a
+    imagem (pacote incompleto), a planilha sai sem esse rodapé, mas com o aviso escrito na aba (_aviso_lgpd).
+    """
+    if RODAPE_LGPD_IMAGEM.is_file():
+        aba.set_footer("&C&G", {"image_center": str(RODAPE_LGPD_IMAGEM)})
+
+
+def _aviso_lgpd(livro: Any, folha: Any, linha: int, larguras: Sequence[float]) -> None:
+    """Escreve o aviso da LGPD na `linha` da aba, em fonte 7 itálica, centralizado e com quebra de linha.
+
+    Mescla as colunas da aba (e mais algumas vazias, se elas forem estreitas) para o texto caber em poucas linhas,
+    e ajusta a altura da linha ao número de linhas que o texto ocupa.
+    """
+    fmt = livro.add_format({"italic": True, "font_size": 7, "align": "center", "valign": "top",
+                            "text_wrap": True, "font_color": "#404040"})
+    larguras = list(larguras) or [LARGURA_PADRAO]
+    while sum(larguras) < LARGURA_AVISO and len(larguras) < MAX_COLUNAS_AVISO:
+        larguras.append(LARGURA_PADRAO)
+    linhas = math.ceil(len(RODAPE_LGPD) / max(sum(larguras) * CARACTERES_FONTE_7, 1))
+    folha.set_row(linha, min(linhas * 9.5 + 3, 409))
+    if len(larguras) > 1:
+        folha.merge_range(linha, 0, linha, len(larguras) - 1, RODAPE_LGPD, fmt)
+    else:
+        folha.write_string(linha, 0, RODAPE_LGPD, fmt)
 
 
 def _gravar_celula(folha: Any, linha: int, coluna: int, v: Any, fmt_data: Any, fmt_data_hora: Any,

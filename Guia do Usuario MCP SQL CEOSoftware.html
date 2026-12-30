@@ -62,6 +62,7 @@
   <a href="#bases">Bases e empresas</a>
   <a href="#excel">Listas e Excel</a>
   <a href="#dashboards">Dashboards</a>
+  <a href="#churn">Churn de clientes</a>
   <a href="#conferir">Conferir</a>
   <a href="#limites">Limites</a>
   <a href="#mensagens">Mensagens</a>
@@ -137,6 +138,7 @@
   </ol>
   <ul>
     <li>A planilha tem a aba <b>Sobre</b>, que diz o que ela contém, quando foi gerada e de onde vieram os dados. Útil para quem recebe o arquivo.</li>
+    <li>O aviso da LGPD aparece abaixo dos dados, no fim da aba Sobre e no rodapé de cada página impressa (<a href="#privacidade">veja por quê</a>).</li>
     <li>O conteúdo da planilha não passa pela IA, e a exportação não conta no limite diário.</li>
     <li>Limite de 100.000 linhas por planilha. Acima disso, filtre por período, grupo ou situação, ou divida em partes.</li>
   </ul>
@@ -163,8 +165,9 @@
   <div class="ex">"Monte um dashboard das vendas de dezembro, comparando com novembro."</div>
   <div class="ex">"Dashboard do financeiro: a receber, a pagar e vencidos por faixa de atraso."</div>
   <div class="ex">"Dashboard das vendas do mês. A meta é R$ 200 mil."</div>
+  <div class="ex">"Monte o dashboard do financeiro em PDF."</div>
   <h3>Painéis prontos</h3>
-  <p>Nas <a href="#prontas">perguntas prontas</a>, a categoria <b>Painéis</b> traz os mais usados: vendas do mês, financeiro, estoque, compras do mês e resumo do dia (e auto peças, para quem é do ramo). Aparecem só os das áreas liberadas para você no ERP.</p>
+  <p>Nas <a href="#prontas">perguntas prontas</a>, a categoria <b>Painéis</b> traz os mais usados: vendas do mês, financeiro, estoque, compras do mês, <a href="#churn">churn de clientes</a> e resumo do dia (e auto peças, para quem é do ramo). Aparecem só os das áreas liberadas para você no ERP.</p>
   <h3>O que vem no dashboard</h3>
   <ul>
     <li><b>Cartões:</b> os números principais, com a variação sobre o período anterior. O alerta marca o que pede ação, como títulos vencidos.</li>
@@ -176,9 +179,35 @@
   <h3>Bom saber</h3>
   <ul>
     <li>O dashboard é um retrato do momento e não se atualiza sozinho. Para ver os números de agora, peça de novo.</li>
-    <li>Para imprimir ou salvar em PDF, use <b>Ctrl+P</b> no navegador.</li>
+    <li>Para ter o dashboard em PDF, peça na pergunta: <b>"…em PDF"</b>. O MCP grava a página e o PDF (folha A4 deitada) e abre o PDF. Se o PDF não sair, a página abre no navegador: use <b>Ctrl+P</b> e escolha <b>Salvar como PDF</b>.</li>
     <li>Funciona sem internet, e você pode enviar o arquivo por e-mail. Ele traz números da empresa: confira quem vai receber.</li>
     <li>Cada dashboard tem até 8 painéis. Se demorar demais, peça um período menor ou menos painéis.</li>
+  </ul>
+</section>
+
+<section class="card" id="churn">
+  <h2>Churn de clientes (quem parou de comprar)</h2>
+  <p>O cliente não avisa quando deixa de comprar. Por isso, a análise compara há quantos dias ele não compra com o <b>ciclo de recompra</b> dele, ou seja, de quanto em quanto tempo ele costuma comprar. Quem compra toda semana e sumiu há 45 dias já preocupa; quem compra a cada 4 meses ainda está no ritmo normal.</p>
+  <table>
+    <tr><th>Estágio</th><th>Cliente com 3 ou mais compras em 24 meses</th><th>Cliente com menos compras</th><th>O que fazer</th></tr>
+    <tr><td><b>No ciclo</b></td><td>até 1,5 vez o próprio ciclo</td><td>até 30 dias sem compra</td><td>Nada: está comprando normalmente.</td></tr>
+    <tr><td><b>Alerta</b></td><td>até 2 vezes o ciclo</td><td>31 a 60 dias</td><td>Contato de rotina do vendedor.</td></tr>
+    <tr><td><b>Risco alto</b></td><td>até 3 vezes o ciclo</td><td>61 a 90 dias</td><td>Ação de reativação ou oferta direcionada.</td></tr>
+    <tr><td><b>Inativo</b></td><td>mais de 3 vezes o ciclo</td><td>mais de 90 dias</td><td>Cliente perdido (churn).</td></tr>
+  </table>
+  <p>Entram na análise os clientes que compraram nos últimos 12 meses, com o histórico dos últimos 24. O consumidor genérico do balcão fica de fora.</p>
+  <h3>As três perguntas prontas</h3>
+  <ul>
+    <li><b>Análise de churn de clientes</b> (Vendas): responde na conversa, com os clientes e a receita de cada estágio e os 15 maiores clientes em risco.</li>
+    <li><b>Painel de churn de clientes</b> (Painéis): dashboard com os números de cada estágio, a receita em risco e a fila de contato. Escolha o formato <b>navegador</b> ou <b>pdf</b>.</li>
+    <li><b>Fila de reativação para o comercial</b> (Vendas): planilha do Excel com todos os clientes em alerta, em risco alto ou inativos, para o vendedor agir. Dá para filtrar por vendedor.</li>
+  </ul>
+  <h3>Como ler</h3>
+  <ul>
+    <li><b>Receita em risco:</b> quanto os clientes em alerta e em risco alto costumavam comprar por mês. Perder 2 clientes da curva A pesa mais que perder 10 pequenos.</li>
+    <li><b>Curva ABC:</b> A são os clientes que, juntos, fazem 80% do faturamento; B vão até 95%; C são o restante.</li>
+    <li><b>O que comprava:</b> os 3 grupos de produto que o cliente mais comprou. Ajuda o vendedor a chegar com uma oferta, e não só com um "oi, sumido".</li>
+    <li><b>Pendência:</b> antes de ligar, veja se o cliente parou por causa de título vencido, bloqueio no cadastro ou devolução. Nesses casos, resolva a pendência primeiro. Sem acesso a Contas a receber no ERP, a análise sai sem a parte financeira.</li>
   </ul>
 </section>
 
@@ -234,6 +263,7 @@
     <li>As perguntas e os resultados passam pelo fornecedor da IA, como qualquer conversa com ela. Não cole na conversa senhas nem dados que não devam sair da empresa.</li>
     <li>Cada pessoa deve usar a sua própria conta de IA e o seu próprio usuário do Windows.</li>
     <li>Tudo o que a IA consulta fica registrado, com o usuário, a data e a consulta feita.</li>
+    <li>Toda planilha, dashboard e PDF gerado traz no rodapé o aviso da Lei Geral de Proteção de Dados (Lei n.º 13.709/18): o arquivo contém dados pessoais e só pode ser acessado por quem tem autorização. Guarde e envie esses arquivos com cuidado.</li>
   </ul>
 </section>
 

@@ -1,6 +1,6 @@
 {
-  "versao": 5,
-  "atualizado_em": "2026-12-28 14:47",
+  "versao": 6,
+  "atualizado_em": "2026-12-29 17:55",
   "segmentos": {
     "auto_pecas": {
       "nome": "Auto peças",
@@ -110,6 +110,21 @@
       "texto": "Monte um dashboard (gerar_dashboard) só com cartões, resumindo o dia de hoje: vendas de hoje = vendas menos devoluções até agora, comparadas com o dia inteiro da mesma data da semana passada (7 dias antes); documentos de venda = notas e cupons de venda distintos de hoje, sem contar devoluções; a receber hoje e a pagar hoje = títulos em aberto com vencimento hoje; quantidade de contas a pagar que vencem hoje (alerta: amarelo 1, vermelho 10). Use cnsvendasrefperiodo: SUM(TotalProduto) já é líquido (devolução vem negativa); documento de venda = TipoRegistro 'V', contando SerieOrigem + Numero distintos. Títulos: CnsaReceberAberto e CnsaPagarAberto (ValorFinal, DataVencimento). Explique a conta de cada cartão (campo calculo) e de cada gráfico e tabela (campo criterio) em português simples, como descrito aqui e com as datas usadas. Se o ERP não liberar uma área para este usuário, monte sem os números dela e avise. Se a ferramenta gerar_dashboard não existir, diga que o MCP SQL precisa ser atualizado pela CEOSoftware."
     },
     {
+      "id": "painel_churn",
+      "titulo": "Painel de churn de clientes",
+      "categoria": "Painéis",
+      "area": "vendas",
+      "argumentos": [
+        {
+          "nome": "formato",
+          "descricao": "navegador ou pdf. Vazio: navegador",
+          "obrigatorio": false,
+          "padrao": "navegador"
+        }
+      ],
+      "texto": "Churn de clientes em cnsvendasrefperiodo (SUM(TotalProduto) já é líquido). Base: clientes com venda (TipoRegistro 'V') em 12 meses e faturamento positivo em 24, sem o consumidor genérico (Configuracao.CodClienteOrcamento). Ciclo = dias entre a 1ª e a última compra ÷ (dias de compra − 1), com 3+ dias de compra em 24 meses. Estágio pelos dias sem compra: com ciclo, até 1,5× = no ciclo, 2× = alerta, 3× = risco alto, acima = inativo; sem ciclo, 30/60/90 dias. Receita mensal = faturamento de 24 meses ÷ (meses entre a 1ª e a última compra + 1). Curva ABC pelo faturamento de 24 meses (80%/95%). Churn de clientes = inativos ÷ base; receita em risco = receita mensal de alerta + risco alto; churn de receita = receita mensal dos inativos ÷ a da base. Pendências: vencido (SUM(ValorFinal) e menor DataVencimento) em CnsaReceberAberto antes de hoje; BloqueadoSN e NomeSituacaoCliente de cnsclientes; devolvido em 24 meses = −SUM(TotalProduto) de TipoRegistro 'D', com NomeMotivoDevolucao. O que comprava: os 3 NomeGrupo de maior faturamento. Vendedor: cnsclientes.NomeVendedor. SQL (view pesada): CTEs lidas uma vez cada, vendas ('V') por cliente (dias de compra, 1ª e última compra, total), devoluções ('D') por cliente e, para o que comprava, vendas por cliente e grupo (ROW_NUMBER, MAX(CASE WHEN n=1..3)); sem subconsulta correlacionada nem STRING_AGG. Se o ERP recusar uma parte, refaça sem ela e avise. Use gerar_dashboard, formato {formato} (pdf: pdf=true). Cartões: base, alerta, risco alto, inativos (churn %), receita em risco e churn de receita %. Colunas: receita mensal por estágio e clientes em alerta ou risco alto por curva. Tabela inteira: fila de contato (até 50 em alerta ou risco alto, curva A primeiro) com vendedor, estágio, dias sem compra, receita mensal, o que comprava e pendência. Explique as contas (calculo, criterio); analise: 3 a 5 frases com o que fazer. Sem a opção pdf, oriente Imprimir → Salvar como PDF; sem gerar_dashboard, diga que o MCP SQL precisa de atualização."
+    },
+    {
       "id": "o_que_consultar",
       "titulo": "O que posso consultar?",
       "categoria": "Geral",
@@ -196,18 +211,25 @@
     },
     {
       "id": "clientes_sem_compra",
-      "titulo": "Clientes que pararam de comprar",
+      "titulo": "Análise de churn de clientes",
       "categoria": "Vendas",
       "area": "vendas",
-      "texto": "Liste os clientes que compraram nos últimos 12 meses mas não compram há mais de {dias} dias, com a data da última compra e o total comprado nos 12 meses, do maior para o menor.",
+      "texto": "Churn de clientes em cnsvendasrefperiodo (SUM(TotalProduto) já é líquido). Base: clientes com venda (TipoRegistro 'V') em 12 meses e faturamento positivo em 24, sem o consumidor genérico (Configuracao.CodClienteOrcamento). Ciclo = dias entre a 1ª e a última compra ÷ (dias de compra − 1), com 3+ dias de compra em 24 meses. Estágio pelos dias sem compra: com ciclo, até 1,5× = no ciclo, 2× = alerta, 3× = risco alto, acima = inativo; sem ciclo, 30/60/90 dias. Receita mensal = faturamento de 24 meses ÷ (meses entre a 1ª e a última compra + 1). Curva ABC pelo faturamento de 24 meses (80%/95%). Churn de clientes = inativos ÷ base; receita em risco = receita mensal de alerta + risco alto; churn de receita = receita mensal dos inativos ÷ a da base. Pendências: vencido (SUM(ValorFinal) e menor DataVencimento) em CnsaReceberAberto antes de hoje; BloqueadoSN e NomeSituacaoCliente de cnsclientes; devolvido em 24 meses = −SUM(TotalProduto) de TipoRegistro 'D', com NomeMotivoDevolucao. O que comprava: os 3 NomeGrupo de maior faturamento. Vendedor: cnsclientes.NomeVendedor. SQL (view pesada): CTEs lidas uma vez cada, vendas ('V') por cliente (dias de compra, 1ª e última compra, total), devoluções ('D') por cliente e, para o que comprava, vendas por cliente e grupo (ROW_NUMBER, MAX(CASE WHEN n=1..3)); sem subconsulta correlacionada nem STRING_AGG. Se o ERP recusar uma parte, refaça sem ela e avise. Responda na conversa: tabela por estágio (clientes, % da base, receita mensal, % da receita), os indicadores de churn e os 15 maiores clientes em alerta ou risco alto (curva A primeiro, depois receita mensal), com vendedor, dias sem compra, ciclo, receita mensal, o que comprava e o motivo provável: vencido, bloqueado, devolução (com o motivo) ou 'sem pendência: contato comercial'. No fim, ofereça o painel de churn (no navegador ou em PDF) e a planilha da fila de reativação para o comercial."
+    },
+    {
+      "id": "fila_churn_comercial",
+      "titulo": "Fila de reativação para o comercial",
+      "categoria": "Vendas",
+      "area": "vendas",
       "argumentos": [
         {
-          "nome": "dias",
-          "descricao": "Dias sem comprar. Vazio: 90",
+          "nome": "vendedor",
+          "descricao": "Nome do vendedor (parte do nome). Vazio: todos",
           "obrigatorio": false,
-          "padrao": "90"
+          "padrao": "todos"
         }
-      ]
+      ],
+      "texto": "Churn de clientes em cnsvendasrefperiodo (SUM(TotalProduto) já é líquido). Base: clientes com venda (TipoRegistro 'V') em 12 meses e faturamento positivo em 24, sem o consumidor genérico (Configuracao.CodClienteOrcamento). Ciclo = dias entre a 1ª e a última compra ÷ (dias de compra − 1), com 3+ dias de compra em 24 meses. Estágio pelos dias sem compra: com ciclo, até 1,5× = no ciclo, 2× = alerta, 3× = risco alto, acima = inativo; sem ciclo, 30/60/90 dias. Receita mensal = faturamento de 24 meses ÷ (meses entre a 1ª e a última compra + 1). Curva ABC pelo faturamento de 24 meses (80%/95%). Churn de clientes = inativos ÷ base; receita em risco = receita mensal de alerta + risco alto; churn de receita = receita mensal dos inativos ÷ a da base. Pendências: vencido (SUM(ValorFinal) e menor DataVencimento) em CnsaReceberAberto antes de hoje; BloqueadoSN e NomeSituacaoCliente de cnsclientes; devolvido em 24 meses = −SUM(TotalProduto) de TipoRegistro 'D', com NomeMotivoDevolucao. O que comprava: os 3 NomeGrupo de maior faturamento. Vendedor: cnsclientes.NomeVendedor. SQL (view pesada): CTEs lidas uma vez cada, vendas ('V') por cliente (dias de compra, 1ª e última compra, total), devoluções ('D') por cliente e, para o que comprava, vendas por cliente e grupo (ROW_NUMBER, MAX(CASE WHEN n=1..3)); sem subconsulta correlacionada nem STRING_AGG. Se o ERP recusar uma parte, refaça sem ela e avise. Exporte (exportar_consulta, nome fila_reativacao) numa consulta só os clientes em alerta, risco alto ou inativos do vendedor {vendedor} (todos: sem filtro; senão NomeVendedor LIKE): código, cliente, vendedor, situação, bloqueado, curva, estágio, régua (ciclo ou faixa fixa), última compra, dias sem compra, ciclo, dias de compra, receita mensal, faturamento de 24 meses, o que comprava, vencido, vencido desde, devolvido e motivo. Ordem: risco alto, alerta, inativo; dentro, curva A e maior receita mensal primeiro. Depois diga quantos clientes há por estágio e a receita em risco."
     },
     {
       "id": "notas_saida_periodo",

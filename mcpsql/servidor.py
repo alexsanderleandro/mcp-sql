@@ -43,6 +43,7 @@ from sqlglot.errors import SqlglotError
 
 from mcpsql.conexao import conectar, mensagem_falha_conexao, problemas_conta_leitura
 from mcpsql import dashboard, exportacao, permissoes
+from mcpsql import pdf as impressao_pdf
 from mcpsql.configuracao import Configuracao, ConfiguracaoInvalida, pasta_padrao
 from mcpsql.uso import ControleUso, _milhar
 from mcpsql.sanitizador import mascarar_texto, sanitizar_valor
@@ -892,10 +893,13 @@ class Ferramentas:
                                   "entrou na aba Gráfico (ou por que não foi gerado): repasse ao usuário."})
 
     def gerar_dashboard(self, titulo: str, paineis: Any, descricao: str = "", analise: Any = None,
-                        nome_arquivo: str = "") -> str:
+                        nome_arquivo: str = "", pdf: bool = False) -> str:
         """Monta um dashboard em HTML (cartões, gráficos e tabelas) em Documentos\\CEOSoftware\\Exportacoes, abre no
         navegador e devolve o caminho, um resumo de cada painel e os destaques. Cada consulta passa pelas mesmas
-        barreiras do consultar_sql; se uma falhar, nenhum arquivo é gravado e o erro diz qual painel corrigir."""
+        barreiras do consultar_sql; se uma falhar, nenhum arquivo é gravado e o erro diz qual painel corrigir.
+
+        `pdf`: grava também o PDF ao lado do HTML (mesmo nome, impresso pelo Edge, ver mcpsql/pdf.py) e abre o PDF.
+        Se o PDF falhar, o HTML continua gravado e é aberto, e a resposta traz pdf_erro com o motivo."""
         if (motivo := self._bloqueio()):
             return _json({"erro": motivo})
         try:
@@ -961,27 +965,48 @@ class Ferramentas:
         except OSError as e:
             self._auditar(logging.WARNING, "dashboard_erro", erro=e)
             return _json({"erro": f"Não foi possível gravar o dashboard em {caminho.parent}: {self._erro(e)}"})
-        aberto = dashboard.abrir(caminho)
+        arquivo_pdf: Optional[Path] = None
+        pdf_erro = ""
+        if pdf:
+            try:
+                arquivo_pdf = impressao_pdf.gerar_pdf(caminho, caminho.with_suffix(".pdf"))
+            except impressao_pdf.PdfIndisponivel as e:
+                pdf_erro = str(e)
+        aberto = dashboard.abrir(arquivo_pdf or caminho)
         self._registrar_uso(montado.linhas_ia)
         self._auditar(logging.INFO, "dashboard", titulo=pedido.titulo, paineis=len(pedido.paineis),
                       consultas=len(preparadas), arquivo=caminho.name, aberto=aberto,
+                      **({"pdf": arquivo_pdf.name if arquivo_pdf else f"falhou: {pdf_erro}"} if pdf else {}),
                       sql="\n;\n".join(sql for _, _, sql, _, _ in preparadas))
         filtradas = sorted({_nome_exibicao(sc, t) for _, q, _, _, _ in preparadas for sc, t in self._tabelas_da_consulta(q)
                             if (normalizar_nome(sc), normalizar_nome(t)) in self.mapa_empresa()})
         empresa = ({"empresa": f"filtro {'da empresa' if len(s.empresas) == 1 else 'das empresas'} {s.empresa} "
                                f"aplicado em: {', '.join(filtradas)}"} if filtradas else {})
+        if arquivo_pdf:
+            gravado = ("Dashboard gravado no computador do usuário em HTML e em PDF"
+                       + (", e o PDF foi aberto. " if aberto else ", mas o PDF não abriu sozinho: peça para ele abrir "
+                                                                    "pelo link. ")
+                       + "Informe o caminho do PDF (e, se o aplicativo aceitar links, também [nome do arquivo]"
+                         "(link_pdf)). ")
+        else:
+            gravado = ("Dashboard gravado no computador do usuário"
+                       + (" e aberto no navegador. " if aberto else
+                          ", mas não abriu sozinho: peça para ele abrir pelo link. ")
+                       + "Informe o caminho do arquivo (e, se o aplicativo aceitar links, também "
+                         "[nome do arquivo](link_arquivo)). ")
+            if pdf_erro:
+                gravado += ("O PDF NÃO foi gerado: repasse ao usuário o pdf_erro e diga que, para ter o PDF, basta "
+                            "usar Imprimir → Salvar como PDF no navegador, com o painel aberto. ")
         return _json({
             "arquivo": str(caminho), "link_arquivo": caminho.as_uri(), "aberto_no_navegador": aberto,
+            **({"arquivo_pdf": str(arquivo_pdf), "link_pdf": arquivo_pdf.as_uri()} if arquivo_pdf else {}),
+            **({"pdf_erro": f"Não consegui gerar o PDF: {pdf_erro}."} if pdf_erro else {}),
             "paineis": montado.resumo, "destaques": montado.destaques,
             **({"avisos": montado.avisos} if montado.avisos else {}), **empresa, **origem,
-            "mensagem": ("Dashboard gravado no computador do usuário"
-                         + (" e aberto no navegador. " if aberto else
-                            ", mas não abriu sozinho: peça para ele abrir pelo link. ")
-                         + "Informe o caminho do arquivo (e, se o aplicativo aceitar links, também "
-                           "[nome do arquivo](link_arquivo)). Comente em poucas linhas os números principais, só com "
-                           "o que está em paineis e destaques (não invente números), e termine com a linha de "
-                           "conferência. Se houver avisos, leve-os em conta (ex.: lista cortada → ofereça "
-                           "exportar_consulta)."),
+            "mensagem": (gravado
+                         + "Comente em poucas linhas os números principais, só com o que está em paineis e destaques "
+                           "(não invente números), e termine com a linha de conferência. Se houver avisos, leve-os "
+                           "em conta (ex.: lista cortada → ofereça exportar_consulta)."),
         })
 
     @staticmethod
@@ -1259,7 +1284,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "as views antes (descrever_tabela) e monte um painel por consulta (até 8), com cartões no topo para os "
         "números de relance (total, média, contagem, saldo; comparação com o período anterior quando fizer "
         "sentido; alerta só para o que pede ação), gráficos para comparar itens e ver a evolução e tabela para a "
-        "lista item a item; depois comente os números principais e informe o link. "
+        "lista item a item; depois comente os números principais e informe o link. Se ele pedir o dashboard "
+        "em PDF, use gerar_dashboard com pdf=true. "
         "Ao responder com números do banco, termine com uma linha curta de conferência: período, empresa (e "
         "servidor/banco, quando houver vários perfis) e o critério usado (ex.: 'Base: vendas líquidas de 01/12 a "
         "21/12/2026, empresa 1, ranking por valor'), para o usuário conferir se a pergunta foi entendida. "

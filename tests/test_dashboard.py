@@ -451,6 +451,62 @@ def test_gerar_dashboard_grava_abre_e_resume(tmp_path, monkeypatch, conta_ok):  
     assert any('"evento":"dashboard"' in r or "dashboard" in r for r in registros)
 
 
+def test_gerar_dashboard_em_pdf_grava_os_dois_e_abre_o_pdf(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    from mcpsql import pdf
+    log, registros = _coletor()
+    f, abertos = _ferramentas(_banco_ok(), tmp_path, monkeypatch, log=log)
+    pedidos = []
+
+    def gerar(html, destino):
+        pedidos.append((html, destino))
+        destino.write_bytes(b"%PDF-1.7")
+        return destino
+
+    monkeypatch.setattr(pdf, "gerar_pdf", gerar)
+    saida = json.loads(f.gerar_dashboard("Vendas", PAINEIS, nome_arquivo="vendas", pdf=True))
+    html, destino = pedidos[0]
+    assert html.suffix == ".html" and html.exists() and destino == html.with_suffix(".pdf")
+    assert abertos == [destino] and saida["arquivo_pdf"].endswith(".pdf") and saida["link_pdf"].startswith("file:")
+    assert saida["arquivo"].endswith(".html") and "pdf_erro" not in saida
+    assert "em HTML e em PDF" in saida["mensagem"] and "link_pdf" in saida["mensagem"]
+    assert any(destino.name in r for r in registros)  # a auditoria registra o PDF
+
+
+def test_gerar_dashboard_pdf_que_falha_mantem_o_html_e_explica(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    from mcpsql import pdf
+
+    def falhar(html, destino):
+        raise pdf.PdfIndisponivel("o Microsoft Edge (nem o Google Chrome) não foi encontrado neste computador")
+
+    f, abertos = _ferramentas(_banco_ok(), tmp_path, monkeypatch)
+    monkeypatch.setattr(pdf, "gerar_pdf", falhar)
+    saida = json.loads(f.gerar_dashboard("Vendas", PAINEIS, pdf=True))
+    assert abertos and abertos[0].suffix == ".html" and abertos[0].exists()
+    assert "Edge" in saida["pdf_erro"] and "arquivo_pdf" not in saida
+    assert "Salvar como PDF" in saida["mensagem"]
+
+
+def test_gerar_dashboard_sem_pdf_nao_chama_o_navegador(tmp_path, monkeypatch, conta_ok):  # noqa: F811
+    from mcpsql import pdf
+    monkeypatch.setattr(pdf, "gerar_pdf", lambda *a: pytest.fail("não devia gerar PDF"))
+    f, abertos = _ferramentas(_banco_ok(), tmp_path, monkeypatch)
+    saida = json.loads(f.gerar_dashboard("Vendas", PAINEIS))
+    assert abertos[0].suffix == ".html" and "arquivo_pdf" not in saida and "pdf_erro" not in saida
+
+
+def test_html_tem_o_aviso_da_lgpd_na_tela_e_no_rodape_de_cada_folha():
+    m = d.montar(_pedido({"tipo": "tabela", "titulo": "T", "query": "Q", "criterio": "c"}),
+                 {"p1": _res(["Cliente", "Valor"], [["A", 1.0]], [False, True])}, CAB)
+    aviso = exportacao.RODAPE_LGPD
+    assert f'<p class="lgpd">{aviso}</p>' in m.html  # no fim da página, na tela
+    pagina = re.search(r"@page\{[^@]*@bottom-center\{([^}]*)\}", m.html)
+    assert pagina and f'content:"{aviso}"' in pagina.group(1)  # em cada folha impressa e no PDF
+    assert "font-size:7pt" in pagina.group(1) and "font-style:italic" in pagina.group(1)
+    assert "text-align:center" in pagina.group(1)
+    assert ".lgpd{display:none}" in m.html  # na impressão, só o rodapé da folha (não sai duas vezes)
+    assert re.search(r"\.lgpd\{[^}]*font-size:7pt;font-style:italic;text-align:center", m.html)
+
+
 def test_gerar_dashboard_que_nao_abre_orienta_pelo_link(tmp_path, monkeypatch, conta_ok):  # noqa: F811
     f, _ = _ferramentas(_banco_ok(), tmp_path, monkeypatch, abriu=False)
     saida = json.loads(f.gerar_dashboard("Vendas", PAINEIS))
@@ -526,7 +582,7 @@ def test_paineis_prontos_usam_a_ferramenta_e_areas_que_existem():
     cat = perguntas.ler(perguntas.PADRAO.parent / "nao_existe", perguntas.PADRAO)
     paineis = [p for p in cat.perguntas if p.categoria == "Painéis"]
     assert {p.id for p in paineis} == {"painel_vendas_mes", "painel_financeiro", "painel_estoque", "painel_compras_mes",
-                                       "painel_auto_pecas", "painel_resumo_dia"}
+                                       "painel_auto_pecas", "painel_resumo_dia", "painel_churn"}
     for p in paineis:
         assert "gerar_dashboard" in p.texto and p.area
         assert "calculo" in p.texto and "criterio" in p.texto  # pede a conta de cada número

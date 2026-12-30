@@ -453,7 +453,7 @@ class PainelDashboard(BaseModel):
 
 @mcp.tool(annotations=EXPORTACAO)
 async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboard], descricao: str = "",
-                          analise: Optional[List[str]] = None, nome_arquivo: str = "") -> str:
+                          analise: Optional[List[str]] = None, nome_arquivo: str = "", pdf: bool = False) -> str:
     """Monta um DASHBOARD em HTML (cartões, gráficos e tabelas) na pasta Documentos\\CEOSoftware\\Exportacoes do
     usuário e abre no navegador. Use quando ele pedir dashboard, painel, resumo visual ou visão geral com gráficos.
     Antes, confira as colunas das views (descrever_tabela). Monte até 8 painéis, um por consulta, com as mesmas
@@ -470,12 +470,14 @@ async def gerar_dashboard(ctx: Context, titulo: str, paineis: List[PainelDashboa
       números são calculados", no fim da página (variação, alerta, média e participação o programa explica sozinho).
     `descricao`: período e filtros (vai no cabeçalho). `analise`: até 5 frases de conclusão, SÓ se você já conhece
     os números (de consultas anteriores); senão deixe vazio e comente na conversa. Se uma consulta falhar, nada é
-    gravado e o erro diz qual painel corrigir. A resposta traz um resumo de cada painel e os destaques calculados."""
+    gravado e o erro diz qual painel corrigir. A resposta traz um resumo de cada painel e os destaques calculados.
+    `pdf`: true quando o usuário pedir o dashboard em PDF. O HTML é gravado do mesmo jeito, o PDF (A4 paisagem) sai
+    ao lado e é ele que abre; se o PDF falhar, pdf_erro diz o motivo e o HTML abre no navegador."""
     if (motivo := await _bloqueio_licenca(ctx)):
         return _json({"erro": motivo})
     dados = [p.model_dump() for p in paineis]
     return _com_aviso(await anyio.to_thread.run_sync(FERRAMENTAS.gerar_dashboard, titulo, dados, descricao,
-                                                     analise or None, nome_arquivo))
+                                                     analise or None, nome_arquivo, bool(pdf)))
 
 
 @mcp.tool(annotations=SOMENTE_LEITURA)

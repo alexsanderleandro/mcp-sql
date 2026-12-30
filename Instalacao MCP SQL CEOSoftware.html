@@ -586,7 +586,7 @@ REVERT;</pre></div>
     <tr><th>Limite</th><th>Padrão</th><th>O que acontece</th><th>Como mudar</th></tr>
     <tr><td>Linhas por resposta</td><td>500 <span class="muted">(e até 20.000 caracteres)</span></td><td>A IA mostra só o começo da lista, diz quantas linhas o resultado tem e pergunta se o usuário quer a planilha do Excel.</td><td>Fixo</td></tr>
     <tr><td>Planilha do Excel</td><td>100.000 linhas por arquivo</td><td>Quando o usuário pede ou confirma, a IA grava todas as linhas em <code>Documentos\CEOSoftware\Exportacoes</code>, com gráfico se ele pedir (colunas, barras, linha ou pizza). Acima do limite, nenhum arquivo é gravado e a IA sugere filtrar (período, grupo etc.).</td><td><code>--limite-exportacao N</code> <span class="muted">(0 = sem planilha)</span></td></tr>
-    <tr><td>Dashboard</td><td>8 painéis e 180 segundos</td><td>A IA grava uma página HTML com cartões, gráficos e tabelas em <code>Documentos\CEOSoftware\Exportacoes</code> e abre no navegador. Se uma consulta falhar, nada é gravado e a IA corrige o painel.</td><td>Fixo <span class="muted">(desliga junto com a planilha)</span></td></tr>
+    <tr><td>Dashboard</td><td>8 painéis e 180 segundos</td><td>A IA grava uma página HTML com cartões, gráficos e tabelas em <code>Documentos\CEOSoftware\Exportacoes</code> e abre no navegador. Se uma consulta falhar, nada é gravado e a IA corrige o painel. Pedido "em PDF": grava também o PDF (A4 deitada), impresso pelo <b>Microsoft Edge</b> do Windows sem abrir janela (sem o Edge, usa o Google Chrome); se o PDF falhar, a página abre e o usuário salva em PDF pelo Ctrl+P.</td><td>Fixo <span class="muted">(desliga junto com a planilha)</span></td></tr>
     <tr><td>Linhas por dia</td><td>20.000</td><td>A IA para de consultar até a meia-noite. As linhas da planilha não contam.</td><td><code>--zerar-limite</code> ou <code>--limites N</code></td></tr>
     <tr><td>Consultas por minuto</td><td>30</td><td>A IA espera um minuto para consultar de novo. As planilhas também contam.</td><td><code>--limite-minuto N</code></td></tr>
     <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar.</td><td>Fixo</td></tr>
@@ -640,6 +640,7 @@ REVERT;</pre></div>
     <tr><td>Claude Code</td><td>Digitando <code>/mcp__</code> e escolhendo a pergunta do perfil (ex.: <code>/mcp__mcp-sql-ceosoftware-matriz__receber_vencidos</code>).</td></tr>
     <tr><td>Codex e Antigravity</td><td>Perguntando <b>"quais perguntas prontas existem?"</b>. A IA mostra a lista e faz a que o usuário escolher.</td></tr>
   </table>
+  <p><b>Análise de churn de clientes:</b> três perguntas medem quem parou de comprar, comparando os dias sem compra com o ciclo de recompra de cada cliente (estágios no ciclo, alerta, risco alto e inativo). São elas: <b>"Análise de churn de clientes"</b>, que responde na conversa; <b>"Painel de churn de clientes"</b>, um dashboard no navegador ou em PDF; e <b>"Fila de reativação para o comercial"</b>, uma planilha por vendedor, com o que o cliente comprava e as pendências (título vencido, bloqueio e devolução). O painel faz 4 consultas pesadas na view de vendas: na base de testes levou cerca de 1 minuto. O guia do usuário explica os estágios.</p>
   <div class="box info"><b class="t">Como explicar ao usuário</b>Cada perfil tem as suas perguntas: escolhida no item de um perfil, a pergunta é feita naquele servidor e banco. As perguntas de áreas que o usuário não acessa no ERP (veja <a href="#permissoes">Permissões</a>) não aparecem para ele.</div>
 
   <h3>Perguntas do segmento do cliente</h3>
@@ -755,7 +756,7 @@ REVERT;</pre></div>
     <tr><td>Programa</td><td><code>C:\CEOSoftware\mcp-sql</code></td></tr>
     <tr><td>Configuração do usuário</td><td><code>%LOCALAPPDATA%\CEOSoftware\mcp-sql\config_&lt;perfil&gt;.json</code></td></tr>
     <tr><td>Licença, perguntas prontas e logs de acesso</td><td><code>C:\CEOSoftware\mcp-ceosoftware</code> <span class="muted">(comum a todos os usuários da máquina)</span></td></tr>
-    <tr><td>Planilhas e dashboards</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga)</span></td></tr>
+    <tr><td>Planilhas, dashboards e PDFs</td><td><code>Documentos\CEOSoftware\Exportacoes</code> do usuário <span class="muted">(a desinstalação não apaga; todo arquivo leva no rodapé o aviso da LGPD, Lei n.º 13.709/18)</span></td></tr>
   </table>
 </section>
 

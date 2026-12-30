@@ -1174,7 +1174,10 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
               f'{_e(cab.origem)}, {_e(cab.empresa)}{", usuário do ERP " + _e(cab.usuario) if cab.usuario else ""}.</p>'
               + obs
               + f'<details><summary>Consultas usadas</summary><ol>{consultas_html}</ol></details>'
-              f'<p class="gerado">Gerado pelo MCP SQL CEOSoftware {_e(cab.versao)}</p></footer>')
+              f'<p class="gerado">Gerado pelo MCP SQL CEOSoftware {_e(cab.versao)}</p></footer>'
+              # aviso da LGPD no fim da página (na tela); na impressão e no PDF ele vai no rodapé de cada folha,
+              # pelo @page @bottom-center do CSS, e este fica oculto para não sair duas vezes na última folha
+              f'<p class="lgpd">{_e(exportacao.RODAPE_LGPD)}</p>')
     descricao = f'<p class="desc">{_e(pedido.descricao)}</p>' if pedido.descricao else ""
     topo = (f'<header class="topo"><div><div class="marca">{_e(cab.empresa)}</div><h1>{_e(pedido.titulo)}</h1>'
             f'{descricao}</div><dl class="meta"><div><dt>Gerado em</dt><dd>{_e(agora)}</dd></div>'
@@ -1190,6 +1193,11 @@ def _pagina(pedido: Pedido, blocos: List[Tuple[Painel, str, str]], destaques: Li
 def _vars(series: Sequence[str]) -> str:
     """Variáveis CSS das cores das séries."""
     return "".join(f"--s{i + 1}:{c};" for i, c in enumerate(series))
+
+
+def _texto_css(texto: str) -> str:
+    """Texto entre aspas para o `content` do CSS (escapa barra invertida, aspas e quebras de linha)."""
+    return '"' + texto.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
 
 
 _CSS = (
@@ -1279,10 +1287,14 @@ _CSS = (
     ".sobre pre{white-space:pre-wrap;word-break:break-word;background:var(--sup);border:1px solid var(--borda);"
     "border-radius:6px;padding:8px;font:11.5px/1.4 Consolas,monospace}"
     ".gerado{margin-top:10px}"
+    ".lgpd{margin:18px 0 0;font-size:7pt;font-style:italic;text-align:center;color:var(--sec)}"
     "@media screen and (max-width:820px){.grade{grid-template-columns:minmax(0,1fr)}.dash{padding:14px}"
     ".painel{overflow-x:auto}}"  # tela estreita: a tabela larga rola dentro do painel, sem esticar a página
 
-    "@page{size:A4 landscape;margin:8mm}"
+    # rodapé de cada folha impressa (e do PDF): o aviso da LGPD em fonte 7 itálica, centralizado
+    "@page{size:A4 landscape;margin:8mm 8mm 14mm;@bottom-center{content:" + _texto_css(exportacao.RODAPE_LGPD)
+    + ";font-family:'Segoe UI',system-ui,sans-serif;font-size:7pt;font-style:italic;text-align:center;"
+    "vertical-align:middle;color:#616e7c}}"
     "@media print{:root{color-scheme:light;--pagina:#fff;--sup:#fff;--tinta:#1f2933;--sec:#616e7c;--grade:#e7e9ee;"
     "--eixo:#c2c7cf;--acento:#1d5fd1;--acento-suave:#e8f0fd;--outros:#9aa5b1;--bom:#006c10;--ruim:#b42318;"
     + _vars(_SERIES_CLARO) + "}.dash{max-width:none;padding:0}.dados,.sobre details{display:none}"
@@ -1290,7 +1302,7 @@ _CSS = (
     ".cartoes{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.c-valor{font-size:21px}"
     # um pouco menor que na tela: cartões e a primeira linha de gráficos cabem na mesma folha
     "body{zoom:.78}.tab tbody tr:last-child{break-after:avoid}.destaques ul{columns:2;column-gap:32px}"
-    ".destaques li{break-inside:avoid}.sobre{break-inside:avoid}"
+    ".destaques li{break-inside:avoid}.sobre{break-inside:avoid}.lgpd{display:none}"
     ".calculos{break-inside:auto}.calculos tr,.calculos li{break-inside:avoid}.calculos h2{break-after:avoid}"
     "*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}"
 )

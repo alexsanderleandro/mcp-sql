@@ -212,6 +212,39 @@ def test_planilha_tem_aba_sobre_com_o_total(tmp_path):
     assert "=teste" in sobre and "<f>" not in sobre and "Linhas" in sobre
 
 
+def test_planilha_tem_aviso_da_lgpd_escrito_e_no_rodape_de_todas_as_abas(tmp_path):
+    caminho = tmp_path / "p.xlsx"
+    exportacao.gravar_planilha(caminho, ["Produto", "Valor"], [[["a", 1], ["b", 2]]], 100, grafico="colunas",
+                               sobre=lambda n: [("Linhas", str(n))])
+    aviso = exportacao.RODAPE_LGPD
+    folha = _xml(caminho, "xl/worksheets/sheet1.xml")
+    sobre = _xml(caminho, "xl/worksheets/sheet2.xml")
+    assert aviso in folha and aviso in sobre  # escrito na aba dos dados e na aba Sobre (texto na própria folha)
+    assert '<mergeCell ref="A5:' in folha  # duas linhas abaixo dos dados (cabeçalho + 2 linhas), fora do filtro
+    assert '<autoFilter ref="A1:B3"/>' in folha
+    assert '<mergeCell ref="A3:B3"/>' in sobre  # uma linha em branco depois do "Sobre"
+    for nome in ("xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml", "xl/chartsheets/sheet1.xml"):
+        assert "<oddFooter>&amp;C&amp;G</oddFooter>" in _xml(caminho, nome), nome  # imagem no rodapé
+    with zipfile.ZipFile(caminho) as z:
+        assert any(n.startswith("xl/media/") and n.endswith(".png") for n in z.namelist())
+        estilos = z.read("xl/styles.xml").decode("utf-8")
+    assert '<sz val="7"/>' in estilos and "<i/>" in estilos
+
+
+def test_texto_da_lgpd_nao_cabe_no_rodape_do_excel_por_isso_a_imagem():
+    assert len(exportacao.RODAPE_LGPD) > 255  # limite do Excel para o texto do rodapé
+    assert exportacao.RODAPE_LGPD.startswith("Este relatório contém dados pessoais protegidos pela Lei n.º 13.709/18")
+    png = exportacao.RODAPE_LGPD_IMAGEM.read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and b"pHYs" in png[:200]  # densidade gravada: o Excel usa o tamanho real
+
+
+def test_planilha_de_uma_coluna_escreve_o_aviso_sem_mesclar(tmp_path):
+    caminho = tmp_path / "p.xlsx"
+    exportacao.gravar_planilha(caminho, ["Nome"], [[["a"]]], 100)
+    folha = _xml(caminho, "xl/worksheets/sheet1.xml")
+    assert '<mergeCell ref="A4:' in folha  # coluna estreita: o aviso ocupa mais colunas vazias ao lado
+
+
 def test_exportacao_grava_sobre_e_devolve_link(tmp_path, monkeypatch, conta_ok):  # noqa: F811
     banco = _Banco(linhas=[(f"Cliente {i}", f"CPF {CPF}") for i in range(3)])
     f = _ferramentas(banco, tmp_path, monkeypatch)

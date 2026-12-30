@@ -5,6 +5,27 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 1 — 30/12/2026
+
+### Incluído
+- Perguntas prontas: análise de churn de clientes (versão 6 da lista, 49 perguntas). O churn é medido pelo tempo sem compra comparado com o ciclo de recompra de cada cliente (até 1,5× = no ciclo, 2× = alerta, 3× = risco alto, acima = inativo); quem tem menos de 3 dias de compra em 24 meses usa 30/60/90 dias. Traz receita mensal, curva ABC, os 3 grupos que o cliente mais comprava, títulos vencidos, bloqueio e devoluções com o motivo.
+  - `clientes_sem_compra` passa a ser "Análise de churn de clientes" (resumo na conversa, com os 15 maiores em risco e o motivo provável).
+  - Nova `painel_churn` ("Painel de churn de clientes", categoria Painéis): cartões, 2 gráficos e a fila de contato; argumento `formato` (navegador ou pdf).
+  - Nova `fila_churn_comercial` ("Fila de reativação para o comercial"): planilha com todos os clientes em alerta, risco alto ou inativos; argumento opcional `vendedor`.
+- Dashboard em PDF: `gerar_dashboard` com `pdf=true` grava também o PDF ao lado do HTML e abre o PDF. A impressão é feita pelo Microsoft Edge do Windows (ou Google Chrome), em modo invisível, sem instalar nada (`mcpsql/pdf.py`). Se falhar, o HTML fica gravado e a IA orienta Imprimir → Salvar como PDF.
+- Aviso da LGPD em todo arquivo baixável (fonte 7, itálico, centralizado): no rodapé de cada página impressa do dashboard e do PDF, no fim da página na tela, e na planilha do Excel no rodapé de impressão de todas as abas (imagem `mcpsql/rodape_lgpd.png`, porque o Excel aceita só 255 caracteres no rodapé) e escrito abaixo dos dados e na aba Sobre.
+- `ferramentas/gerar_rodape_lgpd.py` (fora do pacote): gera a imagem do rodapé pelo Edge.
+
+### Documentação
+- Guia do Usuário: seção "Churn de clientes", dashboard em PDF e o aviso da LGPD nos arquivos.
+- Manual de instalação e requisitos: Edge para o PDF, as perguntas de churn e o aviso da LGPD.
+- README: parâmetro `pdf` do `gerar_dashboard`, churn e aviso da LGPD.
+
+### Testes
+- `tests/test_pdf.py` (navegador ausente, tempo esgotado, arquivo vazio ou que não é PDF, sem shell, perfil temporário apagado), PDF no `gerar_dashboard`, aviso da LGPD no HTML e na planilha, e as perguntas de churn.
+
+---
+
 ## 26.12.29 rev. 2 — 29/12/2026
 
 ### Documentação

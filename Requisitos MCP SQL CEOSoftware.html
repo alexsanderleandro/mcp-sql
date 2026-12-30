@@ -106,6 +106,7 @@
     <li>Acesso ao servidor SQL do ERP pela rede da empresa (o mesmo acesso que o ERP já usa).</li>
     <li>Acesso à internet.</li>
     <li>O aplicativo de IA escolhido instalado e com a conta do usuário conectada.</li>
+    <li>Microsoft Edge, que já vem com o Windows: é ele que gera os dashboards em PDF.</li>
     <li>Servidor de terminais (TS/RDS) também funciona: cada usuário configura o seu acesso.</li>
   </ul>
 </section>
@@ -126,7 +127,7 @@
     <tr><th>Limite</th><th>Padrão</th><th>Na prática</th></tr>
     <tr><td>Linhas por resposta</td><td>500</td><td>Para análises, peça totais, rankings e contagens (ex.: "vendas por mês", "10 produtos mais vendidos").</td></tr>
     <tr><td>Planilha do Excel</td><td>até 100.000 linhas</td><td>Listas maiores (ex.: "todos os produtos com o NCM"): a IA avisa quantas linhas a lista tem e, se o usuário confirmar, grava a planilha completa em <code>Documentos\CEOSoftware\Exportacoes</code>, no computador dele.</td></tr>
-    <tr><td>Dashboard</td><td>até 8 painéis</td><td>Página com cartões, gráficos e tabelas, gravada na mesma pasta e aberta no navegador do usuário. Funciona sem internet.</td></tr>
+    <tr><td>Dashboard</td><td>até 8 painéis</td><td>Página com cartões, gráficos e tabelas, gravada na mesma pasta e aberta no navegador do usuário. Funciona sem internet. Também sai em PDF, se o usuário pedir.</td></tr>
     <tr><td>Linhas por dia</td><td>20.000</td><td>Na conversa; as planilhas não contam. A contagem volta a zero à meia-noite.</td></tr>
     <tr><td>Consultas por minuto</td><td>30</td><td>Acima disso, a IA espera um minuto para consultar de novo.</td></tr>
   </table>
@@ -152,6 +153,7 @@
     <li>O acesso ao banco, as senhas e a licença ficam no computador da empresa.</li>
     <li>As perguntas e os resultados das consultas passam pelo fornecedor da IA, como qualquer conversa com ela. CPF, CNPJ, e-mail e telefone chegam à IA mascarados.</li>
     <li>As planilhas exportadas ficam no computador do usuário: o conteúdo delas não passa pela IA. CPF, CNPJ, e-mail e telefone saem mascarados também na planilha.</li>
+    <li>Toda planilha, dashboard e PDF traz no rodapé o aviso da Lei Geral de Proteção de Dados (Lei n.º 13.709/18): o arquivo contém dados pessoais e só pode ser acessado por quem tem autorização.</li>
     <li>Recomendamos conferir, nas configurações de privacidade da conta de IA, se as conversas podem ser usadas para treinar os modelos do fornecedor, e desligar essa opção. Os planos para equipes costumam vir com essa opção desligada.</li>
   </ul>
 </section>
