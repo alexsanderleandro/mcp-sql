@@ -5,6 +5,29 @@ A versão segue o formato `AA.MM.DD rev. N` (`version.py`) e sobe com o `update_
 
 ---
 
+## 26.12.30 rev. 8 — 30/12/2026
+
+### Incluído
+- Fila de consultas: em cada perfil, as consultas de dados (`consultar_sql`, `exportar_consulta` e `gerar_dashboard`) rodam no banco uma de cada vez. Quando o aplicativo chama várias juntas, elas esperam a vez, e a espera não conta nos 60 segundos da consulta nem nos 3 minutos do dashboard. Se a vez não chega em 120 segundos (`ESPERA_FILA`), a consulta não roda e a IA é orientada a chamar de novo. A auditoria registra `espera_fila_s` (acima de 1 segundo) e `fila_esgotada`.
+- Instruções do MCP: rodar as consultas de dados uma de cada vez, sem chamadas em paralelo.
+
+### Modificado
+- Perguntas prontas, versão 13 (`atualizado_em` 2026-12-30 16:46), nos três roteiros de churn (no complemento):
+  - Receita líquida: receita mensal, faturamento, base e curva ABC descontam as devoluções dos 24 meses (antes, valor bruto).
+  - Compra única (1 dia de compra em 24 meses): fica fora da receita mensal total, em risco e perdida e do churn de receita, porque contar a compra inteira como receita de todo mês inflava as somas (no teste, 36% da receita perdida). O painel ganha o 5º cartão "Compra única" (clientes e valor comprado); a análise mostra uma linha à parte e a fila marca "compra única". Esses clientes continuam nos estágios, no churn de clientes e na fila.
+  - Consultas uma de cada vez, nunca em paralelo (a view de vendas é pesada).
+
+### Documentação
+- Guia do Usuário: receita sem devoluções, compra única e a fila de consultas na tabela de limites.
+- Manual de instalação e README: a fila de consultas.
+
+### Testes
+- Consultas simultâneas rodam uma por vez e todas respondem; fila esgotada não roda a consulta nem o dashboard e fica na auditoria; espera na auditoria só acima de 1 segundo; instrução de uma consulta por vez; roteiros de churn com receita líquida, compra única e consultas uma de cada vez.
+
+A versão 13 das perguntas deve ser publicada no Neon pelo CSLicenca.
+
+---
+
 ## 26.12.30 rev. 7 — 30/12/2026
 
 ### Incluído

@@ -709,7 +709,7 @@ REVERT;</pre></div>
     <tr><td>Dashboard</td><td>8 painéis e 180 segundos</td><td>A IA grava uma página HTML com cartões, gráficos e tabelas em <code>Documentos\CEOSoftware\Exportacoes</code> e abre no navegador. Se uma consulta falhar, nada é gravado e a IA corrige o painel. Pedido "em PDF": grava também o PDF (A4 deitada), impresso pelo <b>Microsoft Edge</b> do Windows sem abrir janela (sem o Edge, usa o Google Chrome); se o PDF falhar, a página abre e o usuário salva em PDF pelo Ctrl+P.</td><td>Fixo <span class="muted">(desliga junto com a planilha)</span></td></tr>
     <tr><td>Linhas por dia</td><td>20.000</td><td>A IA para de consultar até a meia-noite. As linhas da planilha não contam.</td><td><code>--zerar-limite</code> ou <code>--limites N</code></td></tr>
     <tr><td>Consultas por minuto</td><td>30</td><td>A IA espera um minuto para consultar de novo. As planilhas também contam.</td><td><code>--limite-minuto N</code></td></tr>
-    <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar.</td><td>Fixo</td></tr>
+    <tr><td>Tempo de cada consulta</td><td>60 segundos</td><td>A consulta é cancelada e a IA sugere filtrar. Cada perfil roda uma consulta por vez: as que chegam juntas esperam a vez (até 120 segundos), sem contar nos 60.</td><td>Fixo</td></tr>
   </table>
   <div class="box info"><b class="t">Como explicar ao usuário</b>Para análises, peça totais, rankings e contagens ("vendas por mês", "10 produtos mais vendidos"): a resposta vem na conversa. Para listas grandes ("todos os produtos com NCM"), peça a planilha. Os dados da planilha ficam no computador do usuário e não passam pela IA. CPF, CNPJ, e-mail e telefone saem mascarados também na planilha.</div>
 

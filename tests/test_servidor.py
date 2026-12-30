@@ -600,3 +600,69 @@ def test_uso_das_perguntas_prontas_fica_no_log(caplog):
     assert len(eventos) == 2
     assert '"origem":"menu"' in eventos[0] and '"id":"painel_churn"' in eventos[0]
     assert '"categoria":"painéis"' in eventos[1] and '"total":"7"' in eventos[1]
+
+
+# ------------------------------------------------------------------ fila de consultas
+class _BancoLento(_Banco):
+    """Banco falso que demora nas consultas de dados e mede quantas rodam ao mesmo tempo."""
+
+    def __init__(self, **kw):
+        """Começa sem consultas em andamento."""
+        super().__init__(**kw)
+        import threading
+        self._trava = threading.Lock()
+        self.agora = self.maximo = 0
+
+    def responder(self, sql):
+        """Consulta de dados: conta as que estão rodando juntas e demora um pouco antes de responder."""
+        import time
+        if "CodEmpresa = 7" not in sql:
+            return super().responder(sql)
+        with self._trava:
+            self.agora += 1
+            self.maximo = max(self.maximo, self.agora)
+        time.sleep(0.15)
+        with self._trava:
+            self.agora -= 1
+        return super().responder(sql)
+
+
+def test_consultas_de_dados_rodam_uma_de_cada_vez(conta_ok):
+    """A IA pode chamar várias consultas juntas: no banco, elas rodam uma por vez e todas respondem."""
+    import threading
+    banco = _BancoLento(linhas=[("Ana", "x")])
+    f = _ferramentas(banco)
+    f.consultar_sql("SELECT Nome, Documento FROM Clientes")  # aquece (conta, mapa de empresa)
+    saidas = []
+    fios = [threading.Thread(target=lambda: saidas.append(json.loads(f.consultar_sql(
+        "SELECT Nome, Documento FROM Clientes")))) for _ in range(3)]
+    for t in fios:
+        t.start()
+    for t in fios:
+        t.join(10)
+    assert len(saidas) == 3 and all(s.get("linhas") for s in saidas)
+    assert banco.maximo == 1
+
+
+def test_fila_esgotada_explica_e_nao_roda(conta_ok, monkeypatch, caplog):
+    """Se a vez não chega no tempo máximo, a consulta não roda e a IA é orientada a chamar de novo, uma por vez."""
+    monkeypatch.setattr(servidor, "ESPERA_FILA", 0.05)
+    banco = _Banco(linhas=[("Ana", "x")])
+    f = _ferramentas(banco)
+    f.consultar_sql("SELECT Nome, Documento FROM Clientes")
+    antes = len(banco.executados)
+    f._fila_consultas.acquire()  # outra consulta ocupando o banco
+    try:
+        with caplog.at_level(logging.WARNING):
+            saida = json.loads(f.consultar_sql("SELECT Nome, Documento FROM Clientes"))
+            painel = json.loads(f.gerar_dashboard("Teste", [{"tipo": "tabela", "titulo": "T", "criterio": "Clientes em ordem de nome.",
+                                                             "query": "SELECT Nome, Documento FROM Clientes"}]))
+    finally:
+        f._fila_consultas.release()
+    assert "uma consulta de cada" in saida["erro"] and "uma consulta de cada" in painel["erro"]
+    assert not any("CodEmpresa = 7" in s for s in banco.executados[antes:])
+    assert "fila_esgotada" in caplog.text
+
+
+def test_espera_na_fila_so_vai_para_a_auditoria_acima_de_1_segundo():
+    assert servidor._espera(0.4) == {} and servidor._espera(1.24) == {"espera_fila_s": 1.2}

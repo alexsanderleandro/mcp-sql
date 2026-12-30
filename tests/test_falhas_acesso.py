@@ -92,3 +92,8 @@ def test_instrucoes_mandam_seguir_o_texto_da_pergunta_pronta():
     pega o texto dela, em vez de repetir a consulta que já fez (que segue outra regra)."""
     texto = servidor.instrucoes(_cfg(), None)
     assert "pegue o texto dela em perguntas_prontas (com a categoria) e siga-o" in texto
+
+
+def test_instrucoes_pedem_uma_consulta_de_cada_vez():
+    """Consultas pesadas juntas estouram o tempo-limite: a IA é orientada a não chamá-las em paralelo."""
+    assert "uma de cada vez, sem chamadas em paralelo" in servidor.instrucoes(_cfg(), None)

@@ -65,13 +65,21 @@ def test_analise_de_churn_nas_perguntas_prontas():
                    "com CodEmpresa, CodCliente, cliente, vendedor,"):
         assert trecho in painel.texto, trecho
     assert "{" not in painel.montar({}) and "navegador" in painel.montar({})
-    # receita: o complemento diz o período de cada número (média de 24 meses) e traz exemplos que batem com ele
-    comp = painel.complemento
-    assert comp and len(comp) <= perguntas.MAX_COMPLEMENTO and comp in painel.montar({})
-    for trecho in ("o mesmo texto na legenda e nos cartões", "últimos 24 meses", "não é a venda de um mês",
-                   "Os 12 meses só escolhem quem entra", "Receita mensal total:", "Receita em risco:",
-                   "Receita perdida:", "Churn de receita:", "= 18 meses = R$ 1.000 por mês"):
-        assert trecho in comp, trecho
+    # receita (complemento dos três): líquida, média mensal de 24 meses, compra única à parte, uma consulta por vez
+    for p in (resumo, painel, fila):
+        comp = p.complemento
+        assert comp and len(comp) <= perguntas.MAX_COMPLEMENTO and comp in p.montar({"vendedor": "todos"}), p.id
+        for trecho in ("valem sobre o texto acima", "vendas ('V') − devoluções ('D') dos últimos 24 meses",
+                       "não a venda de um mês", "os 12 meses só escolhem quem entra", "= 18 meses = R$ 1.000 por mês",
+                       "Compra única (1 dia de compra em 24 meses)", "fora da receita mensal total, em risco e perdida",
+                       "soma da receita mensal dos recorrentes", "uma de cada vez, nunca em paralelo"):
+            assert trecho in comp, (p.id, trecho)
+    for trecho in ("5 cartões: total, em risco, perdida, churn de receita % e \"Compra única\"",
+                   "Legenda e cartões com o mesmo texto e o período", "= R$ 1.800 por mês", "= R$ 3.500",
+                   "'compra única' na receita mensal"):
+        assert trecho in painel.complemento, trecho
+    assert "a compra única vem numa linha à parte" in resumo.complemento
+    assert "a régua mostra 'compra única'" in fila.complemento
 
 
 def test_pacote_traz_data_e_hora_da_ultima_mudanca():

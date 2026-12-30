@@ -29,7 +29,7 @@ import os
 import re
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 import logging
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
@@ -97,6 +97,7 @@ COLUNAS_NAS_INSTRUCOES = 60  # views principais com até tantas colunas têm a l
 CASAS_DECIMAIS = 4           # números com fração: as mesmas 4 casas dos tipos money/decimal do ERP
 LOTE_LEITURA = 5000          # linhas lidas do banco por vez ao contar o resultado e ao exportar
 AMOSTRA_EXPORTACAO = 3       # linhas da planilha que voltam para a IA (para ela conferir as colunas)
+ESPERA_FILA = 120            # segundos: espera máxima pela vez de rodar no banco (uma consulta de dados por vez)
 PERMISSOES_VALIDADE = 600    # segundos: as rotinas liberadas no ERP (MenuEstrutura) são lidas de novo depois disso
 PERMISSOES_RETENTAR = 60     # segundos até tentar ler de novo quando a leitura falhou
 # Orientações do ERP: cópia de CSAgente/backend/conhecimento_erp.md (manter os dois iguais)
@@ -153,6 +154,15 @@ def criar_log_auditoria(destinos: Sequence[Path]) -> logging.Logger:
 def _json(obj: Any) -> str:
     """Serializa em JSON mantendo acentos e sem espaços entre os itens (menos tokens)."""
     return json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
+class FilaEsgotada(Exception):
+    """Outra consulta de dados deste perfil ocupou o banco por mais de ESPERA_FILA segundos."""
+
+
+def _espera(segundos: float) -> dict:
+    """Campo da auditoria com a espera na fila de consultas, só quando passou de 1 segundo."""
+    return {"espera_fila_s": round(segundos, 1)} if segundos >= 1 else {}
 
 
 @lru_cache(maxsize=1)
@@ -291,6 +301,9 @@ class Ferramentas:
         self._perm: Optional[permissoes.Permissoes] = None
         self._perm_ate = 0.0
         self._perm_trava = threading.Lock()  # uma leitura das permissões por vez (início em segundo plano e ferramentas)
+        # Uma consulta de dados por vez neste perfil (consultar_sql, exportar_consulta, gerar_dashboard): a IA às
+        # vezes chama várias juntas, e consultas pesadas na mesma view, ao mesmo tempo, estouram o tempo-limite.
+        self._fila_consultas = threading.Lock()
         if cfg is not None:
             try:
                 self._areas = permissoes.carregar_areas()
@@ -333,6 +346,28 @@ class Ferramentas:
         if amigavel:
             return _json({"erro": amigavel, "detalhe_tecnico": self._erro(e)})
         return _json({"erro": f"{prefixo}: {self._erro(e)}"})
+
+    @contextmanager
+    def _na_vez(self):
+        """Espera a vez de usar o banco (uma consulta de dados por vez neste perfil) e devolve os segundos de espera.
+
+        O aplicativo de IA às vezes chama várias ferramentas ao mesmo tempo. Consultas pesadas na mesma view,
+        juntas, disputam o servidor e estouram o tempo-limite, que sozinhas não estourariam. A espera não conta no
+        tempo-limite da consulta (ele só começa no banco). Levanta FilaEsgotada se a vez não chegar em ESPERA_FILA."""
+        inicio = time.monotonic()
+        if not self._fila_consultas.acquire(timeout=ESPERA_FILA):
+            raise FilaEsgotada(time.monotonic() - inicio)
+        try:
+            yield time.monotonic() - inicio
+        finally:
+            self._fila_consultas.release()
+
+    def _erro_fila(self, e: FilaEsgotada, contexto: str) -> str:
+        """Resposta quando a vez não chegou: as consultas anteriores ainda estão rodando."""
+        self._auditar(logging.WARNING, "fila_esgotada", espera_fila_s=round(e.args[0], 1), sql=contexto)
+        return _json({"erro": f"Outra consulta deste perfil ocupou o banco por mais de {ESPERA_FILA} segundos e esta "
+                              "não chegou a rodar. Espere a anterior terminar e chame de novo, uma consulta de cada "
+                              "vez; se for pesada, use um período menor."})
 
     def cnpjs_empresas(self) -> List[Tuple[str, str]]:
         """(código, CNPJ só com dígitos) de cada empresa configurada, lidos do ERP com a conta de leitura;
@@ -776,7 +811,7 @@ class Ferramentas:
             return erro
         total, passou = None, False
         try:
-            with closing(self._conectar()) as conn:
+            with self._na_vez() as espera, closing(self._conectar()) as conn:
                 cursor = conn.cursor()
                 cursor.execute(sql_final)
                 if not cursor.description:
@@ -787,13 +822,16 @@ class Ferramentas:
                     total, passou = self._contar_resto(cursor, len(brutas))
         except pyodbc.Error as e:
             return self._erro_sql(e, query, sql_final, "consulta_erro")
+        except FilaEsgotada as e:
+            return self._erro_fila(e, sql_final)
 
         truncado = len(brutas) > r.max_linhas
         linhas = [[self._valor_ia(v, colunas[i]) for i, v in enumerate(row)] for row in brutas[:r.max_linhas]]
         saida = self._caber(colunas, linhas, truncado, extra, total if truncado else None, passou)
         self._registrar_uso(len(linhas))
         self._auditar(logging.INFO, "consulta", linhas=len(linhas), truncado=truncado, caracteres=len(saida),
-                      total=("mais de " if passou else "") + str(total if truncado else len(linhas)), sql=sql_final)
+                      total=("mais de " if passou else "") + str(total if truncado else len(linhas)),
+                      **_espera(espera), sql=sql_final)
         return saida
 
     def _contar_resto(self, cursor: Any, lidas: int) -> Tuple[int, bool]:
@@ -851,7 +889,7 @@ class Ferramentas:
         caminho = exportacao.caminho_novo(exportacao.pasta_exportacoes(), nome_arquivo)
         amostra: List[list] = []
         try:
-            with closing(self._conectar()) as conn:
+            with self._na_vez() as espera, closing(self._conectar()) as conn:
                 cursor = conn.cursor()
                 cursor.execute(sql_final)
                 if not cursor.description:
@@ -876,6 +914,8 @@ class Ferramentas:
                     grafico=tipo_grafico, titulo_grafico=titulo, detalhes=detalhes)
         except pyodbc.Error as e:
             return self._erro_sql(e, query, sql_final, "exportacao_erro")
+        except FilaEsgotada as e:
+            return self._erro_fila(e, sql_final)
         except exportacao.PlanilhaExcedeu:
             self._auditar(logging.WARNING, "exportacao_recusada", motivo="acima do teto",
                           teto=r.max_linhas_exportacao, sql=sql_final)
@@ -887,7 +927,7 @@ class Ferramentas:
             return _json({"erro": f"Não foi possível gravar a planilha em {caminho.parent}: {self._erro(e)}"})
         self._registrar_uso(len(amostra))
         self._auditar(logging.INFO, "exportacao", linhas=total, arquivo=caminho.name, sql=sql_final,
-                      grafico=detalhes.get("grafico", ""))
+                      grafico=detalhes.get("grafico", ""), **_espera(espera))
         resposta_grafico = {"grafico": detalhes["grafico"]} if detalhes.get("grafico") else {}
         return _json({"arquivo": str(caminho), "link_arquivo": caminho.as_uri(), "linhas": total, "colunas": colunas,
                       "amostra": amostra, **resposta_grafico, **extra,
@@ -930,9 +970,10 @@ class Ferramentas:
         resultados: dict = {}
         # mesma consulta em dois painéis (ex.: duas linhas de cartões do mesmo resumo): roda uma vez só
         ja_lidas: dict = {}  # sql_final -> (Resultado, linhas pedidas)
-        inicio = time.monotonic()
+        espera = 0.0
         try:
-            with closing(self._conectar()) as conn:
+            with self._na_vez() as espera, closing(self._conectar()) as conn:
+                inicio = time.monotonic()  # a espera na fila não conta no tempo máximo do dashboard
                 cursor = conn.cursor()
                 for chave, query, sql_final, ler, onde in preparadas:
                     anterior = ja_lidas.get(sql_final)
@@ -965,6 +1006,8 @@ class Ferramentas:
                     ja_lidas[sql_final] = (resultados[chave], ler)
         except pyodbc.Error as e:  # falha ao conectar
             return self._resposta_falha(e, "Falha ao gerar o dashboard")
+        except FilaEsgotada as e:
+            return self._erro_fila(e, pedido.titulo)
         s, c = self.cfg.sessao, self.cfg.conexao
         cab = dashboard.Cabecalho(
             empresa=f"{'Empresa' if len(s.empresas) == 1 else 'Empresas'} {s.descricao_empresas()}",
@@ -994,7 +1037,7 @@ class Ferramentas:
         aberto = dashboard.abrir(arquivo_pdf or caminho)
         self._registrar_uso(montado.linhas_ia)
         self._auditar(logging.INFO, "dashboard", titulo=pedido.titulo, paineis=len(pedido.paineis),
-                      consultas=len(preparadas), arquivo=caminho.name, aberto=aberto,
+                      consultas=len(preparadas), arquivo=caminho.name, aberto=aberto, **_espera(espera),
                       **({"pdf": arquivo_pdf.name if arquivo_pdf else f"falhou: {pdf_erro}"} if pdf else {}),
                       sql="\n;\n".join(sql for _, _, sql, _, _ in preparadas))
         filtradas = sorted({_nome_exibicao(sc, t) for _, q, _, _, _ in preparadas for sc, t in self._tabelas_da_consulta(q)
@@ -1294,7 +1337,8 @@ def instrucoes(cfg: Optional[Configuracao], erro_config: Optional[str], colunas:
         "Use listar_tabelas (com filtro) e descrever_tabela para conhecer o esquema e consultar_sql para obter "
         "dados; prefira consultas agregadas. Para gastar menos: descreva várias tabelas numa chamada, use "
         "`colunas` no descrever_tabela quando souber o que procura e não repita consultas ao esquema já "
-        "feitas nesta conversa. "
+        "feitas nesta conversa. Rode as consultas de dados uma de cada vez, sem chamadas em paralelo: o MCP "
+        "executa uma por vez, e as que chegam juntas esperam a vez. "
         "Lista maior que o limite de uma resposta: explique ao usuário que veio só uma parte e ofereça "
         "exportar_consulta (planilha do Excel no computador dele); exporte só com a confirmação dele. "
         "Se ele pedir planilha com gráfico, use exportar_consulta com grafico (colunas, barras, linha ou pizza), "
